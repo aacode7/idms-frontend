@@ -44,3 +44,10 @@ keep credentials private. Start the backend's `postgres` service and initialize
 its schema before starting this stack. Uploads use the existing same-origin API
 proxy; filesystem mode returns signed `/api/v1/storage/objects` URLs. Existing
 external S3 upload URLs remain supported by the same client.
+
+Editor Save returns to the relevant merge workspace once the version is persisted.
+Download clean DOCX in edit mode saves first and downloads the resulting version;
+View offers an explicit Edit fields action. Historical versions remain selectable
+and edits append a new version. Incomplete uploads offer retry/delete, retry the
+same backend record, and can finalize an already transferred file. Leaving during
+an active transfer invokes the browser's unsaved-work confirmation.

@@ -15,7 +15,12 @@ export type Document = {
   filename: string;
   size_bytes: number;
   role: "master_candidate" | "master" | "source" | "generated";
-  status: "upload_pending" | "uploaded";
+  status:
+    | "upload_pending"
+    | "upload_failed"
+    | "upload_expired"
+    | "uploaded"
+    | "completed";
   analysis_status:
     "not_started" | "queued" | "running" | "completed" | "failed";
   extraction_status?:
@@ -39,6 +44,7 @@ export type UploadIntent = {
   object_key: string;
   upload_url: string;
   expires_in_seconds: number;
+  upload_required?: boolean;
 };
 
 export type OutlineNode = {

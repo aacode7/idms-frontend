@@ -2,14 +2,22 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
-import { FieldNavigator, type DocumentField } from "../../../../../../../components/FieldNavigator";
+import {
+  FieldNavigator,
+  type DocumentField,
+} from "../../../../../../../components/FieldNavigator";
 
 const api =
   process.env.NEXT_PUBLIC_IDMS_API_URL ?? "http://localhost:8000/api/v1";
 
 declare global {
   interface Window {
-    DocsAPI?: { DocEditor: new (id: string, config: object) => { destroyEditor?: () => void } };
+    DocsAPI?: {
+      DocEditor: new (
+        id: string,
+        config: object,
+      ) => { destroyEditor?: () => void };
+    };
   }
 }
 
@@ -79,7 +87,13 @@ const SKIP_REASONS: Record<string, string> = {
   unsupported_structure: "mixed with other content",
 };
 
-function FieldNotice({ fields, readOnly }: { fields: FieldPolicy; readOnly: boolean }) {
+function FieldNotice({
+  fields,
+  readOnly,
+}: {
+  fields: FieldPolicy;
+  readOnly: boolean;
+}) {
   if (fields.count === 0)
     return (
       <p className="muted editor-fields">
@@ -89,7 +103,10 @@ function FieldNotice({ fields, readOnly }: { fields: FieldPolicy; readOnly: bool
   return (
     <div className="muted editor-fields">
       <p>
-        {readOnly ? "Remembered fields in this read-only view:" : "Only marked fields can be changed:"} {fields.count} field
+        {readOnly
+          ? "Remembered fields in this read-only view:"
+          : "Only marked fields can be changed:"}{" "}
+        {fields.count} field
         {fields.count === 1 ? "" : "s"}. Downloaded merged documents show the
         values without placeholder brackets.
       </p>
@@ -131,6 +148,14 @@ export default function EditorPage() {
   const [readOnly, setReadOnly] = useState(false);
   const sessionRef = useRef("");
   const returnAfterSaveRef = useRef(false);
+  const downloadAfterSaveRef = useRef(false);
+  const completedRef = useRef(false);
+  const editorChangedRef = useRef(false);
+  const [ready, setReady] = useState(false);
+  const [initialMerge, setInitialMerge] = useState(false);
+  const [defaultReturnTo, setDefaultReturnTo] = useState(
+    `/documents/${documentId}/versions`,
+  );
   // The last rejected-save message shown; the session stays open for a corrected save.
   const rejectionRef = useRef("");
   const [message, setMessage] = useState("Preparing document editor…");
@@ -148,10 +173,13 @@ export default function EditorPage() {
   const activeAnchor = query.get("anchor") || mergeAnchors[0] || "";
   const activeAnchorIndex = Math.max(0, mergeAnchors.indexOf(activeAnchor));
   const mode = query.get("mode") === "view" ? "view" : "edit";
-  const isInitialMerge = query.get("initialMerge") === "1";
+  const isInitialMerge = initialMerge;
   const mergeWorkspaceReturnTo = query.get("returnTo");
   const returnTo =
-    mergeWorkspaceReturnTo || `/documents/${documentId}/versions`;
+    (mergeWorkspaceReturnTo?.startsWith("/") &&
+    !mergeWorkspaceReturnTo.startsWith("//")
+      ? mergeWorkspaceReturnTo
+      : null) || defaultReturnTo;
 
   useEffect(() => {
     let sessionId = "";
@@ -161,6 +189,10 @@ export default function EditorPage() {
     async function start() {
       setFields(null);
       setReadOnly(false);
+      setReady(false);
+      completedRef.current = false;
+      editorChangedRef.current = false;
+      setSavedVersionId("");
       const response = await fetch(
         `${api}/versions/${versionId}/editor-session`,
         {
@@ -168,7 +200,6 @@ export default function EditorPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             mode,
-            expected_latest_version_id: query.get("expected") || undefined,
             description: query.get("description") || undefined,
             created_by: query.get("actor") || undefined,
           }),
@@ -187,6 +218,10 @@ export default function EditorPage() {
           items: config.placeholder_items ?? [],
         });
       setMergedDocumentName(config.document?.title || "");
+      setInitialMerge(
+        query.get("initialMerge") === "1" && config.initial_merge === true,
+      );
+      if (config.return_to) setDefaultReturnTo(config.return_to);
       sessionId = config.session_id;
       sessionRef.current = sessionId;
       warmEditorConnection(config.documentServerUrl);
@@ -215,13 +250,17 @@ export default function EditorPage() {
               ...config,
               events: {
                 ...config.events,
+                onDocumentStateChange: (event: { data?: boolean }) => {
+                  editorChangedRef.current = event.data === true;
+                },
                 onDocumentReady: () => {
+                  setReady(true);
                   setMessage(
                     opened === "view"
                       ? "Document ready. Read-only view; marked fields are remembered."
                       : fieldsOnly
-                      ? "Document ready. Only marked fields can be changed."
-                      : "Document ready. Use Update TOC to refresh entries and pagination before saving.",
+                        ? "Document ready. Only marked fields can be changed."
+                        : "Document ready. Use Update TOC to refresh entries and pagination before saving.",
                   );
                 },
               },
@@ -239,12 +278,23 @@ export default function EditorPage() {
             );
           }
         })
-        .catch(() => { if (!disposed) setMessage("The document editor could not be loaded."); });
+        .catch(() => {
+          if (!disposed) setMessage("The document editor could not be loaded.");
+        });
       if (opened === "edit")
         timer = setInterval(async () => {
-          const state = await fetch(`${api}/editor-sessions/${sessionId}`).then(
-            (item) => item.json(),
-          );
+          let state;
+          try {
+            const response = await fetch(
+              `${api}/editor-sessions/${sessionId}`,
+              { cache: "no-store" },
+            );
+            if (!response.ok) return;
+            state = await response.json();
+          } catch {
+            return;
+          }
+          if (disposed) return;
           if (state.status === "saved") {
             setSavedVersionId(state.saved_version_id || "");
             setSaving(false);
@@ -252,7 +302,7 @@ export default function EditorPage() {
               "Saved as a new immutable version. Your edit note is now shown in version history.",
             );
             clearInterval(timer);
-            if (returnAfterSaveRef.current) window.location.assign(returnTo);
+            finishSave(state.saved_version_id || versionId, config.return_to);
           }
           if (
             state.status === "active" &&
@@ -274,11 +324,13 @@ export default function EditorPage() {
             );
             clearInterval(timer);
           }
-        }, 4000);
+        }, 500);
     }
-    start().catch(() =>
+    start().catch((error) =>
       setMessage(
-        "Editor could not be started. A newer version may exist; return to history and reload.",
+        error instanceof Error
+          ? `Editor could not be started: ${error.message}`
+          : "Editor could not be started. Please retry.",
       ),
     );
     return () => {
@@ -286,23 +338,76 @@ export default function EditorPage() {
       if (timer) clearInterval(timer);
       editor?.destroyEditor?.();
     };
-  }, [mode, query, returnTo, versionId]);
+  }, [mode, query, versionId]);
 
-  async function saveDocument() {
-    if (
-      !sessionRef.current ||
-      mode !== "edit" ||
-      readOnly ||
-      saving ||
-      savedVersionId
-    )
+  async function downloadVersion(id: string) {
+    try {
+      const response = await fetch(
+        `${api}/documents/${documentId}/versions/${id}/download-clean`,
+        { cache: "no-store" },
+      );
+      if (!response.ok)
+        throw new Error(
+          "The saved document could not be downloaded. Please retry.",
+        );
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download =
+        response.headers
+          .get("content-disposition")
+          ?.match(/filename="([^"]+)"/)?.[1] || "document.docx";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+    } catch (error) {
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : "Download failed. Please retry.",
+      );
+    }
+  }
+  function finishSave(id: string, serverReturnTo?: string) {
+    if (completedRef.current) return;
+    completedRef.current = true;
+    if (downloadAfterSaveRef.current) {
+      downloadAfterSaveRef.current = false;
+      downloadVersion(id);
+    } else {
+      const destination =
+        mergeWorkspaceReturnTo?.startsWith("/") &&
+        !mergeWorkspaceReturnTo.startsWith("//")
+          ? mergeWorkspaceReturnTo
+          : serverReturnTo || returnTo;
+      window.location.assign(destination);
+    }
+  }
+  async function saveDocument(action: "leave" | "download" = "leave") {
+    if (!sessionRef.current || mode !== "edit" || readOnly || !ready || saving)
       return;
+    if (savedVersionId) {
+      if (action === "download") downloadVersion(savedVersionId);
+      else window.location.assign(returnTo);
+      return;
+    }
+    downloadAfterSaveRef.current = action === "download";
+    returnAfterSaveRef.current = action === "leave";
     setSaving(true);
     // A merge-workspace editor is a review step. Once its save has completed
     // (or the document is already current), return to that workspace instead
     // of leaving the user stranded in ONLYOFFICE.
-    if (mergeWorkspaceReturnTo) returnAfterSaveRef.current = true;
     try {
+      setMessage("Saving document… Waiting for editor changes to sync.");
+      const syncDeadline = Date.now() + 15000;
+      while (editorChangedRef.current) {
+        if (Date.now() > syncDeadline)
+          throw new Error(
+            "The editor is still syncing your changes. Please retry Save after it reconnects.",
+          );
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
       if (isInitialMerge) {
         const detailsResponse = await fetch(
           `${api}/documents/${documentId}/versions/${versionId}/initial-merge-details`,
@@ -334,7 +439,14 @@ export default function EditorPage() {
       const outcome = (await response.json()) as {
         status?: string;
         message?: string;
+        saved_version_id?: string;
       };
+      if (outcome.status === "saved" && outcome.saved_version_id) {
+        setSavedVersionId(outcome.saved_version_id);
+        setSaving(false);
+        finishSave(outcome.saved_version_id);
+        return;
+      }
       if (outcome.status === "rejected") {
         setSaving(false);
         returnAfterSaveRef.current = false;
@@ -347,15 +459,12 @@ export default function EditorPage() {
       rejectionRef.current = "";
       if (outcome.status === "unchanged") {
         setSaving(false);
-        if (returnAfterSaveRef.current) {
+        if (downloadAfterSaveRef.current) {
+          downloadAfterSaveRef.current = false;
+          downloadVersion(versionId);
+        } else {
           window.location.assign(returnTo);
-          return;
         }
-        setMessage(
-          isInitialMerge
-            ? "Merge details saved. The merged version is already current."
-            : "No additional editor edits need saving. Your current version remains unchanged.",
-        );
         return;
       }
       setMessage(
@@ -494,7 +603,10 @@ export default function EditorPage() {
         <div className="editor-controls">
           <p className="muted editor-status">{message}</p>
           {fields && (
-            <FieldNotice fields={fields} readOnly={mode === "view" || readOnly} />
+            <FieldNotice
+              fields={fields}
+              readOnly={mode === "view" || readOnly}
+            />
           )}
           {isInitialMerge && !savedVersionId && (
             <>
@@ -556,7 +668,7 @@ export default function EditorPage() {
               <button
                 type="button"
                 className="editor-save"
-                disabled={saving || tocUpdating}
+                disabled={!ready || saving || tocUpdating}
                 onClick={() => void saveDocument()}
               >
                 {saving ? "Saving…" : "Save"}
@@ -571,27 +683,39 @@ export default function EditorPage() {
                   {tocUpdating ? "Updating TOC…" : "Update TOC"}
                 </button>
               )}
-              <a
+              <button
+                type="button"
                 className="editor-download"
-                href={`/api/v1/documents/${documentId}/versions/${versionId}/download-clean`}
+                disabled={!ready || saving || tocUpdating}
+                onClick={() => void saveDocument("download")}
               >
-                <svg
-                  aria-hidden="true"
-                  width="17"
-                  height="17"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M12 3v12m-4-4 4 4 4-4" />
-                  <path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2" />
-                </svg>
-                <span>Download clean DOCX</span>
-              </a>
+                Download clean DOCX
+              </button>
             </>
+          )}
+          {mode === "view" && fields && fields.count > 0 && (
+            <a
+              className="button"
+              href={`/documents/${documentId}/versions/${versionId}/edit?mode=edit&returnTo=${encodeURIComponent(returnTo)}`}
+            >
+              Edit fields
+            </a>
+          )}
+          {savedVersionId && (
+            <a
+              className="button"
+              href={`/documents/${documentId}/versions/${savedVersionId}/edit?mode=edit&returnTo=${encodeURIComponent(returnTo)}`}
+            >
+              Continue editing
+            </a>
+          )}
+          {savedVersionId && (
+            <a
+              className="editor-download"
+              href={`${api}/documents/${documentId}/versions/${savedVersionId}/download-clean`}
+            >
+              Download clean DOCX
+            </a>
           )}
           {savedVersionId && (
             <a
@@ -602,13 +726,22 @@ export default function EditorPage() {
             </a>
           )}
           {(mode === "view" || readOnly) && (
-            <a className="editor-download" href={`/api/v1/documents/${documentId}/versions/${versionId}/download-clean`}>
+            <a
+              className="editor-download"
+              href={`/api/v1/documents/${documentId}/versions/${versionId}/download-clean`}
+            >
               Download clean DOCX
             </a>
           )}
         </div>
       </header>
-      {fields && <FieldNavigator items={fields.items} sessionId={sessionRef.current} autoLocate={!activeAnchor} />}
+      {fields && (
+        <FieldNavigator
+          items={fields.items}
+          sessionId={sessionRef.current}
+          autoLocate={!activeAnchor}
+        />
+      )}
       <div className="editor-frame">
         <div ref={holder} id="onlyoffice-editor" style={{ height: "100%" }} />
       </div>

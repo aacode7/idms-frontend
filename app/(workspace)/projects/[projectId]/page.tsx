@@ -1,5 +1,7 @@
 "use client";
 
+import { useUploadGuard } from "../../../../lib/use-upload-guard";
+
 import { ChangeEvent, useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { fileSha256 } from "../../../../lib/file-checksum";
@@ -90,6 +92,8 @@ export default function ProjectWorkspacePage() {
     return () => window.clearInterval(timer);
   }, [documents, projectId]);
 
+  useUploadGuard(uploading);
+
   async function handleFiles(event: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.target.files ?? []);
     event.target.value = "";
@@ -108,7 +112,6 @@ export default function ProjectWorkspacePage() {
     setUploading(true);
     setActionError("");
     try {
-      const completed: Document[] = [];
       for (const file of files) {
         const intent = await createUploadIntent(
           projectId,
@@ -116,10 +119,16 @@ export default function ProjectWorkspacePage() {
           await fileSha256(file),
           "master_candidate",
         );
-        completed.push(await uploadDocx(file, intent));
+        const completed = await uploadDocx(file, intent);
+        setDocuments((current) => [
+          ...current.filter((item) => item.id !== completed.id),
+          completed,
+        ]);
       }
-      setDocuments((current) => [...current, ...completed]);
     } catch {
+      listDocuments(projectId)
+        .then(setDocuments)
+        .catch(() => undefined);
       setActionError(
         "Upload did not finish. Your original local file is unchanged; retry the failed file.",
       );
@@ -293,6 +302,14 @@ export default function ProjectWorkspacePage() {
     if (document.analysis_status === "running") return "Analyzing…";
     if (document.analysis_status === "queued") return "Analysis queued…";
     if (document.analysis_status === "failed") return "Analysis failed";
+    if (
+      ["upload_pending", "upload_failed", "upload_expired"].includes(
+        document.status,
+      )
+    )
+      return uploading && document.status === "upload_pending"
+        ? "Uploading…"
+        : "Upload incomplete — choose the same file to retry";
     return document.role === "master"
       ? "Master document"
       : document.status === "upload_pending"
@@ -369,6 +386,32 @@ export default function ProjectWorkspacePage() {
                       · {analysisLabel(document)}
                     </small>
                   </span>
+                  {[
+                    "upload_pending",
+                    "upload_failed",
+                    "upload_expired",
+                  ].includes(document.status) && (
+                    <span className="document-actions">
+                      <button
+                        type="button"
+                        className="secondary"
+                        disabled={uploading}
+                        onClick={() => uploadInputRef.current?.click()}
+                      >
+                        Retry upload
+                      </button>
+                      <button
+                        type="button"
+                        className="secondary"
+                        disabled={
+                          uploading || deletingDocumentId === document.id
+                        }
+                        onClick={() => setDocumentToDelete(document)}
+                      >
+                        Delete
+                      </button>
+                    </span>
+                  )}
                   {document.status === "uploaded" && (
                     <span className="document-actions">
                       {!document.filename.toLowerCase().endsWith(".pdf") && (
@@ -512,7 +555,7 @@ export default function ProjectWorkspacePage() {
                       </small>
                     </span>
                     <a
-                      href={`/documents/${document.id}/versions/${version.id}/edit?mode=edit&expected=${version.id}`}
+                      href={`/documents/${document.id}/versions/${version.id}/edit?mode=edit&returnTo=${encodeURIComponent(`/projects/${projectId}/merge`)}`}
                     >
                       Open in editor →
                     </a>

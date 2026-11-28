@@ -1123,7 +1123,7 @@ export default function MergePage() {
                   )}
                   <a
                     className="editor-link"
-                    href={`/documents/${result.generated_document_id}/versions/${result.generated_version_id}/edit?mode=edit&expected=${result.generated_version_id}&anchor=${encodeURIComponent(result.editor_anchor_ids[0] ?? "")}&anchors=${encodeURIComponent(result.editor_anchor_ids.join(","))}&initialMerge=1&returnTo=${encodeURIComponent(`/projects/${projectId}/merge`)}`}
+                    href={`/documents/${result.generated_document_id}/versions/${result.generated_version_id}/edit?mode=edit&anchor=${encodeURIComponent(result.editor_anchor_ids[0] ?? "")}&anchors=${encodeURIComponent(result.editor_anchor_ids.join(","))}&initialMerge=1&returnTo=${encodeURIComponent(`/projects/${projectId}/merge`)}`}
                   >
                     Open saved merge in document editor →
                   </a>

@@ -123,22 +123,54 @@ export async function uploadDocx(
   file: File,
   intent: UploadIntent,
 ): Promise<Document> {
-  const upload = await fetch(intent.upload_url, {
-    method: "PUT",
-    headers: {
-      "Content-Type":
-        file.type ||
-        (file.name.toLowerCase().endsWith(".pdf")
-          ? "application/pdf"
-          : "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
-    },
-    body: file,
-  });
-  if (!upload.ok) throw new Error(`Upload failed with ${upload.status}`);
-  return request<Document>(
-    `/documents/${intent.document_id}/uploads/complete`,
-    { method: "POST", body: "{}" },
-  );
+  async function retry<T>(operation: () => Promise<T>): Promise<T> {
+    let last: unknown;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        return await operation();
+      } catch (error) {
+        last = error;
+        if (attempt < 2)
+          await new Promise((resolve) =>
+            setTimeout(resolve, 500 * (attempt + 1)),
+          );
+      }
+    }
+    throw last;
+  }
+  try {
+    if (intent.upload_required !== false)
+      await retry(async () => {
+        const upload = await fetch(intent.upload_url, {
+          method: "PUT",
+          headers: {
+            "Content-Type":
+              file.type ||
+              (file.name.toLowerCase().endsWith(".pdf")
+                ? "application/pdf"
+                : "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+          },
+          body: file,
+        });
+        if (!upload.ok)
+          throw new Error(
+            `File transfer failed (${upload.status}). Choose the same file to retry.`,
+          );
+      });
+    return await retry(() =>
+      request<Document>(`/documents/${intent.document_id}/uploads/complete`, {
+        method: "POST",
+        body: "{}",
+      }),
+    );
+  } catch (error) {
+    // Preserve the intent for a retry; never delete a successfully stored file.
+    await fetch(`${apiUrl}/documents/${intent.document_id}/uploads/failed`, {
+      method: "POST",
+      keepalive: true,
+    }).catch(() => undefined);
+    throw error;
+  }
 }
 export const convertPdf = (documentId: string) =>
   request<Job>(`/documents/${documentId}/convert-pdf`, {

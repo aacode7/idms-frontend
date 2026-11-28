@@ -1,5 +1,7 @@
 "use client";
 
+import { useUploadGuard } from "../../../../lib/use-upload-guard";
+
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import {
@@ -36,6 +38,7 @@ export default function DocumentMergePage() {
   const [uploadMessage, setUploadMessage] = useState("");
   const uploadLock = useRef(false);
   const startLock = useRef(false);
+  useUploadGuard(uploading);
   useEffect(() => {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
@@ -93,7 +96,9 @@ export default function DocumentMergePage() {
         "source",
       );
       const document = await uploadDocx(file, intent);
-      setOrder((current) => [...current, document.version_id].slice(0, 2));
+      setOrder((current) =>
+        [...new Set([...current, document.version_id])].slice(0, 2),
+      );
       setMerge(await getDocumentMerge(mergeId));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Upload failed. Please retry.");
@@ -101,6 +106,9 @@ export default function DocumentMergePage() {
       uploadLock.current = false;
       setUploading(false);
       setUploadMessage("");
+      getDocumentMerge(mergeId)
+        .then(setMerge)
+        .catch(() => undefined);
     }
   }
 
@@ -126,6 +134,10 @@ export default function DocumentMergePage() {
   const inputs = order
     .map((id) => merge?.inputs.find((i) => i.version_id === id))
     .filter((i) => i !== undefined);
+  const editUrl =
+    merge?.document_id && merge?.version_id
+      ? `/documents/${merge.document_id}/versions/${merge.version_id}/edit?mode=edit&returnTo=${encodeURIComponent(`/document-merges/${mergeId}`)}`
+      : "";
   const viewUrl =
     merge?.document_id && merge?.version_id
       ? `/documents/${merge.document_id}/versions/${merge.version_id}/edit?mode=view&returnTo=${encodeURIComponent(`/document-merges/${mergeId}`)}`
@@ -145,6 +157,14 @@ export default function DocumentMergePage() {
       >
         <p className="eyebrow">MERGE DOCUMENTS</p>
         <h1>{merge?.name ?? "Loading document merge…"}</h1>
+        {merge?.inputs
+          .filter((input) => input.status !== "uploaded")
+          .map((input) => (
+            <p key={input.document_id} role="status">
+              {input.filename}: upload incomplete. Choose the same file below to
+              retry.
+            </p>
+          ))}
         {error && (
           <p className="feedback error" role="alert">
             {error}
@@ -269,6 +289,12 @@ export default function DocumentMergePage() {
                 <div className="document-merge-actions">
                   <a className="merge-primary-link" href={viewUrl}>
                     View document
+                  </a>
+                  <a className="merge-primary-link" href={editUrl}>
+                    Edit fields
+                  </a>
+                  <a href={`/documents/${merge?.document_id}/versions`}>
+                    Version history
                   </a>
                   <a
                     className="merge-download-link"
