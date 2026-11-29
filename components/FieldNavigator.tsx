@@ -11,40 +11,60 @@ export type DocumentField = {
   changed: boolean;
 };
 
-export function FieldNavigator({ items, sessionId, autoLocate = true }: {
+export function FieldNavigator({ items, sessionId, autoLocate = true, editable = false, onEditingChange }: {
   items: DocumentField[];
   sessionId: string;
   autoLocate?: boolean;
+  editable?: boolean;
+  onEditingChange?: (blocked: boolean) => void;
 }) {
   const bridge = useRef<Window | null>(null);
-  const pending = useRef<{ id: string; tag: string; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const pending = useRef<{ id: string; tag: string; update: boolean; timer: ReturnType<typeof setTimeout> } | null>(null);
   const [ready, setReady] = useState(false);
   const [active, setActive] = useState("");
   const [changedOnly, setChangedOnly] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [canUpdate, setCanUpdate] = useState(false);
+  const [value, setValue] = useState("");
+  const [loadedValue, setLoadedValue] = useState("");
   const [notice, setNotice] = useState("Loading field navigation…");
   const changedCount = items.filter(item => item.changed).length;
   const visible = changedOnly ? items.filter(item => item.changed) : items;
   const position = visible.findIndex(item => item.tag === active);
+  const dirty = !!active && value !== loadedValue;
+  const invalid = !value.trim() || Array.from(value).length > 128 || /[<>\r\n\t]/.test(value);
 
-  function locate(tag: string, target = bridge.current) {
+  useEffect(() => {
+    onEditingChange?.(editable && (dirty || busy));
+    return () => onEditingChange?.(false);
+  }, [editable, dirty, busy, onEditingChange]);
+
+  function request(tag: string, type: string, target = bridge.current) {
     if (!target || pending.current || !items.some(item => item.tag === tag)) return;
-    const id = crypto.randomUUID();
+    // randomUUID is unavailable on the public plain-HTTP origin. getRandomValues
+    // also works there, as it does for the editor's existing TOC requests.
+    const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join("");
+    const update = type === "idms-field-update";
     const timer = setTimeout(() => {
       pending.current = null;
       setBusy(false);
-      setNotice("Could not locate the field. Select it again to retry.");
+      setNotice(update ? "The field update was not confirmed. Reload its value before retrying." : "Could not locate the field. Select it again to retry.");
     }, 10000);
-    pending.current = { id, tag, timer };
+    pending.current = { id, tag, update, timer };
     setBusy(true);
-    target.postMessage({ type: "idms-field-select", sessionId, requestId: id, tag }, window.location.origin);
+    target.postMessage({ type, sessionId, requestId: id, tag,
+      ...(update ? { value, expectedValue: loadedValue } : {}) }, window.location.origin);
   }
+  function locate(tag: string, target = bridge.current) { request(tag, "idms-field-select", target); }
 
   useEffect(() => {
     let located = false;
     setReady(false);
     setActive("");
     setBusy(false);
+    setCanUpdate(false);
+    setValue("");
+    setLoadedValue("");
     setNotice("Loading field navigation…");
     function receive(event: MessageEvent) {
       const data = event.data;
@@ -53,6 +73,7 @@ export function FieldNavigator({ items, sessionId, autoLocate = true }: {
       if (data.type === "idms-fields-ready" && event.source) {
         bridge.current = event.source as Window;
         setReady(true);
+        setCanUpdate(data.editable === true);
         setNotice("Choose a field to jump to its position.");
         const first = items.find(item => item.changed);
         if (!located && autoLocate && first) {
@@ -67,8 +88,13 @@ export function FieldNavigator({ items, sessionId, autoLocate = true }: {
         if (data.ok === true) {
           setActive(data.tag);
           const item = items.find(field => field.tag === data.tag);
-          setNotice(item?.changed ? `Changed field: ${item.label}` : `Field: ${item?.label ?? ""}`);
-        } else setNotice("The editor could not locate this field. Select it again to retry.");
+          const current = typeof data.value === "string" ? data.value : item?.value ?? "";
+          setValue(current);
+          setLoadedValue(current);
+          setNotice(request.update ? "Value applied to the document. Save to create a version." : item?.changed ? `Changed field: ${item.label}` : `Field: ${item?.label ?? ""}`);
+        } else if (data.reason === "conflict") {
+          setNotice("This field changed inside the document. Reload its value before applying your edit.");
+        } else setNotice(request.update ? "The editor did not confirm the update. Reload the value and retry." : "The editor could not locate this field. Select it again to retry.");
       }
     }
     window.addEventListener("message", receive);
@@ -87,22 +113,37 @@ export function FieldNavigator({ items, sessionId, autoLocate = true }: {
         <span><i className="field-swatch changed" aria-hidden="true" />Changed from original ({changedCount})</span>
       </div>
       <label>
-        <input type="checkbox" checked={changedOnly} disabled={!changedCount || busy}
+        <input type="checkbox" checked={changedOnly} disabled={!changedCount || busy || dirty}
           onChange={event => setChangedOnly(event.target.checked)} />
         Changed fields only
       </label>
       <select aria-label="Go to field" value={visible.some(item => item.tag === active) ? active : ""}
-        disabled={!ready || busy} onChange={event => locate(event.target.value)}>
+        disabled={!ready || busy || dirty} onChange={event => locate(event.target.value)}>
         <option value="" disabled>Choose a field</option>
         {visible.map(item => <option key={item.tag} value={item.tag}>
           {item.index + 1}. {item.label}{item.changed ? " — changed" : ""}
         </option>)}
       </select>
-      <button type="button" className="secondary" disabled={!ready || busy || position <= 0}
+      <button type="button" className="secondary" disabled={!ready || busy || dirty || position <= 0}
         onClick={() => locate(visible[position - 1].tag)} aria-label="Previous field">←</button>
-      <button type="button" className="secondary" disabled={!ready || busy || position >= visible.length - 1}
+      <button type="button" className="secondary" disabled={!ready || busy || dirty || position >= visible.length - 1}
         onClick={() => locate(visible[position + 1].tag)} aria-label="Next field">→</button>
-      <span className="muted" role="status">{busy ? "Locating field…" : notice}</span>
+      <span className="muted" role="status">{busy ? "Updating field selection or value…" : notice}</span>
+      {editable && canUpdate && active && (
+        <div className="editor-field-value">
+          <label>Field value
+            <input value={value} maxLength={128} disabled={busy}
+              onChange={event => setValue(event.target.value)} aria-describedby="field-value-help" />
+          </label>
+          <button type="button" disabled={busy || !dirty || invalid}
+            onClick={() => request(active, "idms-field-update")}>Apply value</button>
+          <button type="button" className="secondary" disabled={busy}
+            onClick={() => request(active, "idms-field-read")}>Reload value</button>
+          <span id="field-value-help" className="muted">
+            {dirty && invalid ? "Enter 1–128 characters without brackets, tabs or line breaks." : "Enter only the value inside < >. Apply value, then Save the document."}
+          </span>
+        </div>
+      )}
     </section>
   );
 }

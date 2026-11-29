@@ -1,6 +1,8 @@
 import { test, expect } from "@playwright/test";
 
 test("saved fields are marked and navigable in view mode without reopening the document", async ({ page }) => {
+  // The public HTTP deployment has no secure-context randomUUID API.
+  await page.addInitScript(() => Object.defineProperty(crypto, "randomUUID", { value: undefined }));
   let sessions = 0;
   await page.route("**/api/v1/**", async route => {
     if (!route.request().url().endsWith("/editor-session")) {
@@ -50,6 +52,7 @@ test("saved fields are marked and navigable in view mode without reopening the d
     }).toBeLessThanOrEqual(size.height);
   }
   await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Field value", exact: true })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Download clean DOCX", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Next field", exact: true }).click();
   await expect(selector).toHaveValue("idms-ph-2");

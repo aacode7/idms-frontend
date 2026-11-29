@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
+import { SectionInsertion, type SectionInsertionRequest, type InsertionSection } from "../../../../../../../components/SectionInsertion";
 import {
   FieldNavigator,
   type DocumentField,
@@ -146,6 +147,9 @@ export default function EditorPage() {
   const [fields, setFields] = useState<FieldPolicy | null>(null);
   // The server opens documents without <...> fields read-only, whatever the URL asked for.
   const [readOnly, setReadOnly] = useState(false);
+  const [sectionInsertions, setSectionInsertions] = useState(false);
+  const [inserting, setInserting] = useState(false);
+  const insertionRef = useRef<SectionInsertionRequest | null>(null);
   const sessionRef = useRef("");
   const returnAfterSaveRef = useRef(false);
   const downloadAfterSaveRef = useRef(false);
@@ -164,6 +168,7 @@ export default function EditorPage() {
   );
   const [mergedDocumentName, setMergedDocumentName] = useState("");
   const [saving, setSaving] = useState(false);
+  const [fieldEditing, setFieldEditing] = useState(false);
   const [savedVersionId, setSavedVersionId] = useState("");
   const [showLeaveDialog, setShowLeaveDialog] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -188,6 +193,7 @@ export default function EditorPage() {
     let timer: ReturnType<typeof setInterval> | undefined;
     async function start() {
       setFields(null);
+      setSectionInsertions(false);
       setReadOnly(false);
       setReady(false);
       completedRef.current = false;
@@ -209,6 +215,7 @@ export default function EditorPage() {
       const config = await response.json();
       if (disposed) return;
       const fieldsOnly = config.edit_policy === "placeholders";
+      setSectionInsertions(config.section_insertions === true);
       const opened = config.editorConfig?.mode === "view" ? "view" : mode;
       if (opened !== mode) setReadOnly(true);
       if (fieldsOnly)
@@ -312,12 +319,14 @@ export default function EditorPage() {
             rejectionRef.current = state.conflict_message;
             returnAfterSaveRef.current = false;
             setSaving(false);
+            cancelInsertion();
             setMessage(
               `${state.conflict_message} Correct the fields and save again.`,
             );
           }
           if (state.status === "conflict" || state.status === "rejected") {
             setSaving(false);
+            cancelInsertion();
             setMessage(
               state.conflict_message ||
                 "A newer version exists. Reload and compare before saving.",
@@ -372,6 +381,10 @@ export default function EditorPage() {
   function finishSave(id: string, serverReturnTo?: string) {
     if (completedRef.current) return;
     completedRef.current = true;
+    if (insertionRef.current) {
+      void insertContent(id, insertionRef.current);
+      return;
+    }
     if (downloadAfterSaveRef.current) {
       downloadAfterSaveRef.current = false;
       downloadVersion(id);
@@ -384,8 +397,57 @@ export default function EditorPage() {
       window.location.assign(destination);
     }
   }
+  function cancelInsertion() {
+    insertionRef.current = null;
+    setInserting(false);
+  }
+  async function insertContent(id: string, request: SectionInsertionRequest) {
+    try {
+      setMessage("Inserting content at the selected section position…");
+      let target = request;
+      if (id !== versionId) {
+        // Field saves preserve block order, but change the text fingerprint of
+        // a position containing a field. Resolve that same block in the save.
+        const locations = await fetch(`${api}/versions/${id}/insertion-locations`, { cache: "no-store" });
+        if (!locations.ok) throw new Error("Could not verify the insertion position after saving fields.");
+        const data: { sections: InsertionSection[] } = await locations.json();
+        const section = data.sections.find(item => item.key === request.section);
+        const position = section?.positions.find(item => item.key.split("-")[0] === request.position.split("-")[0]);
+        if (!section || !position) throw new Error("The selected position changed. Open the saved version and select a position again.");
+        target = { ...request, section: section.key, position: position.key };
+      }
+      const response = await fetch(`${api}/versions/${id}/insert-content`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...target, description: changeSummary || undefined }),
+      });
+      if (!response.ok) {
+        const error = await response.json().catch(() => null);
+        throw new Error(typeof error?.detail === "string" ? error.detail : "Content could not be inserted. Check the content and retry.");
+      }
+      const outcome = await response.json();
+      const destination = new URL(window.location.href);
+      destination.pathname = `/documents/${documentId}/versions/${outcome.saved_version_id}/edit`;
+      destination.searchParams.delete("initialMerge");
+      window.location.assign(destination.toString());
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Content could not be inserted. Please retry.");
+      completedRef.current = false;
+      cancelInsertion();
+    }
+  }
+  function requestInsertion(request: SectionInsertionRequest) {
+    if (!ready || saving || inserting || tocUpdating || fieldEditing) return;
+    insertionRef.current = request;
+    setInserting(true);
+    if (readOnly || savedVersionId) {
+      void insertContent(savedVersionId || versionId, request);
+    } else {
+      void saveDocument();
+    }
+  }
   async function saveDocument(action: "leave" | "download" = "leave") {
-    if (!sessionRef.current || mode !== "edit" || readOnly || !ready || saving)
+    if (!sessionRef.current || mode !== "edit" || readOnly || !ready || saving || fieldEditing)
       return;
     if (savedVersionId) {
       if (action === "download") downloadVersion(savedVersionId);
@@ -449,6 +511,7 @@ export default function EditorPage() {
       }
       if (outcome.status === "rejected") {
         setSaving(false);
+        cancelInsertion();
         returnAfterSaveRef.current = false;
         setMessage(
           `${outcome.message ?? "Save rejected."} Correct the fields and save again.`,
@@ -459,6 +522,10 @@ export default function EditorPage() {
       rejectionRef.current = "";
       if (outcome.status === "unchanged") {
         setSaving(false);
+        if (insertionRef.current) {
+          finishSave(versionId);
+          return;
+        }
         if (downloadAfterSaveRef.current) {
           downloadAfterSaveRef.current = false;
           downloadVersion(versionId);
@@ -472,6 +539,7 @@ export default function EditorPage() {
       );
     } catch (error) {
       setSaving(false);
+      cancelInsertion();
       setMessage(
         error instanceof Error
           ? `IDMS could not start the save: ${error.message}`
@@ -637,7 +705,7 @@ export default function EditorPage() {
                   <button
                     type="button"
                     className="editor-change-arrow"
-                    disabled={activeAnchorIndex === 0}
+                    disabled={activeAnchorIndex === 0 || fieldEditing}
                     onClick={() => goToMergedSection(-1)}
                     aria-label="Previous inserted section"
                     title="Previous inserted section"
@@ -647,7 +715,7 @@ export default function EditorPage() {
                   <button
                     type="button"
                     className="editor-change-arrow"
-                    disabled={activeAnchorIndex === mergeAnchors.length - 1}
+                    disabled={activeAnchorIndex === mergeAnchors.length - 1 || fieldEditing}
                     onClick={() => goToMergedSection(1)}
                     aria-label="Next inserted section"
                     title="Next inserted section"
@@ -668,7 +736,8 @@ export default function EditorPage() {
               <button
                 type="button"
                 className="editor-save"
-                disabled={!ready || saving || tocUpdating}
+                disabled={!ready || saving || tocUpdating || inserting || fieldEditing}
+                title={fieldEditing ? "Apply or reload the field value before saving." : undefined}
                 onClick={() => void saveDocument()}
               >
                 {saving ? "Saving…" : "Save"}
@@ -678,7 +747,7 @@ export default function EditorPage() {
                   type="button"
                   className="secondary"
                   onClick={updateTableOfContents}
-                  disabled={!tocReady || tocUpdating || saving}
+                  disabled={!tocReady || tocUpdating || saving || inserting}
                 >
                   {tocUpdating ? "Updating TOC…" : "Update TOC"}
                 </button>
@@ -686,7 +755,7 @@ export default function EditorPage() {
               <button
                 type="button"
                 className="editor-download"
-                disabled={!ready || saving || tocUpdating}
+                disabled={!ready || saving || tocUpdating || inserting || fieldEditing}
                 onClick={() => void saveDocument("download")}
               >
                 Download clean DOCX
@@ -735,11 +804,21 @@ export default function EditorPage() {
           )}
         </div>
       </header>
+      {sectionInsertions && mode === "edit" && (
+        <SectionInsertion
+          api={api}
+          versionId={versionId}
+          disabled={!ready || saving || inserting || tocUpdating || fieldEditing}
+          onInsert={requestInsertion}
+        />
+      )}
       {fields && (
         <FieldNavigator
           items={fields.items}
           sessionId={sessionRef.current}
           autoLocate={!activeAnchor}
+          editable={mode === "edit" && !readOnly && !saving && !savedVersionId}
+          onEditingChange={setFieldEditing}
         />
       )}
       <div className="editor-frame">
@@ -759,6 +838,7 @@ export default function EditorPage() {
                 ? "Don’t save will permanently delete this newly generated version 1 document."
                 : "Don’t save discards only the edits made in this editor session. Existing versions stay unchanged."}
             </p>
+            {fieldEditing && <p>Cancel this dialog and apply or reload the field value before saving.</p>}
             <div className="leave-dialog-actions">
               <button
                 type="button"
@@ -778,7 +858,7 @@ export default function EditorPage() {
               </button>
               <button
                 type="button"
-                disabled={saving || leaving}
+                disabled={saving || leaving || fieldEditing}
                 onClick={leaveAfterSaving}
               >
                 {saving ? "Saving…" : "Save and leave"}
