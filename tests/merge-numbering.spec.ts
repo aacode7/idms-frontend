@@ -46,7 +46,7 @@ test("immediate parent level identifies the parent and sends the selected scope"
   });
   await page.goto("/projects/project/merge");
   await page.getByRole("button", { name: /source.docx/ }).click();
-  await page.getByRole("checkbox").check();
+  await page.locator(".source-pane").getByRole("checkbox").check();
   await page
     .locator(".master-node")
     .filter({ hasText: "2.2.2 Engineering" })

@@ -2469,3 +2469,9 @@ small {
 .document-merge-progress progress::-webkit-progress-value { background: #0aadaa; border-radius: 8px; }
 .document-merge-progress progress::-moz-progress-bar { background: #0aadaa; border-radius: 8px; }
 @media (max-width: 640px) { .document-merge-card { padding: 22px; } .dashboard-topbar-center { display: none; } .document-merge-inputs li { flex-wrap: wrap; } .dashboard-topbar-actions .merge-primary-link { font-size: 13px; padding: 9px 12px; } }
+
+.master-section-choice { flex: 1; min-width: 0; }
+.master-section-choice .source-node { border: 0; padding: 0 !important; cursor: default; }
+.master-section-choice .source-choice-heading label { cursor: pointer; }
+.master-section-choice .source-node.placement-active { background: #eaf5fa; border-radius: 6px; }
+.master-editing-plan { margin-top: 20px; }

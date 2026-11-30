@@ -91,11 +91,13 @@ const SKIP_REASONS: Record<string, string> = {
 function FieldNotice({
   fields,
   readOnly,
+  masterEditRegions,
 }: {
+  masterEditRegions: number;
   fields: FieldPolicy;
   readOnly: boolean;
 }) {
-  if (fields.count === 0)
+  if (fields.count === 0 && !masterEditRegions)
     return (
       <p className="muted editor-fields">
         This document has no &lt; &gt; fields, so it opens read-only.
@@ -106,7 +108,7 @@ function FieldNotice({
       <p>
         {readOnly
           ? "Remembered fields in this read-only view:"
-          : "Only marked fields can be changed:"}{" "}
+          : masterEditRegions ? "Selected master sections and marked fields can be changed:" : "Only marked fields can be changed:"}{" "}
         {fields.count} field
         {fields.count === 1 ? "" : "s"}. Downloaded merged documents show the
         values without placeholder brackets.
@@ -131,6 +133,7 @@ function FieldNotice({
 }
 
 export default function EditorPage() {
+  const [masterEditRegions, setMasterEditRegions] = useState(0);
   const { documentId, versionId } = useParams<{
     documentId: string;
     versionId: string;
@@ -214,7 +217,8 @@ export default function EditorPage() {
       if (!response.ok) throw new Error(await response.text());
       const config = await response.json();
       if (disposed) return;
-      const fieldsOnly = config.edit_policy === "placeholders";
+      const fieldsOnly = ["placeholders", "sections_and_placeholders"].includes(config.edit_policy);
+      setMasterEditRegions(config.master_edit_regions ?? 0);
       setSectionInsertions(config.section_insertions === true);
       const opened = config.editorConfig?.mode === "view" ? "view" : mode;
       if (opened !== mode) setReadOnly(true);
@@ -266,7 +270,9 @@ export default function EditorPage() {
                     opened === "view"
                       ? "Document ready. Read-only view; marked fields are remembered."
                       : fieldsOnly
-                        ? "Document ready. Only marked fields can be changed."
+                        ? config.master_edit_regions
+                          ? "Document ready. Selected master sections and marked fields can be changed."
+                          : "Document ready. Only marked fields can be changed."
                         : "Document ready. Use Update TOC to refresh entries and pagination before saving.",
                   );
                 },
@@ -673,6 +679,7 @@ export default function EditorPage() {
           {fields && (
             <FieldNotice
               fields={fields}
+              masterEditRegions={masterEditRegions}
               readOnly={mode === "view" || readOnly}
             />
           )}

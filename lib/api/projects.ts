@@ -216,6 +216,8 @@ export const createMergeJob = (
     };
   }>,
   metadata?: {
+    master_version_id?: string;
+    master_edit_sections?: import("../../types/contracts").SourceSectionChoice[];
     generated_filename?: string;
     initial_description?: string;
   },
@@ -247,10 +249,14 @@ export const previewMerge = (
       normalise_tables: boolean;
     };
   }>,
+  masterEditing?: {
+    master_version_id?: string;
+    master_edit_sections: import("../../types/contracts").SourceSectionChoice[];
+  },
 ) =>
   request<MergePreview>(`/projects/${projectId}/merge-preview`, {
     method: "POST",
-    body: JSON.stringify({ operations }),
+    body: JSON.stringify({ operations, ...masterEditing }),
   });
 export const getMergeResults = (projectId: string) =>
   request<MergeResult[]>(`/projects/${projectId}/merge-results`, {
