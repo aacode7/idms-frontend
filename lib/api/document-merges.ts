@@ -54,10 +54,10 @@ export const createDocumentMerge = (name: string) =>
     method: "POST",
     body: JSON.stringify({ name }),
   });
-export const startDocumentMerge = (id: string, versionIds: string[]) =>
+export const startDocumentMerge = (id: string, versionIds: string[], coverLogos = false) =>
   request<DocumentMerge>(`/${id}/jobs`, {
     method: "POST",
-    body: JSON.stringify({ version_ids: versionIds }),
+    body: JSON.stringify({ version_ids: versionIds, cover_logos: coverLogos }),
   });
 export const documentMergeDownloadUrl = (id: string) =>
   `${api}/document-merges/${id}/download`;

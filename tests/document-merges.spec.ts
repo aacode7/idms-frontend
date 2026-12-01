@@ -74,6 +74,7 @@ test("create, upload, reorder, merge and reopen view/download choices", async ({
   let inputs: Input[] = [];
   let status = "draft";
   let sentOrder: string[] = [];
+  let sentCoverLogos = false;
   let uploads = 0;
   let polls = 0;
   await page.route("**/test-storage/**", (route) =>
@@ -114,6 +115,7 @@ test("create, upload, reorder, merge and reopen view/download choices", async ({
     }
     if (path.endsWith("/jobs")) {
       sentOrder = request.postDataJSON().version_ids;
+      sentCoverLogos = request.postDataJSON().cover_logos;
       status = "queued";
       return route.fulfill({
         json: { ...draft, inputs, status, stage: "queued" },
@@ -160,10 +162,14 @@ test("create, upload, reorder, merge and reopen view/download choices", async ({
     await expect(page.getByText(filename, { exact: true })).toBeVisible();
   }
   await page.getByRole("button", { name: "Swap document order" }).click();
+  const logos = page.getByRole("checkbox", { name: /Use the first document’s two cover logos/ });
+  await expect(logos).not.toBeChecked();
+  await logos.check();
   await page
     .getByRole("button", { name: "Merge documents", exact: true })
     .click();
   await expect.poll(() => sentOrder).toEqual(["version-2", "version-1"]);
+  expect(sentCoverLogos).toBe(true);
   await expect(
     page.getByRole("link", { name: "View document", exact: true }),
   ).toBeVisible({ timeout: 10000 });

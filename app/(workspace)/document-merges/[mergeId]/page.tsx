@@ -34,6 +34,7 @@ export default function DocumentMergePage() {
   const [order, setOrder] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [coverLogos, setCoverLogos] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadMessage, setUploadMessage] = useState("");
   const uploadLock = useRef(false);
@@ -118,7 +119,7 @@ export default function DocumentMergePage() {
     setBusy(true);
     setError("");
     try {
-      setMerge(await startDocumentMerge(mergeId, order));
+      setMerge(await startDocumentMerge(mergeId, order, coverLogos));
     } catch (e) {
       setError(
         e instanceof Error ? e.message : "The merge could not be started.",
@@ -226,6 +227,13 @@ export default function DocumentMergePage() {
                     e.target.value = "";
                   }}
                 />
+              </label>
+            )}
+            {!ready && !processing && order.length === 2 && (
+              <label>
+                <input type="checkbox" checked={coverLogos} disabled={busy || uploading}
+                  onChange={(event) => setCoverLogos(event.target.checked)} />
+                {" "}Use the first document’s two cover logos in the second document’s page headers (the first document remains unchanged)
               </label>
             )}
             {!ready && !processing && (
