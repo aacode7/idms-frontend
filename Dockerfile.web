@@ -35,6 +35,8 @@ FROM python:3.12-slim-bookworm AS runtime
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends supervisor \
+       libreoffice-writer python3-uno fonts-liberation \
+       fonts-crosextra-carlito fonts-crosextra-caladea \
     && rm -rf /var/lib/apt/lists/*
 
 # Keep the same Node 20 runtime that produced the Next.js build.  Installing
