@@ -128,10 +128,17 @@ export type DocumentVersion = {
 };
 
 export type VersionComparison = {
-  base_version_id: string;
+  base_version_id: string | null;
   target_version_id: string;
-  base_version_number: number;
+  base_version_number: number | null;
   target_version_number: number;
   changed: boolean;
   diff: string[];
+  revision_history?: {
+    status: "embedded" | "not_present";
+    created_at: string;
+    created_by: string;
+    details: string[];
+    context: { operation: string };
+  };
 };

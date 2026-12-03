@@ -82,7 +82,6 @@ export default function MergePage() {
   const [docs, setDocs] = useState<Document[]>([]),
     [outlines, setOutlines] = useState<Record<string, OutlineNode[]>>({}),
     [selected, setSelected] = useState<Selection[]>([]),
-    [masterEditing, setMasterEditing] = useState<SourceSectionChoice[]>([]),
     [open, setOpen] = useState<string | null>(null),
     [message, setMessage] = useState(""),
     [previewResult, setPreview] = useState<MergePreview | null>(null),
@@ -111,30 +110,14 @@ export default function MergePage() {
   const planKey = JSON.stringify([
     master?.version_id,
     selected,
-    masterEditing,
     placementCandidate,
   ]);
   const planKeyRef = useRef(planKey);
   planKeyRef.current = planKey;
   const preview = previewResult;
   const currentPreview = previewPlanKey === planKey ? previewResult : null;
-  function setMasterScope(node: OutlineNode, scope: ContentScope) {
-    if (!masterOutline.length) return;
-    const root = selectionContext(
-      masterOutline,
-      masterOutline[0],
-      masterOutline[masterOutline.length - 1],
-    );
-    setMasterEditing((choices) =>
-      changeContent(masterOutline, root, choices, node, scope),
-    );
-    setPreview(null);
-  }
-  const masterEditingPlan = {
-    master_version_id: master?.version_id,
-    master_edit_sections: masterEditing,
-  };
-  const hasSelections = selected.length > 0 || masterEditing.length > 0;
+  const masterEditingPlan = { master_version_id: master?.version_id };
+  const hasSelections = selected.length > 0;
   function immediateParent(
     destination: string | null,
   ): OutlineNode | undefined {
@@ -670,7 +653,6 @@ export default function MergePage() {
             // The completed merge is immutable. Keeping its former plan and
             // compatibility choices on screen suggests they still apply.
             setSelected([]);
-            setMasterEditing([]);
             setPreview(null);
             setPlacementCandidate(null);
             setDragged(null);
@@ -906,37 +888,11 @@ export default function MergePage() {
                       : undefined
                   }
                 >
-                  <div
-                    className="master-section-choice"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      if (
-                        placementCandidate &&
-                        !(event.target as HTMLElement).closest(
-                          "input, select, option",
-                        )
-                      ) {
-                        event.preventDefault();
-                        placeCandidate(node.node_key, "after");
-                      }
-                    }}
-                  >
-                    <SourceSectionRow
-                      editingOnly
-                      node={node}
-                      nodes={masterOutline}
-                      choices={masterEditing}
-                      title={outlineTitle(node)}
-                      active={masterEditing.some(
-                        (choice) => choice.node_key === node.node_key,
-                      )}
-                      disabled={merging || mergeFinished}
-                      onToggle={(checked) =>
-                        setMasterScope(node, checked ? "subtree" : "omit")
-                      }
-                      onScope={(scope) => setMasterScope(node, scope)}
-                    />
-                  </div>
+                  <strong>{outlineTitle(node)}</strong>
+                  <small>
+                    Master blocks {node.block_index + 1}–
+                    {node.end_block_index + 1}
+                  </small>
                   {selected
                     .filter((s) => s.destination === node.node_key)
                     .map((s) => (
@@ -1161,62 +1117,6 @@ export default function MergePage() {
                   </div>
                 </div>
               ))}
-            </section>
-          )}
-          {!mergeFinished && (
-            <section
-              className="insertion-plan master-editing-plan"
-              aria-label="Master section editing"
-            >
-              <div className="plan-heading">
-                <div>
-                  <p className="eyebrow">MASTER SECTION EDITING</p>
-                  <h2>
-                    {masterEditing.length} master section
-                    {masterEditing.length === 1 ? "" : "s"} selected for editing
-                  </h2>
-                </div>
-                {masterEditing.length > 0 && (
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={merging}
-                    onClick={() => {
-                      setMasterEditing([]);
-                      setPreview(null);
-                    }}
-                  >
-                    Clear master selection
-                  </button>
-                )}
-              </div>
-              <p className="pane-help">
-                Selected headings and content can be written, deleted, inserted,
-                copied and pasted within their boundaries. Child sections are
-                included by default; uncheck them or choose no child sections to
-                exclude them. Other content stays protected, with marked
-                placeholder values editable as usual.
-              </p>
-              {masterEditing.length ? (
-                <SectionHierarchy
-                  sections={masterEditing.map((choice) => {
-                    const node = masterOutline.find(
-                      (n) => n.node_key === choice.node_key,
-                    );
-                    return {
-                      ...choice,
-                      title: node?.title,
-                      level: node?.level,
-                      parent_node_key: node?.parent_node_key,
-                    };
-                  })}
-                />
-              ) : (
-                <p className="merge-empty">
-                  Select master sections above to allow editing. Source
-                  insertions are listed separately in the insertion plan.
-                </p>
-              )}
             </section>
           )}
           {results.length > 0 && (
@@ -1533,9 +1433,7 @@ export default function MergePage() {
               >
                 {merging
                   ? "Creating merge…"
-                  : !selected.length && masterEditing.length
-                    ? "Create editable document"
-                    : `Create merge (${selected.length})`}
+                  : `Create merge (${selected.length})`}
               </button>
             </footer>
           )}

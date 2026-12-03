@@ -15,7 +15,6 @@ export function SourceSectionRow({
   onChoose,
   onDragStart,
   onDragEnd,
-  editingOnly = false,
 }: {
   node: OutlineNode;
   nodes: OutlineNode[];
@@ -25,7 +24,6 @@ export function SourceSectionRow({
   title: string;
   onToggle: (checked: boolean) => void;
   onScope: (scope: ContentScope) => void;
-  editingOnly?: boolean;
   onChoose?: () => void;
   onDragStart?: (event: DragEvent) => void;
   onDragEnd?: () => void;
@@ -36,10 +34,9 @@ export function SourceSectionRow({
     <div
       className={`source-node ${active ? "placement-active" : ""}`}
       style={{ paddingLeft: 12 + (node.level - 1) * 14 }}
-      draggable={!disabled && !editingOnly}
+      draggable={!disabled}
       onDragStart={(event) => {
         if (
-          editingOnly ||
           disabled ||
           (event.target as HTMLElement).closest("input, select, option")
         ) {
@@ -60,7 +57,7 @@ export function SourceSectionRow({
             type="checkbox"
             checked={state.checked}
             disabled={disabled}
-            aria-label={`${editingOnly ? "Edit master" : "Include"} ${title}`}
+            aria-label={`Include ${title}`}
             title="Checked means this section and its own content are included. Unchecking keeps checked children."
             onChange={(event) => onToggle(event.target.checked)}
           />
@@ -77,19 +74,17 @@ export function SourceSectionRow({
             </small>
           </span>
         </label>
-        {!editingOnly && (
-          <button
-            type="button"
-            className="source-place"
-            disabled={disabled}
-            draggable={!disabled && !editingOnly}
-            onClick={onChoose}
-            aria-label={`Place ${title}`}
-            title="Place this selection in the master, or drag it to a gap"
-          >
-            Place
-          </button>
-        )}
+        <button
+          type="button"
+          className="source-place"
+          disabled={disabled}
+          draggable={!disabled}
+          onClick={onChoose}
+          aria-label={`Place ${title}`}
+          title="Place this selection in the master, or drag it to a gap"
+        >
+          Place
+        </button>
       </div>
       {state.included > 0 && hasChildren && (
         <select

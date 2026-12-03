@@ -1079,7 +1079,8 @@ small {
   letter-spacing: 0.04em;
   text-align: left;
 }
-.editor-summary input {
+.editor-summary input,
+.editor-summary select {
   width: 250px;
   margin: 0;
   padding: 0.55rem 0.7rem;
@@ -1155,6 +1156,7 @@ small {
   white-space: nowrap;
 }
 .editor-frame {
+  position: relative;
   flex: 1;
   width: min(100%, 1600px);
   min-height: 300px;
@@ -1164,6 +1166,18 @@ small {
   border-radius: 12px;
   background: #fff;
   box-shadow: 0 10px 28px rgba(24, 48, 80, 0.08);
+}
+.editor-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: #e7edf7;
+  background: #242424;
+  font-size: 0.95rem;
 }
 @media (max-width: 700px) {
   .editor-shell {
@@ -1183,7 +1197,8 @@ small {
     max-width: none;
     text-align: left;
   }
-  .editor-summary input {
+  .editor-summary input,
+  .editor-summary select {
     width: 100%;
   }
   .editor-save,

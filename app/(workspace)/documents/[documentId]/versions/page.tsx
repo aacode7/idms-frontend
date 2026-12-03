@@ -77,13 +77,12 @@ export default function VersionsPage() {
   }
 
   async function compare(version: DocumentVersion) {
-    if (version.id === latest?.id) return;
-    if (!latest) return;
-    const latestVersion = latest;
     if (version.comparison) {
       setComparison(version.comparison);
       return;
     }
+    if (!latest || version.id === latest.id) return;
+    const latestVersion = latest;
     try {
       setComparison(
         await compareVersions(documentId, version.id, latestVersion.id),
@@ -227,14 +226,49 @@ export default function VersionsPage() {
           {comparison && (
             <div className="comparison-card">
               <h3>
-                v{comparison.base_version_number} → v
+                {comparison.base_version_number === null
+                  ? "Initial version → v"
+                  : `${comparison.target_version_number === 1 && comparison.revision_history?.context.operation === "merge" ? "Merge baseline " : ""}v${comparison.base_version_number} → v`}
                 {comparison.target_version_number}
               </h3>
               <p>
                 {comparison.changed
-                  ? "Text and table changes detected."
-                  : "No textual changes detected."}
+                  ? "Document changes detected."
+                  : comparison.revision_history
+                    ? "No document changes detected."
+                    : "No textual changes detected."}
               </p>
+              {comparison.revision_history && (
+                <section aria-label="Project revision history">
+                  <p>
+                    {comparison.revision_history.status === "embedded"
+                      ? "Recorded in the document’s project revision-history table."
+                      : "No project revision-history table was found. The change history is recorded here."}
+                  </p>
+                  <p className="muted">
+                    {new Date(
+                      comparison.revision_history.created_at,
+                    ).toLocaleString()}
+                    {" · "}
+                    {comparison.revision_history.created_by}
+                  </p>
+                  <ol>
+                    {comparison.revision_history.details.map(
+                      (detail, index) => (
+                        <li
+                          key={index}
+                          style={{
+                            whiteSpace: "pre-wrap",
+                            overflowWrap: "anywhere",
+                          }}
+                        >
+                          {detail}
+                        </li>
+                      ),
+                    )}
+                  </ol>
+                </section>
+              )}
               <div className="diff" role="region" aria-label="Version changes">
                 {comparison.diff.length ? (
                   comparison.diff.map((line, index) => {
@@ -254,9 +288,9 @@ export default function VersionsPage() {
                       </div>
                     );
                   })
-                ) : (
+                ) : !comparison.revision_history && !comparison.changed ? (
                   <div className="diff-empty">No differences.</div>
-                )}
+                ) : null}
               </div>
             </div>
           )}
@@ -312,10 +346,10 @@ export default function VersionsPage() {
             <button
               type="button"
               className="secondary"
-              disabled={!focused || focused.is_latest}
+              disabled={!focused || (focused.is_latest && !focused.comparison)}
               onClick={() => focused && compare(focused)}
             >
-              View changes from previous version
+              View changes for this version
             </button>
             <button
               type="button"

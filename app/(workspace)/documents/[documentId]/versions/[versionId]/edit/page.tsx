@@ -2,7 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
-import { SectionInsertion, type SectionInsertionRequest, type InsertionSection } from "../../../../../../../components/SectionInsertion";
+import {
+  SectionInsertion,
+  type SectionInsertionRequest,
+  type InsertionSection,
+} from "../../../../../../../components/SectionInsertion";
 import {
   FieldNavigator,
   type DocumentField,
@@ -10,6 +14,13 @@ import {
 
 const api =
   process.env.NEXT_PUBLIC_IDMS_API_URL ?? "http://localhost:8000/api/v1";
+
+type EditableSection = {
+  key: string;
+  title: string;
+  level: number;
+  block_index: number;
+};
 
 declare global {
   interface Window {
@@ -108,7 +119,9 @@ function FieldNotice({
       <p>
         {readOnly
           ? "Remembered fields in this read-only view:"
-          : masterEditRegions ? "Selected master sections and marked fields can be changed:" : "Only marked fields can be changed:"}{" "}
+          : masterEditRegions
+            ? "The selected section and marked fields can be changed:"
+            : "Only marked fields can be changed:"}{" "}
         {fields.count} field
         {fields.count === 1 ? "" : "s"}. Downloaded merged documents show the
         values without placeholder brackets.
@@ -134,11 +147,23 @@ function FieldNotice({
 
 export default function EditorPage() {
   const [masterEditRegions, setMasterEditRegions] = useState(0);
-  const { documentId, versionId } = useParams<{
+  const [editableSections, setEditableSections] = useState<EditableSection[]>(
+    [],
+  );
+  const [selectedSection, setSelectedSection] = useState("");
+  const sectionSwitchRef = useRef<{
+    section: EditableSection;
+    occurrence: number;
+    matchCount: number;
+  } | null>(null);
+  const { documentId, versionId: routeVersionId } = useParams<{
     documentId: string;
     versionId: string;
   }>();
   const query = useSearchParams();
+  const [versionId, setVersionId] = useState(routeVersionId);
+  const [sectionKey, setSectionKey] = useState(query.get("editSection") || "");
+  const sectionCache = useRef(new Map<string, EditableSection[]>());
   const holder = useRef<HTMLDivElement>(null);
   const tocBridge = useRef<Window | null>(null);
   const tocPending = useRef<{
@@ -159,6 +184,8 @@ export default function EditorPage() {
   const completedRef = useRef(false);
   const editorChangedRef = useRef(false);
   const [ready, setReady] = useState(false);
+  const [ribbonReady, setRibbonReady] = useState(false);
+  const [editorTimedOut, setEditorTimedOut] = useState(false);
   const [initialMerge, setInitialMerge] = useState(false);
   const [defaultReturnTo, setDefaultReturnTo] = useState(
     `/documents/${documentId}/versions`,
@@ -194,14 +221,41 @@ export default function EditorPage() {
     let disposed = false;
     let editor: { destroyEditor?: () => void } | undefined;
     let timer: ReturnType<typeof setInterval> | undefined;
+    let loadTimer: ReturnType<typeof setTimeout> | undefined;
     async function start() {
-      setFields(null);
       setSectionInsertions(false);
       setReadOnly(false);
       setReady(false);
+      setRibbonReady(false);
+      setEditorTimedOut(false);
+      sessionRef.current = "";
+      loadTimer = setTimeout(() => {
+        if (!disposed) setEditorTimedOut(true);
+      }, 60000);
       completedRef.current = false;
       editorChangedRef.current = false;
       setSavedVersionId("");
+      let selectedKey: string | undefined;
+      if (mode === "edit") {
+        let sections = sectionCache.current.get(versionId);
+        if (!sections) {
+          const outline = await fetch(
+            `${api}/versions/${versionId}/editable-sections`,
+            { cache: "no-store" },
+          );
+          if (outline.ok) sections = await outline.json();
+          else if (outline.status !== 422 && outline.status !== 404)
+            throw new Error("Could not load document sections.");
+        }
+        if (sections) {
+          if (Array.isArray(sections)) {
+            if (disposed) return;
+            setEditableSections(sections);
+            selectedKey = sectionKey || "__none__";
+            setSelectedSection(selectedKey === "__none__" ? "" : selectedKey);
+          }
+        }
+      }
       const response = await fetch(
         `${api}/versions/${versionId}/editor-session`,
         {
@@ -209,6 +263,7 @@ export default function EditorPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             mode,
+            editable_section_key: selectedKey,
             description: query.get("description") || undefined,
             created_by: query.get("actor") || undefined,
           }),
@@ -217,7 +272,9 @@ export default function EditorPage() {
       if (!response.ok) throw new Error(await response.text());
       const config = await response.json();
       if (disposed) return;
-      const fieldsOnly = ["placeholders", "sections_and_placeholders"].includes(config.edit_policy);
+      const fieldsOnly = ["placeholders", "sections_and_placeholders"].includes(
+        config.edit_policy,
+      );
       setMasterEditRegions(config.master_edit_regions ?? 0);
       setSectionInsertions(config.section_insertions === true);
       const opened = config.editorConfig?.mode === "view" ? "view" : mode;
@@ -228,6 +285,7 @@ export default function EditorPage() {
           skipped: config.placeholders_skipped ?? [],
           items: config.placeholder_items ?? [],
         });
+      else setFields(null);
       setMergedDocumentName(config.document?.title || "");
       setInitialMerge(
         query.get("initialMerge") === "1" && config.initial_merge === true,
@@ -235,10 +293,19 @@ export default function EditorPage() {
       if (config.return_to) setDefaultReturnTo(config.return_to);
       sessionId = config.session_id;
       sessionRef.current = sessionId;
+      // Generated editing sessions restrict their ribbon in the field plugin.
+      // Keep the loading cover until that plugin has installed its rule.
+      const waitsForRibbon = selectedKey !== undefined && opened === "edit" &&
+        Boolean(config.editorConfig?.plugins?.autostart?.length);
+      if (!waitsForRibbon) setRibbonReady(true);
       warmEditorConnection(config.documentServerUrl);
       loadEditorApi(config.documentServerUrl)
         .then(() => {
           if (!disposed && window.DocsAPI && holder.current) {
+            const mount = document.createElement("div");
+            mount.id = "onlyoffice-editor";
+            mount.style.height = "100%";
+            holder.current.replaceChildren(mount);
             const anchor = query.get("anchor");
             config.editorConfig = {
               ...config.editorConfig,
@@ -271,7 +338,7 @@ export default function EditorPage() {
                       ? "Document ready. Read-only view; marked fields are remembered."
                       : fieldsOnly
                         ? config.master_edit_regions
-                          ? "Document ready. Selected master sections and marked fields can be changed."
+                          ? "Document ready. The selected section and marked fields can be changed."
                           : "Document ready. Only marked fields can be changed."
                         : "Document ready. Use Update TOC to refresh entries and pagination before saving.",
                   );
@@ -323,6 +390,7 @@ export default function EditorPage() {
             state.conflict_message !== rejectionRef.current
           ) {
             rejectionRef.current = state.conflict_message;
+            sectionSwitchRef.current = null;
             returnAfterSaveRef.current = false;
             setSaving(false);
             cancelInsertion();
@@ -331,6 +399,7 @@ export default function EditorPage() {
             );
           }
           if (state.status === "conflict" || state.status === "rejected") {
+            sectionSwitchRef.current = null;
             setSaving(false);
             cancelInsertion();
             setMessage(
@@ -351,9 +420,10 @@ export default function EditorPage() {
     return () => {
       disposed = true;
       if (timer) clearInterval(timer);
+      if (loadTimer) clearTimeout(loadTimer);
       editor?.destroyEditor?.();
     };
-  }, [mode, query, versionId]);
+  }, [mode, versionId, sectionKey]);
 
   async function downloadVersion(id: string) {
     try {
@@ -387,6 +457,10 @@ export default function EditorPage() {
   function finishSave(id: string, serverReturnTo?: string) {
     if (completedRef.current) return;
     completedRef.current = true;
+    if (sectionSwitchRef.current) {
+      void openSelectedSection(id, sectionSwitchRef.current);
+      return;
+    }
     if (insertionRef.current) {
       void insertContent(id, insertionRef.current);
       return;
@@ -403,6 +477,83 @@ export default function EditorPage() {
       window.location.assign(destination);
     }
   }
+  async function openSelectedSection(
+    id: string,
+    target: {
+      section: EditableSection;
+      occurrence: number;
+      matchCount: number;
+    },
+  ) {
+    setSaving(true);
+    try {
+      const response = await fetch(`${api}/versions/${id}/editable-sections`, {
+        cache: "no-store",
+      });
+      if (!response.ok)
+        throw new Error("Could not load sections from the saved version.");
+      const sections: EditableSection[] = await response.json();
+      const matches = sections.filter(
+        (item) =>
+          item.title === target.section.title &&
+          item.level === target.section.level,
+      );
+      if (matches.length !== target.matchCount)
+        throw new Error("The matching section headings changed while saving.");
+      const section = matches[target.occurrence];
+      if (!section)
+        throw new Error(
+          "The requested section could not be located in the saved version.",
+        );
+      if (sessionRef.current) {
+        const closed = await fetch(
+          `${api}/editor-sessions/${sessionRef.current}/discard`,
+          { method: "POST" },
+        );
+        if (!closed.ok)
+          throw new Error("Could not close the previous editor session.");
+      }
+      const destination = new URL(window.location.href);
+      destination.pathname = `/documents/${documentId}/versions/${id}/edit`;
+      destination.searchParams.set("editSection", section.key);
+      destination.searchParams.delete("initialMerge");
+      sectionCache.current.set(id, sections);
+      sectionSwitchRef.current = null;
+      setReady(false);
+      setRibbonReady(false);
+      setSaving(false);
+      setVersionId(id);
+      setSectionKey(section.key);
+      window.history.replaceState(window.history.state, "", destination.toString());
+    } catch (error) {
+      sectionSwitchRef.current = null;
+      completedRef.current = false;
+      setSaving(false);
+      setMessage(
+        `${error instanceof Error ? error.message : "Could not switch sections."} Your saved version is available in version history.`,
+      );
+    }
+  }
+  function chooseEditableSection(key: string) {
+    const section = editableSections.find((item) => item.key === key);
+    if (!section || key === selectedSection || saving || !ready || !ribbonReady) return;
+    const matches = editableSections.filter(
+      (item) => item.title === section.title && item.level === section.level,
+    );
+    const target = {
+      section,
+      occurrence: matches.indexOf(section),
+      matchCount: matches.length,
+    };
+    sectionSwitchRef.current = target;
+    setMessage("Saving changes before switching sections…");
+    if (readOnly || savedVersionId) {
+      setSaving(true);
+      void openSelectedSection(savedVersionId || versionId, target);
+    } else {
+      void saveDocument("switch");
+    }
+  }
   function cancelInsertion() {
     insertionRef.current = null;
     setInserting(false);
@@ -414,22 +565,42 @@ export default function EditorPage() {
       if (id !== versionId) {
         // Field saves preserve block order, but change the text fingerprint of
         // a position containing a field. Resolve that same block in the save.
-        const locations = await fetch(`${api}/versions/${id}/insertion-locations`, { cache: "no-store" });
-        if (!locations.ok) throw new Error("Could not verify the insertion position after saving fields.");
+        const locations = await fetch(
+          `${api}/versions/${id}/insertion-locations`,
+          { cache: "no-store" },
+        );
+        if (!locations.ok)
+          throw new Error(
+            "Could not verify the insertion position after saving fields.",
+          );
         const data: { sections: InsertionSection[] } = await locations.json();
-        const section = data.sections.find(item => item.key === request.section);
-        const position = section?.positions.find(item => item.key.split("-")[0] === request.position.split("-")[0]);
-        if (!section || !position) throw new Error("The selected position changed. Open the saved version and select a position again.");
+        const section = data.sections.find(
+          (item) => item.key === request.section,
+        );
+        const position = section?.positions.find(
+          (item) => item.key.split("-")[0] === request.position.split("-")[0],
+        );
+        if (!section || !position)
+          throw new Error(
+            "The selected position changed. Open the saved version and select a position again.",
+          );
         target = { ...request, section: section.key, position: position.key };
       }
       const response = await fetch(`${api}/versions/${id}/insert-content`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...target, description: changeSummary || undefined }),
+        body: JSON.stringify({
+          ...target,
+          description: changeSummary || undefined,
+        }),
       });
       if (!response.ok) {
         const error = await response.json().catch(() => null);
-        throw new Error(typeof error?.detail === "string" ? error.detail : "Content could not be inserted. Check the content and retry.");
+        throw new Error(
+          typeof error?.detail === "string"
+            ? error.detail
+            : "Content could not be inserted. Check the content and retry.",
+        );
       }
       const outcome = await response.json();
       const destination = new URL(window.location.href);
@@ -437,13 +608,17 @@ export default function EditorPage() {
       destination.searchParams.delete("initialMerge");
       window.location.assign(destination.toString());
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Content could not be inserted. Please retry.");
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : "Content could not be inserted. Please retry.",
+      );
       completedRef.current = false;
       cancelInsertion();
     }
   }
   function requestInsertion(request: SectionInsertionRequest) {
-    if (!ready || saving || inserting || tocUpdating || fieldEditing) return;
+    if (!ready || !ribbonReady || saving || inserting || tocUpdating || fieldEditing) return;
     insertionRef.current = request;
     setInserting(true);
     if (readOnly || savedVersionId) {
@@ -452,8 +627,18 @@ export default function EditorPage() {
       void saveDocument();
     }
   }
-  async function saveDocument(action: "leave" | "download" = "leave") {
-    if (!sessionRef.current || mode !== "edit" || readOnly || !ready || saving || fieldEditing)
+  async function saveDocument(
+    action: "leave" | "download" | "switch" = "leave",
+  ) {
+    if (
+      !sessionRef.current ||
+      mode !== "edit" ||
+      readOnly ||
+      !ready ||
+      !ribbonReady ||
+      saving ||
+      fieldEditing
+    )
       return;
     if (savedVersionId) {
       if (action === "download") downloadVersion(savedVersionId);
@@ -517,6 +702,7 @@ export default function EditorPage() {
       }
       if (outcome.status === "rejected") {
         setSaving(false);
+        sectionSwitchRef.current = null;
         cancelInsertion();
         returnAfterSaveRef.current = false;
         setMessage(
@@ -528,7 +714,7 @@ export default function EditorPage() {
       rejectionRef.current = "";
       if (outcome.status === "unchanged") {
         setSaving(false);
-        if (insertionRef.current) {
+        if (insertionRef.current || sectionSwitchRef.current) {
           finishSave(versionId);
           return;
         }
@@ -545,6 +731,7 @@ export default function EditorPage() {
       );
     } catch (error) {
       setSaving(false);
+      sectionSwitchRef.current = null;
       cancelInsertion();
       setMessage(
         error instanceof Error
@@ -607,6 +794,9 @@ export default function EditorPage() {
         data.sessionId !== sessionRef.current
       )
         return;
+      if (data.type === "idms-fields-ready" && event.source) {
+        setRibbonReady(true);
+      }
       if (data.type === "idms-toc-ready" && event.source) {
         tocBridge.current = event.source as Window;
         setTocReady(true);
@@ -676,6 +866,29 @@ export default function EditorPage() {
         </div>
         <div className="editor-controls">
           <p className="muted editor-status">{message}</p>
+          {mode === "edit" && editableSections.length > 0 && (
+            <label className="editor-summary">
+              Editable section
+              <select
+                aria-label="Editable section"
+                value={selectedSection}
+                disabled={
+                  !ready || !ribbonReady || saving || inserting || tocUpdating || fieldEditing
+                }
+                onChange={(event) => chooseEditableSection(event.target.value)}
+              >
+                <option value="" disabled>
+                  Choose a section to edit
+                </option>
+                {editableSections.map((section) => (
+                  <option key={section.key} value={section.key}>
+                    {"\u00a0\u00a0".repeat(Math.max(0, section.level - 1))}
+                    {section.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {fields && (
             <FieldNotice
               fields={fields}
@@ -722,7 +935,10 @@ export default function EditorPage() {
                   <button
                     type="button"
                     className="editor-change-arrow"
-                    disabled={activeAnchorIndex === mergeAnchors.length - 1 || fieldEditing}
+                    disabled={
+                      activeAnchorIndex === mergeAnchors.length - 1 ||
+                      fieldEditing
+                    }
                     onClick={() => goToMergedSection(1)}
                     aria-label="Next inserted section"
                     title="Next inserted section"
@@ -743,8 +959,14 @@ export default function EditorPage() {
               <button
                 type="button"
                 className="editor-save"
-                disabled={!ready || saving || tocUpdating || inserting || fieldEditing}
-                title={fieldEditing ? "Apply or reload the field value before saving." : undefined}
+                disabled={
+                  !ready || !ribbonReady || saving || tocUpdating || inserting || fieldEditing
+                }
+                title={
+                  fieldEditing
+                    ? "Apply or reload the field value before saving."
+                    : undefined
+                }
                 onClick={() => void saveDocument()}
               >
                 {saving ? "Saving…" : "Save"}
@@ -762,7 +984,9 @@ export default function EditorPage() {
               <button
                 type="button"
                 className="editor-download"
-                disabled={!ready || saving || tocUpdating || inserting || fieldEditing}
+                disabled={
+                  !ready || !ribbonReady || saving || tocUpdating || inserting || fieldEditing
+                }
                 onClick={() => void saveDocument("download")}
               >
                 Download clean DOCX
@@ -815,7 +1039,9 @@ export default function EditorPage() {
         <SectionInsertion
           api={api}
           versionId={versionId}
-          disabled={!ready || saving || inserting || tocUpdating || fieldEditing}
+          disabled={
+            !ready || !ribbonReady || saving || inserting || tocUpdating || fieldEditing
+          }
           onInsert={requestInsertion}
         />
       )}
@@ -824,12 +1050,29 @@ export default function EditorPage() {
           items={fields.items}
           sessionId={sessionRef.current}
           autoLocate={!activeAnchor}
-          editable={mode === "edit" && !readOnly && !saving && !savedVersionId}
+          editable={mode === "edit" && !readOnly && ready && ribbonReady && !saving && !savedVersionId}
           onEditingChange={setFieldEditing}
         />
       )}
-      <div className="editor-frame">
-        <div ref={holder} id="onlyoffice-editor" style={{ height: "100%" }} />
+      <div className="editor-frame" aria-busy={!ready || !ribbonReady}>
+        <div ref={holder} style={{ height: "100%" }} />
+        {(!ready || !ribbonReady) && (
+          <div className="editor-loading" role="status">
+            {editorTimedOut ? (
+              <>
+                <span>The editor is taking longer than expected.</span>
+                <button type="button" onClick={() => window.location.reload()}>
+                  Retry
+                </button>
+              </>
+            ) : (
+              <>
+                <span className="button-spinner" aria-hidden="true" />
+                {ready ? "Preparing editor tools…" : "Loading document…"}
+              </>
+            )}
+          </div>
+        )}
       </div>
       {showLeaveDialog && (
         <div className="leave-dialog-backdrop" role="presentation">
@@ -845,7 +1088,12 @@ export default function EditorPage() {
                 ? "Don’t save will permanently delete this newly generated version 1 document."
                 : "Don’t save discards only the edits made in this editor session. Existing versions stay unchanged."}
             </p>
-            {fieldEditing && <p>Cancel this dialog and apply or reload the field value before saving.</p>}
+            {fieldEditing && (
+              <p>
+                Cancel this dialog and apply or reload the field value before
+                saving.
+              </p>
+            )}
             <div className="leave-dialog-actions">
               <button
                 type="button"

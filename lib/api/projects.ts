@@ -251,7 +251,7 @@ export const previewMerge = (
   }>,
   masterEditing?: {
     master_version_id?: string;
-    master_edit_sections: import("../../types/contracts").SourceSectionChoice[];
+    master_edit_sections?: import("../../types/contracts").SourceSectionChoice[];
   },
 ) =>
   request<MergePreview>(`/projects/${projectId}/merge-preview`, {
