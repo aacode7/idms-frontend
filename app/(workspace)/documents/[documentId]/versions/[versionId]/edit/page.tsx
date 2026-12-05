@@ -182,6 +182,7 @@ export default function EditorPage() {
   const returnAfterSaveRef = useRef(false);
   const downloadAfterSaveRef = useRef(false);
   const completedRef = useRef(false);
+  const saveConfirmationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const editorChangedRef = useRef(false);
   const [ready, setReady] = useState(false);
   const [ribbonReady, setRibbonReady] = useState(false);
@@ -376,6 +377,7 @@ export default function EditorPage() {
           }
           if (disposed) return;
           if (state.status === "saved") {
+            if (saveConfirmationTimer.current) clearTimeout(saveConfirmationTimer.current);
             setSavedVersionId(state.saved_version_id || "");
             setSaving(false);
             setMessage(
@@ -389,6 +391,7 @@ export default function EditorPage() {
             state.conflict_message &&
             state.conflict_message !== rejectionRef.current
           ) {
+            if (saveConfirmationTimer.current) clearTimeout(saveConfirmationTimer.current);
             rejectionRef.current = state.conflict_message;
             sectionSwitchRef.current = null;
             returnAfterSaveRef.current = false;
@@ -399,6 +402,7 @@ export default function EditorPage() {
             );
           }
           if (state.status === "conflict" || state.status === "rejected") {
+            if (saveConfirmationTimer.current) clearTimeout(saveConfirmationTimer.current);
             sectionSwitchRef.current = null;
             setSaving(false);
             cancelInsertion();
@@ -421,6 +425,7 @@ export default function EditorPage() {
       disposed = true;
       if (timer) clearInterval(timer);
       if (loadTimer) clearTimeout(loadTimer);
+      if (saveConfirmationTimer.current) clearTimeout(saveConfirmationTimer.current);
       editor?.destroyEditor?.();
     };
   }, [mode, versionId, sectionKey]);
@@ -647,6 +652,7 @@ export default function EditorPage() {
     }
     downloadAfterSaveRef.current = action === "download";
     returnAfterSaveRef.current = action === "leave";
+    if (saveConfirmationTimer.current) clearTimeout(saveConfirmationTimer.current);
     setSaving(true);
     // A merge-workspace editor is a review step. Once its save has completed
     // (or the document is already current), return to that workspace instead
@@ -687,7 +693,13 @@ export default function EditorPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ description: changeSummary || undefined }),
         },
-      );
+      ).catch(() => null);
+      if (completedRef.current) return;
+      if (!response) {
+        setMessage("Save confirmation was interrupted. IDMS is checking whether the save completed…");
+        waitForSaveConfirmation();
+        return;
+      }
       if (!response.ok) throw new Error(await response.text());
       const outcome = (await response.json()) as {
         status?: string;
@@ -727,8 +739,9 @@ export default function EditorPage() {
         return;
       }
       setMessage(
-        "Saving in the document editor… IDMS will add the next version shortly.",
+        "Save is still processing. IDMS is checking for the new version…",
       );
+      waitForSaveConfirmation();
     } catch (error) {
       setSaving(false);
       sectionSwitchRef.current = null;
@@ -739,6 +752,14 @@ export default function EditorPage() {
           : "IDMS could not start the save. Your editor remains open; try again.",
       );
     }
+  }
+  function waitForSaveConfirmation() {
+    if (saveConfirmationTimer.current) clearTimeout(saveConfirmationTimer.current);
+    saveConfirmationTimer.current = setTimeout(() => {
+      if (completedRef.current) return;
+      setSaving(false);
+      setMessage("IDMS could not confirm the save yet. Keep this editor open and check version history before retrying.");
+    }, 180000);
   }
   function leaveAfterSaving() {
     setShowLeaveDialog(false);

@@ -6,6 +6,7 @@ async function editor(
     download?: boolean;
     reject?: boolean;
     alreadySaved?: boolean;
+    pendingConfirmation?: boolean;
   } = {},
 ) {
   let saved = false;
@@ -35,10 +36,13 @@ async function editor(
       metadata++;
       await route.fulfill({ status: 422, json: { detail: "Only v1" } });
     } else if (path.endsWith("/save")) {
-      saved = !options.reject;
+      saved = !options.reject && !options.pendingConfirmation;
+      if (options.pendingConfirmation) setTimeout(() => { saved = true; }, 1500);
       await route.fulfill({
         json: options.reject
           ? { status: "rejected", message: "Test rejection" }
+          : options.pendingConfirmation
+            ? { status: "pending_confirmation" }
           : options.alreadySaved
             ? { status: "saved", saved_version_id: "v5" }
             : { status: "saving" },
@@ -88,6 +92,14 @@ test("Save on a historical merge bypasses initial metadata and returns after per
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page).toHaveURL(/\/projects\/project\/merge$/);
   expect(state.metadata()).toBe(0);
+});
+
+test("a timed out command keeps checking until the version is saved", async ({ page }) => {
+  await editor(page, { pendingConfirmation: true });
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText(/Save is still processing/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Saving…", exact: true })).toBeDisabled();
+  await expect(page).toHaveURL(/\/projects\/project\/merge$/);
 });
 
 test("an already persisted save returns immediately too", async ({ page }) => {
