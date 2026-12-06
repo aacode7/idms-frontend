@@ -1012,11 +1012,13 @@ small {
 .editor-status {
   margin: 0;
   max-width: 680px;
+  flex: 1 1 100%;
   font-size: 0.88rem;
   text-align: right;
 }
 .editor-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   justify-content: flex-end;
   gap: 10px;

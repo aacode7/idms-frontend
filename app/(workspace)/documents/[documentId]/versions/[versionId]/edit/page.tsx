@@ -184,9 +184,11 @@ export default function EditorPage() {
   const completedRef = useRef(false);
   const saveConfirmationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const editorChangedRef = useRef(false);
+  const editorEverChangedRef = useRef(false);
   const [ready, setReady] = useState(false);
   const [ribbonReady, setRibbonReady] = useState(false);
-  const [editorTimedOut, setEditorTimedOut] = useState(false);
+  const [editorSlow, setEditorSlow] = useState(false);
+  const [editorLoadError, setEditorLoadError] = useState("");
   const [initialMerge, setInitialMerge] = useState(false);
   const [defaultReturnTo, setDefaultReturnTo] = useState(
     `/documents/${documentId}/versions`,
@@ -201,6 +203,12 @@ export default function EditorPage() {
   const [saving, setSaving] = useState(false);
   const [fieldEditing, setFieldEditing] = useState(false);
   const [savedVersionId, setSavedVersionId] = useState("");
+  const [failedSectionSwitch, setFailedSectionSwitch] = useState<{
+    section: EditableSection;
+    occurrence: number;
+    matchCount: number;
+  } | null>(null);
+  const [showDiscardSectionDialog, setShowDiscardSectionDialog] = useState(false);
   const [showLeaveDialog, setShowLeaveDialog] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const mergeAnchors = (query.get("anchors") || query.get("anchor") || "")
@@ -228,13 +236,15 @@ export default function EditorPage() {
       setReadOnly(false);
       setReady(false);
       setRibbonReady(false);
-      setEditorTimedOut(false);
+      setEditorSlow(false);
+      setEditorLoadError("");
       sessionRef.current = "";
       loadTimer = setTimeout(() => {
-        if (!disposed) setEditorTimedOut(true);
+        if (!disposed) setEditorSlow(true);
       }, 60000);
       completedRef.current = false;
       editorChangedRef.current = false;
+      editorEverChangedRef.current = false;
       setSavedVersionId("");
       let selectedKey: string | undefined;
       if (mode === "edit") {
@@ -331,8 +341,11 @@ export default function EditorPage() {
                 ...config.events,
                 onDocumentStateChange: (event: { data?: boolean }) => {
                   editorChangedRef.current = event.data === true;
+                  if (event.data === true) editorEverChangedRef.current = true;
                 },
                 onDocumentReady: () => {
+                  if (loadTimer) clearTimeout(loadTimer);
+                  setEditorSlow(false);
                   setReady(true);
                   setMessage(
                     opened === "view"
@@ -360,7 +373,10 @@ export default function EditorPage() {
           }
         })
         .catch(() => {
-          if (!disposed) setMessage("The document editor could not be loaded.");
+          if (!disposed) {
+            setEditorLoadError("The document editor could not be loaded.");
+            setMessage("The document editor could not be loaded.");
+          }
         });
       if (opened === "edit")
         timer = setInterval(async () => {
@@ -376,13 +392,13 @@ export default function EditorPage() {
             return;
           }
           if (disposed) return;
-          if (state.status === "saved") {
+          if (state.status === "saved" || state.status === "unchanged") {
             if (saveConfirmationTimer.current) clearTimeout(saveConfirmationTimer.current);
             setSavedVersionId(state.saved_version_id || "");
             setSaving(false);
-            setMessage(
-              "Saved as a new immutable version. Your edit note is now shown in version history.",
-            );
+            setMessage(state.status === "unchanged"
+              ? "No document changes were found."
+              : "Saved as a new immutable version. Your edit note is now shown in version history.");
             clearInterval(timer);
             finishSave(state.saved_version_id || versionId, config.return_to);
           }
@@ -393,6 +409,7 @@ export default function EditorPage() {
           ) {
             if (saveConfirmationTimer.current) clearTimeout(saveConfirmationTimer.current);
             rejectionRef.current = state.conflict_message;
+            if (sectionSwitchRef.current) setFailedSectionSwitch(sectionSwitchRef.current);
             sectionSwitchRef.current = null;
             returnAfterSaveRef.current = false;
             setSaving(false);
@@ -403,6 +420,7 @@ export default function EditorPage() {
           }
           if (state.status === "conflict" || state.status === "rejected") {
             if (saveConfirmationTimer.current) clearTimeout(saveConfirmationTimer.current);
+            if (sectionSwitchRef.current) setFailedSectionSwitch(sectionSwitchRef.current);
             sectionSwitchRef.current = null;
             setSaving(false);
             cancelInsertion();
@@ -492,12 +510,15 @@ export default function EditorPage() {
   ) {
     setSaving(true);
     try {
-      const response = await fetch(`${api}/versions/${id}/editable-sections`, {
-        cache: "no-store",
-      });
-      if (!response.ok)
-        throw new Error("Could not load sections from the saved version.");
-      const sections: EditableSection[] = await response.json();
+      let sections = editableSections;
+      if (id !== versionId) {
+        const response = await fetch(`${api}/versions/${id}/editable-sections`, {
+          cache: "no-store",
+        });
+        if (!response.ok)
+          throw new Error("Could not load sections from the saved version.");
+        sections = await response.json();
+      }
       const matches = sections.filter(
         (item) =>
           item.title === target.section.title &&
@@ -550,9 +571,10 @@ export default function EditorPage() {
       occurrence: matches.indexOf(section),
       matchCount: matches.length,
     };
+    setFailedSectionSwitch(null);
     sectionSwitchRef.current = target;
     setMessage("Saving changes before switching sections…");
-    if (readOnly || savedVersionId) {
+    if (readOnly || savedVersionId || !editorEverChangedRef.current) {
       setSaving(true);
       void openSelectedSection(savedVersionId || versionId, target);
     } else {
@@ -714,6 +736,7 @@ export default function EditorPage() {
       }
       if (outcome.status === "rejected") {
         setSaving(false);
+        if (sectionSwitchRef.current) setFailedSectionSwitch(sectionSwitchRef.current);
         sectionSwitchRef.current = null;
         cancelInsertion();
         returnAfterSaveRef.current = false;
@@ -887,6 +910,12 @@ export default function EditorPage() {
         </div>
         <div className="editor-controls">
           <p className="muted editor-status">{message}</p>
+          {failedSectionSwitch && (
+            <button type="button" className="secondary" disabled={saving}
+              onClick={() => setShowDiscardSectionDialog(true)}>
+              Discard session edits and open section
+            </button>
+          )}
           {mode === "edit" && editableSections.length > 0 && (
             <label className="editor-summary">
               Editable section
@@ -1079,9 +1108,9 @@ export default function EditorPage() {
         <div ref={holder} style={{ height: "100%" }} />
         {(!ready || !ribbonReady) && (
           <div className="editor-loading" role="status">
-            {editorTimedOut ? (
+            {editorLoadError ? (
               <>
-                <span>The editor is taking longer than expected.</span>
+                <span>{editorLoadError}</span>
                 <button type="button" onClick={() => window.location.reload()}>
                   Retry
                 </button>
@@ -1089,12 +1118,31 @@ export default function EditorPage() {
             ) : (
               <>
                 <span className="button-spinner" aria-hidden="true" />
-                {ready ? "Preparing editor tools…" : "Loading document…"}
+                {ready ? "Preparing editor tools…" : editorSlow ? "Still loading document…" : "Loading document…"}
               </>
             )}
           </div>
         )}
       </div>
+      {showDiscardSectionDialog && failedSectionSwitch && (
+        <div className="leave-dialog-backdrop" role="presentation">
+          <section className="leave-dialog" role="dialog" aria-modal="true"
+            aria-labelledby="discard-section-title">
+            <h2 id="discard-section-title">Discard unsaved edits and open this section?</h2>
+            <p>The changes in this editor session, including field values, will be lost. The existing saved document version will remain unchanged.</p>
+            <div className="leave-dialog-actions">
+              <button type="button" className="secondary"
+                onClick={() => setShowDiscardSectionDialog(false)}>Keep editing</button>
+              <button type="button" className="delete-document" disabled={saving}
+                onClick={() => {
+                  setShowDiscardSectionDialog(false);
+                  void openSelectedSection(versionId, failedSectionSwitch);
+                  setFailedSectionSwitch(null);
+                }}>Discard edits and open section</button>
+            </div>
+          </section>
+        </div>
+      )}
       {showLeaveDialog && (
         <div className="leave-dialog-backdrop" role="presentation">
           <section

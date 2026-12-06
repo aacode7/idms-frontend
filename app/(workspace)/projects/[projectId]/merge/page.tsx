@@ -21,6 +21,7 @@ import type {
 import { SourceSectionRow } from "../../../../../components/merge/source-section-row";
 import { SectionHierarchy } from "../../../../../components/merge/section-hierarchy";
 import { insertedHeadingDepth } from "../../../../../lib/heading-depth";
+import { warmDocumentEditor } from "../../../../../lib/warm-document-editor";
 import {
   branchNodes,
   wholeBranch,
@@ -618,6 +619,7 @@ export default function MergePage() {
     setMerging(true);
     setMergeProgress(5);
     setMergeStage("Preparing merge");
+    warmDocumentEditor();
     try {
       const job = await createMergeJob(projectId, requestedOperations, {
         ...masterEditingPlan,

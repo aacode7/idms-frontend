@@ -96,7 +96,7 @@ test("switching sections saves before reopening the saved version", async ({
     (route) =>
       route.fulfill({
         contentType: "application/javascript",
-        body: "window.DocsAPI={DocEditor:function(id,c){setTimeout(()=>c.events.onDocumentReady(),20);this.destroyEditor=function(){}}}",
+        body: "window.DocsAPI={DocEditor:function(id,c){window.idmsTestConfig=c;setTimeout(()=>c.events.onDocumentReady(),20);this.destroyEditor=function(){}}}",
       }),
   );
   await page.goto(
@@ -105,6 +105,11 @@ test("switching sections saves before reopening the saved version", async ({
   const selector = page.getByRole("combobox", { name: "Editable section" });
   await expect(selector).toBeEnabled();
   await page.evaluate(() => { (window as any).__editorPageMarker = "kept"; });
+  await page.evaluate(() => {
+    const config = (window as any).idmsTestConfig;
+    config.events.onDocumentStateChange({ data: true });
+    config.events.onDocumentStateChange({ data: false });
+  });
   await selector.selectOption("heading-3");
   await expect(page).toHaveURL(/versions\/v2\/edit\?.*editSection=heading-7/);
   await expect(selector).toHaveValue("heading-7");
@@ -173,7 +178,7 @@ test("failed save leaves the user in the current section", async ({ page }) => {
     (route) =>
       route.fulfill({
         contentType: "application/javascript",
-        body: "window.DocsAPI={DocEditor:function(id,c){setTimeout(()=>c.events.onDocumentReady(),20);this.destroyEditor=function(){}}}",
+        body: "window.DocsAPI={DocEditor:function(id,c){window.idmsTestConfig=c;setTimeout(()=>c.events.onDocumentReady(),20);this.destroyEditor=function(){}}}",
       }),
   );
   await page.goto(
@@ -181,8 +186,17 @@ test("failed save leaves the user in the current section", async ({ page }) => {
   );
   const selector = page.getByRole("combobox", { name: "Editable section" });
   await expect(selector).toBeEnabled();
+  await page.evaluate(() => {
+    const config = (window as unknown as { idmsTestConfig: { events: { onDocumentStateChange: (event: { data: boolean }) => void } } }).idmsTestConfig;
+    config.events.onDocumentStateChange({ data: true });
+    config.events.onDocumentStateChange({ data: false });
+  });
   await selector.selectOption("heading-3");
   await expect(page.getByText(/Save failed/)).toBeVisible();
   await expect(page).toHaveURL(/versions\/v1\/edit/);
   await expect(selector).toHaveValue("heading-1");
+  await page.getByRole("button", { name: "Discard session edits and open section" }).click();
+  await expect(page.getByRole("dialog")).toContainText("existing saved document version will remain unchanged");
+  await page.getByRole("button", { name: "Discard edits and open section" }).click();
+  await expect(page).toHaveURL(/versions\/v1\/edit\?.*editSection=heading-3/);
 });
