@@ -990,38 +990,44 @@ small {
   width: 100%;
   max-width: none;
   height: 100dvh;
-  min-height: 600px;
-  padding: 18px clamp(12px, 2vw, 32px) 24px;
+  min-height: 0;
+  padding: 10px clamp(10px, 1vw, 18px) 12px;
 }
 .editor-page-header {
   flex-shrink: 0;
   width: 100%;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 20px;
-  max-width: 1600px;
-  margin: 0 auto 12px;
+  gap: 12px;
+  margin: 0 auto 6px;
 }
 .editor-page-header .back {
-  margin-bottom: 8px;
+  margin: 0;
+  white-space: nowrap;
 }
-.editor-page-header .eyebrow {
+.editor-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 18px;
+  flex: 0 0 auto;
+  margin: 0 0 6px;
+  font-size: 0.78rem;
+}
+.editor-fields p {
   margin: 0;
 }
 .editor-status {
   margin: 0;
-  max-width: 680px;
-  flex: 1 1 100%;
-  font-size: 0.88rem;
-  text-align: right;
+  font-size: inherit;
 }
 .editor-controls {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
 }
 .editor-field-navigation {
@@ -1029,9 +1035,10 @@ small {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  margin: 0 auto 12px;
+  width: 100%;
+  gap: 8px;
+  padding: 6px 10px;
+  margin: 0 0 6px;
   border: 1px solid #cbd9e6;
   border-radius: 8px;
   background: #fff;
@@ -1073,7 +1080,7 @@ small {
 .field-swatch.changed { background: #ffe3aa; }
 .editor-summary {
   display: grid;
-  gap: 4px;
+  gap: 2px;
   margin: 0;
   color: #526d87;
   font-size: 0.72rem;
@@ -1083,9 +1090,9 @@ small {
 }
 .editor-summary input,
 .editor-summary select {
-  width: 250px;
+  width: clamp(150px, 13vw, 220px);
   margin: 0;
-  padding: 0.55rem 0.7rem;
+  padding: 0.42rem 0.6rem;
   font-size: 0.82rem;
   font-weight: 500;
   letter-spacing: 0;
@@ -1160,8 +1167,8 @@ small {
 .editor-frame {
   position: relative;
   flex: 1;
-  width: min(100%, 1600px);
-  min-height: 300px;
+  width: 100%;
+  min-height: 0;
   margin: 0 auto;
   overflow: hidden;
   border: 1px solid var(--line);
@@ -1183,17 +1190,23 @@ small {
 }
 @media (max-width: 700px) {
   .editor-shell {
-    padding: 14px 0 0;
+    height: auto;
+    min-height: 100dvh;
+    padding: 10px 0 0;
   }
   .editor-page-header {
     display: block;
     padding: 0 14px;
   }
   .editor-controls {
-    display: grid;
-    justify-content: stretch;
-    margin: 8px 0 12px;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    margin: 8px 0 0;
+    overflow-x: auto;
+    padding-bottom: 4px;
   }
+  .editor-controls > * { flex-shrink: 0; }
+  .editor-info { padding: 0 14px; }
   .editor-status {
     margin: 0;
     max-width: none;
@@ -1201,7 +1214,7 @@ small {
   }
   .editor-summary input,
   .editor-summary select {
-    width: 100%;
+    width: min(220px, 100%);
   }
   .editor-save,
   .editor-download,
@@ -1213,6 +1226,7 @@ small {
   }
   .editor-frame {
     width: 100%;
+    min-height: 60dvh;
     border-right: 0;
     border-left: 0;
     border-radius: 0;

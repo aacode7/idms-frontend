@@ -17,4 +17,5 @@ export type DocumentMerge = {
   version_id: string | null;
   toc_count: number | null;
   heading_count: number | null;
+  logo_warning?: string | null;
 };

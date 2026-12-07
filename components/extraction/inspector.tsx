@@ -555,10 +555,8 @@ function PinnedInspection({
           {pin.status === "failed" && (
             <p className="feedback error" role="alert">
               Extraction failed: {pin.errorCode ?? "unknown error"}. No
-              completed artifacts were published. This revision has no manual
-              reset endpoint; another identical request will reuse it. Correct
-              source/configuration or request a different approved
-              interpretation.
+              completed artifacts were published. Return to the project workspace
+              to retry extraction.
             </p>
           )}
           {pin.status === "queued" && (

@@ -5,6 +5,7 @@ import { useUploadGuard } from "../../../../lib/use-upload-guard";
 import { ChangeEvent, useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { fileSha256 } from "../../../../lib/file-checksum";
+import { extractionApi } from "../../../../lib/api/extractions";
 import {
   createUploadIntent,
   convertPdf,
@@ -38,6 +39,7 @@ export default function ProjectWorkspacePage() {
     string | null
   >(null);
   const [actionError, setActionError] = useState("");
+  const [retryingDocumentId, setRetryingDocumentId] = useState<string | null>(null);
   const [documentToDelete, setDocumentToDelete] = useState<Document | null>(
     null,
   );
@@ -93,6 +95,23 @@ export default function ProjectWorkspacePage() {
   }, [documents, projectId]);
 
   useUploadGuard(uploading);
+
+  async function retryExtraction(document: Document) {
+    if (!document.version_id) return;
+    setRetryingDocumentId(document.id);
+    setActionError("");
+    try {
+      const revisions = await extractionApi.revisions(document.version_id);
+      const latest = revisions.items[0];
+      if (!latest) throw new Error("Extraction history is unavailable.");
+      await extractionApi.retry(latest.analysisRevisionId);
+      setDocuments(await listDocuments(projectId));
+    } catch (error) {
+      setActionError(error instanceof Error ? `Could not retry extraction: ${error.message}` : "Could not retry extraction. Please try again.");
+    } finally {
+      setRetryingDocumentId(null);
+    }
+  }
 
   async function handleFiles(event: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.target.files ?? []);
@@ -261,6 +280,8 @@ export default function ProjectWorkspacePage() {
     if (document.extraction_status === "retry_wait")
       return "Deep extraction waiting to retry…";
     if (document.extraction_status === "failed") {
+      if (document.extraction_error_code === "parser_version_mismatch")
+        return "Extraction service versions were out of sync. Retry extraction.";
       if (document.extraction_error_code === "lookup_capacity_exceeded")
         return "Extraction index exceeds server capacity; inspect extraction for details";
       if (document.extraction_error_code === "database_capacity_exceeded")
@@ -414,6 +435,11 @@ export default function ProjectWorkspacePage() {
                   )}
                   {document.status === "uploaded" && (
                     <span className="document-actions">
+                      {document.extraction_status === "failed" && (
+                        <button type="button" className="secondary" disabled={retryingDocumentId === document.id} onClick={() => retryExtraction(document)}>
+                          {retryingDocumentId === document.id ? "Retrying…" : "Retry extraction"}
+                        </button>
+                      )}
                       {!document.filename.toLowerCase().endsWith(".pdf") && (
                         <a
                           className="button secondary"
@@ -481,6 +507,11 @@ export default function ProjectWorkspacePage() {
               <small>{analysisLabel(master)}</small>
               {master.status === "uploaded" && (
                 <span className="document-actions">
+                  {master.extraction_status === "failed" && (
+                    <button type="button" className="secondary" disabled={retryingDocumentId === master.id} onClick={() => retryExtraction(master)}>
+                      {retryingDocumentId === master.id ? "Retrying…" : "Retry extraction"}
+                    </button>
+                  )}
                   <a
                     className="button secondary"
                     href={`/documents/${master.id}/extraction?version=${master.version_id}`}

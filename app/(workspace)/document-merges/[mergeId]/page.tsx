@@ -135,10 +135,6 @@ export default function DocumentMergePage() {
   const inputs = order
     .map((id) => merge?.inputs.find((i) => i.version_id === id))
     .filter((i) => i !== undefined);
-  const editUrl =
-    merge?.document_id && merge?.version_id
-      ? `/documents/${merge.document_id}/versions/${merge.version_id}/edit?mode=edit&returnTo=${encodeURIComponent(`/document-merges/${mergeId}`)}`
-      : "";
   const viewUrl =
     merge?.document_id && merge?.version_id
       ? `/documents/${merge.document_id}/versions/${merge.version_id}/edit?mode=view&returnTo=${encodeURIComponent(`/document-merges/${mergeId}`)}`
@@ -294,12 +290,10 @@ export default function DocumentMergePage() {
                     ? `${merge.toc_count} table${merge.toc_count === 1 ? "" : "s"} of contents refreshed in place.`
                     : "No table of contents was present."}
                 </p>
+                {merge.logo_warning && <p role="status">{merge.logo_warning}</p>}
                 <div className="document-merge-actions">
                   <a className="merge-primary-link" href={viewUrl}>
                     View document
-                  </a>
-                  <a className="merge-primary-link" href={editUrl}>
-                    Edit fields
                   </a>
                   <a href={`/documents/${merge?.document_id}/versions`}>
                     Version history

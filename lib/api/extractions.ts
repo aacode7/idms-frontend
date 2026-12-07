@@ -67,6 +67,8 @@ export const extractionApi = {
     ),
   revision: (revision: string, signal?: AbortSignal) =>
     request<ExtractionRevision>(`/extractions/${segment(revision)}`, signal),
+  retry: (revision: string) =>
+    request<ExtractionRevision>(`/extractions/${segment(revision)}/retry`, undefined, {}),
   start: (version: string, profile: string, signal?: AbortSignal) =>
     request<ExtractionRevision>(
       `/versions/${segment(version)}/extractions`,

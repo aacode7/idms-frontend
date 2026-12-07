@@ -123,8 +123,7 @@ function FieldNotice({
             ? "The selected section and marked fields can be changed:"
             : "Only marked fields can be changed:"}{" "}
         {fields.count} field
-        {fields.count === 1 ? "" : "s"}. Downloaded merged documents show the
-        values without placeholder brackets.
+        {fields.count === 1 ? "" : "s"}.
       </p>
       {fields.skipped.length > 0 && (
         <details>
@@ -175,6 +174,7 @@ export default function EditorPage() {
   const [fields, setFields] = useState<FieldPolicy | null>(null);
   // The server opens documents without <...> fields read-only, whatever the URL asked for.
   const [readOnly, setReadOnly] = useState(false);
+  const [wholeDocumentView, setWholeDocumentView] = useState(false);
   const [sectionInsertions, setSectionInsertions] = useState(false);
   const [inserting, setInserting] = useState(false);
   const insertionRef = useRef<SectionInsertionRequest | null>(null);
@@ -234,6 +234,7 @@ export default function EditorPage() {
     async function start() {
       setSectionInsertions(false);
       setReadOnly(false);
+      setWholeDocumentView(false);
       setReady(false);
       setRibbonReady(false);
       setEditorSlow(false);
@@ -283,6 +284,7 @@ export default function EditorPage() {
       if (!response.ok) throw new Error(await response.text());
       const config = await response.json();
       if (disposed) return;
+      setWholeDocumentView(config.whole_document_view === true);
       const fieldsOnly = ["placeholders", "sections_and_placeholders"].includes(
         config.edit_policy,
       );
@@ -349,7 +351,7 @@ export default function EditorPage() {
                   setReady(true);
                   setMessage(
                     opened === "view"
-                      ? "Document ready. Read-only view; marked fields are remembered."
+                      ? config.whole_document_view ? "Document ready. View only." : "Document ready. Read-only view; marked fields are remembered."
                       : fieldsOnly
                         ? config.master_edit_regions
                           ? "Document ready. The selected section and marked fields can be changed."
@@ -896,7 +898,7 @@ export default function EditorPage() {
   return (
     <main className="editor-shell">
       <header className="editor-page-header">
-        <div>
+        <div className="editor-heading">
           <button
             className="back editor-back"
             type="button"
@@ -904,19 +906,15 @@ export default function EditorPage() {
           >
             <span aria-hidden="true">←</span> Version history
           </button>
-          <p className="eyebrow">
-            {mode === "view" || readOnly ? "READ ONLY" : "EDITING WORKSPACE"}
-          </p>
         </div>
         <div className="editor-controls">
-          <p className="muted editor-status">{message}</p>
           {failedSectionSwitch && (
             <button type="button" className="secondary" disabled={saving}
               onClick={() => setShowDiscardSectionDialog(true)}>
               Discard session edits and open section
             </button>
           )}
-          {mode === "edit" && editableSections.length > 0 && (
+          {mode === "edit" && !wholeDocumentView && editableSections.length > 0 && (
             <label className="editor-summary">
               Editable section
               <select
@@ -939,14 +937,7 @@ export default function EditorPage() {
               </select>
             </label>
           )}
-          {fields && (
-            <FieldNotice
-              fields={fields}
-              masterEditRegions={masterEditRegions}
-              readOnly={mode === "view" || readOnly}
-            />
-          )}
-          {isInitialMerge && !savedVersionId && (
+          {isInitialMerge && !wholeDocumentView && !savedVersionId && (
             <>
               <label className="editor-summary">
                 Merged document name
@@ -1043,7 +1034,7 @@ export default function EditorPage() {
               </button>
             </>
           )}
-          {mode === "view" && fields && fields.count > 0 && (
+          {mode === "view" && !wholeDocumentView && fields && fields.count > 0 && (
             <a
               className="button"
               href={`/documents/${documentId}/versions/${versionId}/edit?mode=edit&returnTo=${encodeURIComponent(returnTo)}`}
@@ -1085,6 +1076,16 @@ export default function EditorPage() {
           )}
         </div>
       </header>
+      <div className="editor-info">
+        <p className="muted editor-status" role="status">{message}</p>
+        {fields && !wholeDocumentView && (
+          <FieldNotice
+            fields={fields}
+            masterEditRegions={masterEditRegions}
+            readOnly={mode === "view" || readOnly}
+          />
+        )}
+      </div>
       {sectionInsertions && mode === "edit" && (
         <SectionInsertion
           api={api}
@@ -1095,7 +1096,7 @@ export default function EditorPage() {
           onInsert={requestInsertion}
         />
       )}
-      {fields && (
+      {fields && !wholeDocumentView && (
         <FieldNavigator
           items={fields.items}
           sessionId={sessionRef.current}

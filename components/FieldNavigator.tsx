@@ -8,6 +8,7 @@ export type DocumentField = {
   part: string;
   label: string;
   value: string;
+  original_value?: string | null;
   changed: boolean;
 };
 
@@ -28,11 +29,21 @@ export function FieldNavigator({ items, sessionId, autoLocate = true, editable =
   const [value, setValue] = useState("");
   const [loadedValue, setLoadedValue] = useState("");
   const [notice, setNotice] = useState("Loading field navigation…");
-  const changedCount = items.filter(item => item.changed).length;
-  const visible = changedOnly ? items.filter(item => item.changed) : items;
+  const [observed, setObserved] = useState<Record<string, string>>({});
+  const displayed = items.map(item => ({ ...item, changed:
+    observed[item.tag] !== undefined && item.original_value != null
+      ? observed[item.tag] !== item.original_value : item.changed }));
+  const changedCount = displayed.filter(item => item.changed).length;
+  const visible = changedOnly ? displayed.filter(item => item.changed) : displayed;
   const position = visible.findIndex(item => item.tag === active);
   const dirty = !!active && value !== loadedValue;
   const invalid = !value.trim() || Array.from(value).length > 128 || /[<>\r\n\t]/.test(value);
+  const activeRef = useRef(active);
+  const dirtyRef = useRef(dirty);
+  activeRef.current = active;
+  dirtyRef.current = dirty;
+
+  useEffect(() => { setObserved({}); }, [sessionId]);
 
   useEffect(() => {
     onEditingChange?.(editable && (dirty || busy));
@@ -57,6 +68,15 @@ export function FieldNavigator({ items, sessionId, autoLocate = true, editable =
   }
   function locate(tag: string, target = bridge.current) { request(tag, "idms-field-select", target); }
 
+  function refreshFields() {
+    if (!bridge.current || pending.current) return;
+    const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join("");
+    const timer = setTimeout(() => { pending.current = null; setBusy(false); }, 10000);
+    pending.current = { id, tag: "", update: false, timer };
+    setBusy(true);
+    bridge.current.postMessage({ type: "idms-fields-read", sessionId, requestId: id }, window.location.origin);
+  }
+
   useEffect(() => {
     let located = false;
     setReady(false);
@@ -80,6 +100,19 @@ export function FieldNavigator({ items, sessionId, autoLocate = true, editable =
           located = true;
           locate(first.tag, event.source as Window);
         }
+      } else if (data.type === "idms-fields-result" && event.source === bridge.current &&
+                 request && request.tag === "" && data.requestId === request.id) {
+        clearTimeout(request.timer);
+        pending.current = null;
+        setBusy(false);
+        const values: Record<string, string> = {};
+        for (const item of items) if (typeof data.values?.[item.tag] === "string") values[item.tag] = data.values[item.tag];
+        setObserved(values);
+        const selected = activeRef.current ? values[activeRef.current] : undefined;
+        if (typeof selected === "string" && !dirtyRef.current) {
+          setValue(selected);
+          setLoadedValue(selected);
+        }
       } else if (data.type === "idms-field-result" && event.source === bridge.current &&
                  request && data.requestId === request.id && data.tag === request.tag) {
         clearTimeout(request.timer);
@@ -89,9 +122,11 @@ export function FieldNavigator({ items, sessionId, autoLocate = true, editable =
           setActive(data.tag);
           const item = items.find(field => field.tag === data.tag);
           const current = typeof data.value === "string" ? data.value : item?.value ?? "";
+          setObserved(previous => previous[data.tag] === current ? previous : { ...previous, [data.tag]: current });
           setValue(current);
           setLoadedValue(current);
-          setNotice(request.update ? "Value applied to the document. Save to create a version." : item?.changed ? `Changed field: ${item.label}` : `Field: ${item?.label ?? ""}`);
+          const changed = item?.original_value != null ? current !== item.original_value : item?.changed;
+          setNotice(request.update ? "Value applied to the document. Save to create a version." : changed ? `Changed field: ${item?.label ?? ""}` : `Field: ${item?.label ?? ""}`);
         } else if (data.reason === "conflict") {
           setNotice("This field changed inside the document. Reload its value before applying your edit.");
         } else setNotice(request.update ? "The editor did not confirm the update. Reload the value and retry." : "The editor could not locate this field. Select it again to retry.");
@@ -105,6 +140,13 @@ export function FieldNavigator({ items, sessionId, autoLocate = true, editable =
       bridge.current = null;
     };
   }, [items, sessionId, autoLocate]);
+
+  // Refresh live values without moving the editor cursor or overwriting a draft.
+  useEffect(() => {
+    if (!ready || busy || dirty) return;
+    const timer = setTimeout(refreshFields, 5000);
+    return () => clearTimeout(timer);
+  }, [ready, busy, dirty, sessionId]);
 
   if (!items.length) return null;
   return (
