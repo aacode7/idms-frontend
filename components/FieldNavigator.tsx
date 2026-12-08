@@ -30,6 +30,8 @@ export function FieldNavigator({ items, sessionId, autoLocate = true, editable =
   const [loadedValue, setLoadedValue] = useState("");
   const [notice, setNotice] = useState("Loading field navigation…");
   const [observed, setObserved] = useState<Record<string, string>>({});
+  const lastEditorInput = useRef(0);
+  const [editorInputSequence, setEditorInputSequence] = useState(0);
   const displayed = items.map(item => ({ ...item, changed:
     observed[item.tag] !== undefined && item.original_value != null
       ? observed[item.tag] !== item.original_value : item.changed }));
@@ -70,6 +72,7 @@ export function FieldNavigator({ items, sessionId, autoLocate = true, editable =
 
   function refreshFields() {
     if (!bridge.current || pending.current) return;
+    lastEditorInput.current = 0;
     const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join("");
     const timer = setTimeout(() => { pending.current = null; setBusy(false); }, 10000);
     pending.current = { id, tag: "", update: false, timer };
@@ -100,6 +103,9 @@ export function FieldNavigator({ items, sessionId, autoLocate = true, editable =
           located = true;
           locate(first.tag, event.source as Window);
         }
+      } else if (data.type === "idms-editor-input" && event.source === bridge.current) {
+        lastEditorInput.current = Date.now();
+        setEditorInputSequence(sequence => sequence + 1);
       } else if (data.type === "idms-fields-result" && event.source === bridge.current &&
                  request && request.tag === "" && data.requestId === request.id) {
         clearTimeout(request.timer);
@@ -138,15 +144,19 @@ export function FieldNavigator({ items, sessionId, autoLocate = true, editable =
       if (pending.current) clearTimeout(pending.current.timer);
       pending.current = null;
       bridge.current = null;
+      lastEditorInput.current = 0;
     };
   }, [items, sessionId, autoLocate]);
 
-  // Refresh live values without moving the editor cursor or overwriting a draft.
+  // Wait for typing to pause before reading, with polling as a fallback for
+  // changes that do not produce keyboard or clipboard events.
   useEffect(() => {
     if (!ready || busy || dirty) return;
-    const timer = setTimeout(refreshFields, 5000);
+    const delay = lastEditorInput.current
+      ? Math.max(0, 400 - (Date.now() - lastEditorInput.current)) : 5000;
+    const timer = setTimeout(refreshFields, delay);
     return () => clearTimeout(timer);
-  }, [ready, busy, dirty, sessionId]);
+  }, [ready, busy, dirty, sessionId, editorInputSequence]);
 
   if (!items.length) return null;
   return (

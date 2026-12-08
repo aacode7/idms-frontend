@@ -33,8 +33,9 @@ for (const conflict of [false, true]) {
     if (!conflict) {
       await page.frameLocator("#fake-value-plugin").locator("body").evaluate(() => {
         (window as Window & { current?: string }).current = "HIS with biggest station number";
+        window.top?.postMessage({ type: "idms-editor-input", sessionId: "field-edit" }, window.parent.location.origin);
       });
-      await expect(page.getByText("Changed from original (0)")).toBeVisible({ timeout: 7000 });
+      await expect(page.getByText("Changed from original (0)")).toBeVisible({ timeout: 2500 });
       await expect(input).toHaveValue("HIS with biggest station number");
     }
     await input.fill("<bad value>");
@@ -43,6 +44,11 @@ for (const conflict of [false, true]) {
     await expect(save).toBeDisabled();
     await input.fill("Station 42");
     await expect(apply).toBeEnabled();
+    await page.frameLocator("#fake-value-plugin").locator("body").evaluate(() => {
+      window.top?.postMessage({ type: "idms-editor-input", sessionId: "field-edit" }, window.parent.location.origin);
+    });
+    await page.waitForTimeout(700);
+    await expect(input).toHaveValue("Station 42");
     await page.getByRole("button", { name: "Version history" }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByRole("button", { name: "Save and leave" })).toBeDisabled();

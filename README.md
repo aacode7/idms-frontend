@@ -51,3 +51,17 @@ View offers an explicit Edit fields action. Historical versions remain selectabl
 and edits append a new version. Incomplete uploads offer retry/delete, retry the
 same backend record, and can finalize an already transferred file. Leaving during
 an active transfer invokes the browser's unsaved-work confirmation.
+
+Selected-section editing checks new or changed numbered paragraphs and pasted
+headings when Save is clicked. The subsection review offers **Apply suggestions
+and save**, **Skip suggestions and save**, and **Keep editing**. Applying lets the
+user choose heading levels or keep candidates as body text. Skipping applies no
+suggested formatting; ordinary numbered text remains ordinary text. Saved heading
+styles still follow the server's hierarchy validation and numbering rules.
+
+The server derives new decimal subsection numbers from the selected parent,
+shifts its existing child numbers, and expands standard whole-document TOC heading
+ranges to include the added depth. It preserves custom TOC scopes and chapter
+breaks. Ambiguous parents, skipped heading levels, new headings inside tables or
+nested controls, or changes to unrelated heading numbers reject publication.
+Generated documents refresh their TOC once after the revision-history update.

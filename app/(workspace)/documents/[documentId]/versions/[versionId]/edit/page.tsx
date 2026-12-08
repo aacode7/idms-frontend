@@ -11,6 +11,7 @@ import {
   FieldNavigator,
   type DocumentField,
 } from "../../../../../../../components/FieldNavigator";
+import { SectionHeadingEditor, type SectionHeadingReview } from "../../../../../../../components/SectionHeadingEditor";
 
 const api =
   process.env.NEXT_PUBLIC_IDMS_API_URL ?? "http://localhost:8000/api/v1";
@@ -201,7 +202,11 @@ export default function EditorPage() {
   );
   const [mergedDocumentName, setMergedDocumentName] = useState("");
   const [saving, setSaving] = useState(false);
-  const [fieldEditing, setFieldEditing] = useState(false);
+  const [fieldValueEditing, setFieldEditing] = useState(false);
+  const [headingEditing, setHeadingEditing] = useState(false);
+  const fieldEditing = fieldValueEditing || headingEditing;
+  const headingReviewRef = useRef<SectionHeadingReview>(null);
+  const reviewingSaveRef = useRef(false);
   const [savedVersionId, setSavedVersionId] = useState("");
   const [failedSectionSwitch, setFailedSectionSwitch] = useState<{
     section: EditableSection;
@@ -666,12 +671,23 @@ export default function EditorPage() {
       !ready ||
       !ribbonReady ||
       saving ||
+      reviewingSaveRef.current ||
       fieldEditing
     )
       return;
     if (savedVersionId) {
       if (action === "download") downloadVersion(savedVersionId);
       else window.location.assign(returnTo);
+      return;
+    }
+    reviewingSaveRef.current = true;
+    const confirmed = await headingReviewRef.current?.review().finally(() => {
+      reviewingSaveRef.current = false;
+    });
+    reviewingSaveRef.current = false;
+    if (confirmed === false) {
+      sectionSwitchRef.current = null;
+      cancelInsertion();
       return;
     }
     downloadAfterSaveRef.current = action === "download";
@@ -1005,7 +1021,7 @@ export default function EditorPage() {
                 }
                 title={
                   fieldEditing
-                    ? "Apply or reload the field value before saving."
+                    ? headingEditing ? "Finish the subsection review before saving." : "Apply or reload the field value before saving."
                     : undefined
                 }
                 onClick={() => void saveDocument()}
@@ -1103,6 +1119,15 @@ export default function EditorPage() {
           autoLocate={!activeAnchor}
           editable={mode === "edit" && !readOnly && ready && ribbonReady && !saving && !savedVersionId}
           onEditingChange={setFieldEditing}
+        />
+      )}
+      {mode === "edit" && !readOnly && masterEditRegions > 0 && selectedSection && (
+        <SectionHeadingEditor
+          ref={headingReviewRef}
+          sessionId={sessionRef.current}
+          parentLevel={editableSections.find(section => section.key === selectedSection)?.level ?? 9}
+          parentTitle={editableSections.find(section => section.key === selectedSection)?.title ?? "the selected section"}
+          onEditingChange={setHeadingEditing}
         />
       )}
       <div className="editor-frame" aria-busy={!ready || !ribbonReady}>
