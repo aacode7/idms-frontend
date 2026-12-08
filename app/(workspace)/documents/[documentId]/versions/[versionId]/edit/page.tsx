@@ -1124,6 +1124,8 @@ export default function EditorPage() {
       {mode === "edit" && !readOnly && masterEditRegions > 0 && selectedSection && (
         <SectionHeadingEditor
           ref={headingReviewRef}
+          enabled={ready && ribbonReady && !saving && !savedVersionId && !readOnly && !fieldValueEditing && !tocUpdating && !inserting}
+          onReview={() => void saveDocument()}
           sessionId={sessionRef.current}
           parentLevel={editableSections.find(section => section.key === selectedSection)?.level ?? 9}
           parentTitle={editableSections.find(section => section.key === selectedSection)?.title ?? "the selected section"}

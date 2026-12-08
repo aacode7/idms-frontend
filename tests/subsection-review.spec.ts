@@ -1,7 +1,8 @@
 import { test, expect } from "@playwright/test";
 
-for (const outcome of ["confirm", "skip", "conflict", "empty", "body"] as const) {
-  test(`Save reviews possible subsections: ${outcome}`, async ({ page }) => {
+for (const action of ["Save", "Download clean DOCX"] as const) {
+for (const outcome of ["confirm", "skip", "conflict", "empty", "body", "deleted", "stale", "busy", "deleted-during-review", "review-button"] as const) {
+  test(`${action} reviews possible subsections: ${outcome}`, async ({ page }) => {
     let saveCalls = 0;
     await page.route("**/api/v1/**", route => {
       const path = new URL(route.request().url()).pathname;
@@ -24,7 +25,7 @@ for (const outcome of ["confirm", "skip", "conflict", "empty", "body"] as const)
       contentType: "application/javascript", body: `
         window.DocsAPI={DocEditor:function(id,c){
           var iframe=document.createElement('iframe');iframe.id='heading-plugin';
-          iframe.srcdoc='<script>window.requests=[];window.addEventListener("message",function(e){var d=e.data;if(!["idms-section-headings-scan","idms-section-headings-apply"].includes(d.type))return;window.requests.push(d);var r={type:"idms-section-headings-result",sessionId:"section-test",requestId:d.requestId,ok:true};if(d.type==="idms-section-headings-scan")r.items=${outcome === "empty" ? "[]" : JSON.stringify([{ paragraphId: "new-heading", text: "9.9 Pasted title", level: 2 }])};if(d.type==="idms-section-headings-apply"&&${outcome === "conflict"}){r.ok=false;r.reason="conflict";}window.top.postMessage(r,parent.location.origin);});setTimeout(function(){window.top.postMessage({type:"idms-fields-ready",sessionId:"section-test",subsections:true,editable:true},parent.location.origin)},100);<\\/script>';
+          iframe.srcdoc='<script>window.requests=[];window.items=[{paragraphId:"new-heading",text:"9.9 Pasted title",level:2}];window.addEventListener("message",function(e){var d=e.data;if(!["idms-section-headings-scan","idms-section-headings-apply"].includes(d.type))return;window.requests.push(d);var r={type:"idms-section-headings-result",sessionId:"section-test",requestId:d.requestId,ok:true};if(d.type==="idms-section-headings-scan")r.items=${outcome === "empty" ? "[]" : "window.items"};if(d.type==="idms-section-headings-apply"&&${outcome === "conflict"}){r.ok=false;r.reason="conflict";}if(d.type==="idms-section-headings-scan"&&${outcome === "stale"}&&!window.staled){window.staled=true;window.items=[];window.top.postMessage({type:"idms-editor-input",sessionId:"section-test"},parent.location.origin);setTimeout(function(){window.top.postMessage(r,parent.location.origin)},100);return;}if(d.type==="idms-section-headings-scan"&&${outcome === "busy"}&&!window.wasBusy){window.wasBusy=true;r.ok=false;r.reason="busy";}window.top.postMessage(r,parent.location.origin);});setTimeout(function(){window.top.postMessage({type:"idms-fields-ready",sessionId:"section-test",subsections:true,editable:true},parent.location.origin)},100);<\\/script>';
           document.getElementById(id).appendChild(iframe);setTimeout(()=>c.events.onDocumentReady(),20);this.destroyEditor=function(){iframe.remove()};
         }};`,
     }));
@@ -32,8 +33,18 @@ for (const outcome of ["confirm", "skip", "conflict", "empty", "body"] as const)
     const save = page.getByRole("button", { name: "Save", exact: true });
     await expect(save).toBeEnabled();
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await save.click();
-    if (outcome === "empty") {
+    if (outcome === "deleted") {
+      await expect(page.getByRole("button", { name: "Review 1 possible subsection", exact: true })).toBeVisible();
+      await page.frameLocator("#heading-plugin").locator("body").evaluate(() => {
+        (window as any).items = [];
+        window.top!.postMessage({type: "idms-editor-input", sessionId: "section-test"}, parent.location.origin);
+      });
+      await expect(page.getByRole("button", { name: /Review 1 possible subsection/ })).toHaveCount(0);
+    }
+    if (outcome === "review-button")
+      await page.getByRole("button", { name: "Review 1 possible subsection", exact: true }).click();
+    else await page.getByRole("button", { name: action, exact: true }).click();
+    if (outcome === "empty" || outcome === "deleted" || outcome === "stale") {
       await expect(page.getByText(/Test reached save endpoint/)).toBeVisible();
       expect(saveCalls).toBe(1);
       await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -42,6 +53,18 @@ for (const outcome of ["confirm", "skip", "conflict", "empty", "body"] as const)
     const dialog = page.getByRole("dialog", { name: "Review possible subsections" });
     await expect(dialog).toBeVisible();
     await expect(save).toBeDisabled();
+    if (outcome === "deleted-during-review") {
+      await page.frameLocator("#heading-plugin").locator("body").evaluate(() => {
+        (window as any).items = [];
+        window.top!.postMessage({type: "idms-editor-input", sessionId: "section-test"}, parent.location.origin);
+      });
+      await expect(dialog).toHaveCount(0);
+      expect(saveCalls).toBe(0);
+      await page.getByRole("button", { name: action, exact: true }).click();
+      await expect(page.getByText(/Test reached save endpoint/)).toBeVisible();
+      expect(saveCalls).toBe(1);
+      return;
+    }
     expect(saveCalls).toBe(0);
     const requests = () => page.frameLocator("#heading-plugin").locator("body").evaluate(() => (window as any).requests);
     expect((await requests()).filter((r: any) => r.type.endsWith("-apply"))).toHaveLength(0);
@@ -50,7 +73,9 @@ for (const outcome of ["confirm", "skip", "conflict", "empty", "body"] as const)
       await expect(dialog).toHaveCount(0);
       await expect(page.getByText(/Test reached save endpoint/)).toBeVisible();
       expect(saveCalls).toBe(1);
-      expect((await requests()).filter((r: any) => r.type.endsWith("-apply"))).toHaveLength(0);
+      expect((await requests()).filter((r: any) => r.type.endsWith("-apply"))).toEqual([
+        expect.objectContaining({items: [{paragraphId: "new-heading", expectedText: "9.9 Pasted title", level: null}]}),
+      ]);
       return;
     }
     await expect(dialog.getByRole("combobox")).toHaveValue("3");
@@ -67,4 +92,6 @@ for (const outcome of ["confirm", "skip", "conflict", "empty", "body"] as const)
       expect(saveCalls).toBe(1);
     }
   });
+}
+
 }

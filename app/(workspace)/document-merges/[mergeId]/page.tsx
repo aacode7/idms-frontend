@@ -229,7 +229,7 @@ export default function DocumentMergePage() {
               <label>
                 <input type="checkbox" checked={coverLogos} disabled={busy || uploading}
                   onChange={(event) => setCoverLogos(event.target.checked)} />
-                {" "}Use the first document’s two cover logos in the second document’s page headers (the first document remains unchanged)
+                {" "}Use the first document’s complete cover header table on the second document’s pages (content may move down or onto later pages)
               </label>
             )}
             {!ready && !processing && (

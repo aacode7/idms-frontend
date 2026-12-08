@@ -16,11 +16,19 @@ export const SectionHeadingEditor = forwardRef<SectionHeadingReview, {
   parentLevel: number;
   parentTitle: string;
   onEditingChange: (editing: boolean) => void;
-}>(function SectionHeadingEditor({ sessionId, parentLevel, parentTitle, onEditingChange }, ref) {
+  enabled?: boolean;
+  onReview: () => void;
+}>(function SectionHeadingEditor({ sessionId, parentLevel, parentTitle, onEditingChange, enabled = true, onReview }, ref) {
   const bridge = useRef<Window | null>(null);
   const capable = useRef(false);
   const pending = useRef<{ id: string; resolve: (data: any) => void; timer: ReturnType<typeof setTimeout> } | null>(null);
   const completion = useRef<((proceed: boolean) => void) | null>(null);
+  const revision = useRef(0);
+  const generation = useRef(0);
+  const applying = useRef(false);
+  const scanFlight = useRef<Promise<any> | null>(null);
+  const [inputSequence, setInputSequence] = useState(0);
+  const [candidateCount, setCandidateCount] = useState(0);
   const [busy, setBusy] = useState(false);
   const [items, setItems] = useState<Candidate[] | null>(null);
   const [notice, setNotice] = useState("");
@@ -31,13 +39,21 @@ export const SectionHeadingEditor = forwardRef<SectionHeadingReview, {
   }, [busy, items, onEditingChange]);
 
   useEffect(() => {
-    setItems(null); setBusy(false); setNotice("");
+    generation.current++;
+    setItems(null); setBusy(false); setNotice(""); setCandidateCount(0);
     function receive(event: MessageEvent) {
       const data = event.data;
       if (event.origin !== window.location.origin || !data || data.sessionId !== sessionId) return;
       if (data.type === "idms-fields-ready" && event.source) {
         bridge.current = event.source as Window;
         capable.current = data.subsections === true;
+        setInputSequence(sequence => sequence + 1);
+      } else if (event.source === bridge.current && data.type === "idms-editor-input") {
+        revision.current++;
+        setCandidateCount(0);
+        setInputSequence(sequence => sequence + 1);
+        // A modal must never keep a snapshot from before a deletion or undo.
+        if (completion.current && !applying.current) finish(false);
       } else if (event.source === bridge.current && data.type === "idms-section-headings-result" && pending.current && pending.current.id === data.requestId) {
         clearTimeout(pending.current.timer);
         const resolve = pending.current.resolve;
@@ -47,6 +63,8 @@ export const SectionHeadingEditor = forwardRef<SectionHeadingReview, {
     }
     window.addEventListener("message", receive);
     return () => {
+      generation.current++;
+      scanFlight.current = null;
       window.removeEventListener("message", receive);
       if (pending.current) {
         clearTimeout(pending.current.timer);
@@ -70,51 +88,98 @@ export const SectionHeadingEditor = forwardRef<SectionHeadingReview, {
     });
   }
 
-  useImperativeHandle(ref, () => ({
-    async review() {
-      if (!capable.current || parentLevel >= 9) return true;
-      if (completion.current || pending.current) return false;
-      setBusy(true); setNotice("");
-      const result = await request("idms-section-headings-scan");
-      setBusy(false);
-      if (!result.ok || !Array.isArray(result.items)) {
-        setNotice(reasons[result.reason] || "Subsection detection did not complete. Retry Save before leaving.");
-        return false;
+  async function scanCurrent(): Promise<any> {
+    if (scanFlight.current) return scanFlight.current;
+    const token = generation.current;
+    const task = (async () => {
+      for (let attempt = 0; attempt < 8; attempt++) {
+        if (token !== generation.current) return { ok: false };
+        if (pending.current) {
+          await new Promise(resolve => setTimeout(resolve, 100));
+          continue;
+        }
+        const before = revision.current;
+        const result = await request("idms-section-headings-scan");
+        if (token !== generation.current) return { ok: false };
+        if (before !== revision.current || result.reason === "busy") {
+          await new Promise(resolve => setTimeout(resolve, 100));
+          continue;
+        }
+        return result;
       }
-      if (!result.items.length) return true;
-      if (result.items.some((item: any) => typeof item.paragraphId !== "string" || typeof item.text !== "string" || item.text.length > 500)) return false;
-      setItems(result.items.map((item: any) => ({ ...item, selected: true,
-        level: Math.max(parentLevel + 1, Math.min(9, Number.isInteger(item.level) ? item.level : parentLevel + 1)) })));
-      return new Promise<boolean>(resolve => { completion.current = resolve; });
-    },
-  }));
+      return { ok: false, reason: "busy" };
+    })();
+    scanFlight.current = task;
+    try { return await task; }
+    finally { if (scanFlight.current === task) scanFlight.current = null; }
+  }
+
+  // Give feedback shortly after editing, without opening a modal while typing.
+  useEffect(() => {
+    if (!enabled || !capable.current || parentLevel >= 9 || busy || items) return;
+    const token = generation.current;
+    const timer = setTimeout(async () => {
+      const result = await scanCurrent();
+      if (token === generation.current && result.ok && Array.isArray(result.items))
+        setCandidateCount(result.items.length);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [inputSequence, enabled, parentLevel, busy, items]);
+
+  async function review(): Promise<boolean> {
+    if (!enabled) return false;
+    if (!capable.current || parentLevel >= 9) return true;
+    if (completion.current) return false;
+    const token = generation.current;
+    setBusy(true); setNotice("");
+    const result = await scanCurrent();
+    if (token !== generation.current) return false;
+    setBusy(false);
+    if (!result.ok || !Array.isArray(result.items)) {
+      setNotice(reasons[result.reason] || "Subsection detection did not complete. Retry Save before leaving.");
+      return false;
+    }
+    setCandidateCount(result.items.length);
+    if (!result.items.length) return true;
+    if (result.items.some((item: any) => typeof item.paragraphId !== "string" || typeof item.text !== "string" || item.text.length > 500)) return false;
+    setItems(result.items.map((item: any) => ({ ...item, selected: true,
+      level: Math.max(parentLevel + 1, Math.min(9, Number.isInteger(item.level) ? item.level : parentLevel + 1)) })));
+    return new Promise<boolean>(resolve => { completion.current = resolve; });
+  }
+  useImperativeHandle(ref, () => ({ review }));
 
   function finish(proceed: boolean) {
     setItems(null); setNotice("");
     completion.current?.(proceed); completion.current = null;
   }
-  async function confirm() {
+  async function confirm(skip = false) {
     if (!items || busy) return;
     let previous = parentLevel;
-    for (const item of items.filter(item => item.selected)) {
+    for (const item of items.filter(item => !skip && item.selected)) {
       if (item.level > previous + 1) { setNotice("Choose consecutive heading levels. A nested subsection needs a preceding parent subsection."); return; }
       previous = item.level;
     }
     setBusy(true); setNotice("");
+    applying.current = true;
+    const token = generation.current;
     const result = await request("idms-section-headings-apply", { items: items.map(item => ({
-      paragraphId: item.paragraphId, expectedText: item.text, level: item.selected ? item.level : null,
+      paragraphId: item.paragraphId, expectedText: item.text, level: !skip && item.selected ? item.level : null,
     })) });
     setBusy(false);
-    if (result.ok) finish(true);
+    applying.current = false;
+    if (token !== generation.current) return;
+    if (result.ok) { setCandidateCount(0); finish(true); }
     else setNotice(reasons[result.reason] || "The editor did not confirm the changes. Cancel and retry Save.");
   }
 
   return <>
+    {!items && candidateCount > 0 && <button type="button" className="secondary" disabled={!enabled || busy}
+      onClick={onReview}>Review {candidateCount} possible {candidateCount === 1 ? "subsection" : "subsections"}</button>}
     {!items && notice && <p role="status">{notice}</p>}
     {items && <div className="leave-dialog-backdrop" role="presentation">
       <section className="leave-dialog" role="dialog" aria-modal="true" aria-labelledby="subsection-review-title">
         <h2 id="subsection-review-title">Review possible subsections</h2>
-        <p>These new or changed paragraphs look like subsections of <strong>{parentTitle}</strong>. Choose which should become headings, or skip these suggestions and save as written.</p>
+        <p>These new or changed paragraphs look like subsections of <strong>{parentTitle}</strong>. Choose which should become headings, or keep them as body text.</p>
         <div style={{ maxHeight: "45vh", overflowY: "auto" }}>
           {items.map((item, index) => <div key={item.paragraphId}>
             <label><input type="checkbox" checked={item.selected} disabled={busy} onChange={e => setItems(items.map((value, i) => i === index ? { ...value, selected: e.target.checked } : value))} /> {item.text.trim()}</label>
@@ -129,7 +194,7 @@ export const SectionHeadingEditor = forwardRef<SectionHeadingReview, {
         <p>Checked items receive subsection numbering and appear in the standard table of contents. Existing child numbers adjust where needed. Unchecked items remain body text.</p>
         {notice && <p role="status">{notice}</p>}
         <div className="leave-dialog-actions">
-          <button type="button" className="secondary" disabled={busy} onClick={() => finish(true)}>Skip suggestions and save</button>
+          <button type="button" className="secondary" disabled={busy} onClick={() => void confirm(true)}>Skip suggestions and save</button>
           <button type="button" className="secondary" disabled={busy} onClick={() => finish(false)}>Keep editing</button>
           <button type="button" autoFocus disabled={busy} onClick={() => void confirm()}>{busy ? "Applying…" : "Apply suggestions and save"}</button>
         </div>

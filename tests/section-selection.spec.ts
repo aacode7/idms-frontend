@@ -551,6 +551,54 @@ test("TOC refresh failures identify the failed step and retain the insertion pla
   ).toBeEnabled();
 });
 
+for (const interruption of ["status", "results"] as const) {
+  test(`merge polling recovers from a temporary ${interruption} failure without resubmitting`, async ({ page }) => {
+    await prepare(page);
+    let submissions = 0;
+    let interrupted = false;
+    let recovered = false;
+    await page.route("**/merge-jobs", (route) => {
+      submissions += 1;
+      return route.fulfill({ json: { id: "recoverable-job" } });
+    });
+    await page.route("**/jobs/recoverable-job", async (route) => {
+      if (interruption === "status" && !interrupted) {
+        interrupted = true;
+        return route.abort("connectionreset");
+      }
+      return route.fulfill({ json: {
+        id: "recoverable-job", status: recovered ? "completed" : "running",
+        stage: "refreshing_toc", error_code: null,
+      } });
+    });
+    await page.route("**/merge-results", async (route) => {
+      if (interruption === "results" && !interrupted) {
+        interrupted = true;
+        return route.fulfill({ status: 503, json: { detail: "Temporarily unavailable" } });
+      }
+      return route.fulfill({ json: [{
+        generated_document_id: "recovered-document",
+        generated_version_id: "recovered-version",
+        source_node_keys: ["child-b"], editor_anchor_ids: ["idms_merge_1"],
+        preservation_status: "passed", toc_refresh_status: "updated_with_layout",
+      }] });
+    });
+    await page.getByRole("checkbox", { name: "Include 2.2 Other documents", exact: true }).check();
+    await page.locator(".master-node").click();
+    // A results outage happens after the job has already completed.
+    recovered = interruption === "results";
+    await page.getByRole("button", { name: "Create merge (1)", exact: true }).click();
+    await expect(page.getByText(/Connection interrupted while checking the merge/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Creating merge…", exact: true })).toBeDisabled();
+    expect(submissions).toBe(1);
+    recovered = true;
+    await expect(page.getByRole("link", { name: /Open saved merge/ })).toHaveAttribute("href", /recovered-version/);
+    expect(submissions).toBe(1);
+    await expect(page.locator(".plan-row")).toHaveCount(0);
+    await expect(page.getByText(/Connection interrupted while checking the merge/)).toHaveCount(0);
+  });
+}
+
 test("dragging a selected section row to a before gap preserves excluded children", async ({
   page,
 }) => {

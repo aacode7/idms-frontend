@@ -162,7 +162,7 @@ test("create, upload, reorder, merge and reopen view/download choices", async ({
     await expect(page.getByText(filename, { exact: true })).toBeVisible();
   }
   await page.getByRole("button", { name: "Swap document order" }).click();
-  const logos = page.getByRole("checkbox", { name: /Use the first document’s two cover logos/ });
+  const logos = page.getByRole("checkbox", { name: /Use the first document’s complete cover header table/ });
   await expect(logos).not.toBeChecked();
   await logos.check();
   await page

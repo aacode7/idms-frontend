@@ -53,10 +53,12 @@ same backend record, and can finalize an already transferred file. Leaving durin
 an active transfer invokes the browser's unsaved-work confirmation.
 
 Selected-section editing checks new or changed numbered paragraphs and pasted
-headings when Save is clicked. The subsection review offers **Apply suggestions
+headings shortly after editing, showing a review button without interrupting typing.
+Save and Download always check the current document again; deletion and undo clear
+stale suggestions. The subsection review offers **Apply suggestions
 and save**, **Skip suggestions and save**, and **Keep editing**. Applying lets the
-user choose heading levels or keep candidates as body text. Skipping applies no
-suggested formatting; ordinary numbered text remains ordinary text. Saved heading
+user choose heading levels or keep candidates as body text. Skipping explicitly keeps candidates as body text, clearing inherited heading
+formatting so declined headings cannot fail subsection hierarchy validation. Saved heading
 styles still follow the server's hierarchy validation and numbering rules.
 
 The server derives new decimal subsection numbers from the selected parent,

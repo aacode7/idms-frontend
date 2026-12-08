@@ -103,6 +103,13 @@ export default function MergePage() {
     [dragged, setDragged] = useState<ContentCandidate | null>(null),
     [dropTarget, setDropTarget] = useState<string | null>(null);
   const deletingMergeRef = useRef<string | null>(null);
+  const mergePollTimerRef = useRef<number | null>(null);
+  const mergePollGenerationRef = useRef(0);
+  useEffect(() => () => {
+    mergePollGenerationRef.current += 1;
+    if (mergePollTimerRef.current !== null)
+      window.clearInterval(mergePollTimerRef.current);
+  }, [projectId]);
   const master = useMemo(() => docs.find((d) => d.role === "master"), [docs]);
   const sources = docs.filter(
     (d) => d.role === "source" || d.role === "master_candidate",
@@ -619,6 +626,7 @@ export default function MergePage() {
     setMerging(true);
     setMergeProgress(5);
     setMergeStage("Preparing merge");
+    const generation = ++mergePollGenerationRef.current;
     warmDocumentEditor();
     try {
       const job = await createMergeJob(projectId, requestedOperations, {
@@ -626,13 +634,20 @@ export default function MergePage() {
         generated_filename: mergedDocumentName.trim() || undefined,
         initial_description: initialMergeDescription.trim() || undefined,
       });
+      if (generation !== mergePollGenerationRef.current) return;
       setMessage("Merge queued. Waiting for the generated document…");
       let polling = false;
+      let reconnecting = false;
       const poll = async () => {
-        if (polling) return;
+        if (polling || generation !== mergePollGenerationRef.current) return;
         polling = true;
         try {
           const status = await getJob(job.id);
+          if (generation !== mergePollGenerationRef.current) return;
+          if (reconnecting) {
+            setMessage("Connection restored. Waiting for the generated document…");
+            reconnecting = false;
+          }
           if (status.status === "queued")
             setMergeProgress((value) => Math.max(value, 10));
           if (status.stage === "staging")
@@ -648,9 +663,14 @@ export default function MergePage() {
           if (status.stage === "persisting")
             setMergeProgress((value) => Math.max(value, 80));
           if (status.status === "completed") {
+            // Loading the saved result can also fail temporarily. Keep polling
+            // this same job until both its status and its result are available.
+            const savedResults = await getMergeResults(projectId);
+            if (generation !== mergePollGenerationRef.current) return;
             window.clearInterval(timer);
+            mergePollTimerRef.current = null;
             setMergeProgress(100);
-            setResults(await getMergeResults(projectId));
+            setResults(savedResults);
             setMerging(false);
             // The completed merge is immutable. Keeping its former plan and
             // compatibility choices on screen suggests they still apply.
@@ -667,6 +687,7 @@ export default function MergePage() {
           }
           if (status.status === "failed") {
             window.clearInterval(timer);
+            mergePollTimerRef.current = null;
             setMergeProgress(0);
             setMerging(false);
             setMessage(
@@ -680,17 +701,19 @@ export default function MergePage() {
             );
           }
         } catch {
-          window.clearInterval(timer);
-          setMergeProgress(0);
-          setMerging(false);
+          if (generation !== mergePollGenerationRef.current) return;
+          // Losing a status response does not stop the server-side merge.
+          // Retain progress and block duplicate submissions while reconnecting.
+          reconnecting = true;
           setMessage(
-            "Merge status could not be retrieved. Refresh this page to check the result.",
+            "Connection interrupted while checking the merge. Retrying automatically; your merge is still being tracked.",
           );
         } finally {
           polling = false;
         }
       };
       const timer = window.setInterval(poll, 2000);
+      mergePollTimerRef.current = timer;
       void poll();
     } catch (error) {
       setMerging(false);
