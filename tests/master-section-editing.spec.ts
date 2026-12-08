@@ -77,6 +77,7 @@ test("switching sections saves before reopening the saved version", async ({
         },
       });
     if (path.endsWith("/save")) {
+      await new Promise(resolve => setTimeout(resolve, 700));
       saveCalls++;
       saved = true;
       return route.fulfill({
@@ -111,6 +112,7 @@ test("switching sections saves before reopening the saved version", async ({
     config.events.onDocumentStateChange({ data: false });
   });
   await selector.selectOption("heading-3");
+  await expect(page.getByRole("status").filter({ hasText: "Opening “Child”… Saving current changes first." })).toBeVisible();
   await expect(page).toHaveURL(/versions\/v2\/edit\?.*editSection=heading-7/);
   await expect(selector).toHaveValue("heading-7");
   await expect(selector).toBeEnabled();

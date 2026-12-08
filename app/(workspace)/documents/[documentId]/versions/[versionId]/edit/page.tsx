@@ -1130,9 +1130,9 @@ export default function EditorPage() {
           onEditingChange={setHeadingEditing}
         />
       )}
-      <div className="editor-frame" aria-busy={!ready || !ribbonReady}>
+      <div className="editor-frame" aria-busy={!ready || !ribbonReady || Boolean(sectionSwitchRef.current && saving)}>
         <div ref={holder} style={{ height: "100%" }} />
-        {(!ready || !ribbonReady) && (
+        {(!ready || !ribbonReady || (sectionSwitchRef.current && saving)) && (
           <div className="editor-loading" role="status">
             {editorLoadError ? (
               <>
@@ -1144,7 +1144,9 @@ export default function EditorPage() {
             ) : (
               <>
                 <span className="button-spinner" aria-hidden="true" />
-                {ready ? "Preparing editor tools…" : editorSlow ? "Still loading document…" : "Loading document…"}
+                {sectionSwitchRef.current && saving
+                  ? `Opening “${sectionSwitchRef.current.section.title}”… Saving current changes first.`
+                  : ready ? "Preparing editor tools…" : editorSlow ? "Still loading document…" : "Loading document…"}
               </>
             )}
           </div>
