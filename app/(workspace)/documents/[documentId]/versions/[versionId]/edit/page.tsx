@@ -12,6 +12,7 @@ import {
   type DocumentField,
 } from "../../../../../../../components/FieldNavigator";
 import { SectionHeadingEditor, type SectionHeadingReview } from "../../../../../../../components/SectionHeadingEditor";
+import { SearchReplaceDialog } from "../../../../../../../components/SearchReplaceDialog";
 
 const api =
   process.env.NEXT_PUBLIC_IDMS_API_URL ?? "http://localhost:8000/api/v1";
@@ -161,6 +162,10 @@ export default function EditorPage() {
     versionId: string;
   }>();
   const query = useSearchParams();
+  const resumeSessionRef = useRef<string | undefined>(query.get("resumeSession") || undefined);
+  // A resumed cache can already contain edits before the plugin takes its
+  // initial snapshot. Validate that draft before searching a stored version.
+  const resumedDraftNeedsSaveRef = useRef(Boolean(query.get("resumeSession")));
   const [versionId, setVersionId] = useState(routeVersionId);
   const [sectionKey, setSectionKey] = useState(query.get("editSection") || "");
   const sectionCache = useRef(new Map<string, EditableSection[]>());
@@ -186,6 +191,22 @@ export default function EditorPage() {
   const saveConfirmationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const editorChangedRef = useRef(false);
   const editorEverChangedRef = useRef(false);
+  const editorRevisionRef = useRef(0);
+  const changeCheckCapableRef = useRef(false);
+  const changeCheckRef = useRef<{
+    id: string;
+    resolve: (changed: boolean | undefined) => void;
+    timer: ReturnType<typeof setTimeout>;
+  } | null>(null);
+  const checkingSearchRef = useRef(false);
+  const editorReadinessRef = useRef({ versionId, document: false, tools: false });
+  const searchReadyRef = useRef<{
+    versionId: string;
+    resolve: () => void;
+    reject: (error: Error) => void;
+    timer: ReturnType<typeof setTimeout>;
+  } | null>(null);
+  const initialDetailsRef = useRef({ filename: "", description: "" });
   const [ready, setReady] = useState(false);
   const [ribbonReady, setRibbonReady] = useState(false);
   const [editorSlow, setEditorSlow] = useState(false);
@@ -204,9 +225,27 @@ export default function EditorPage() {
   const [saving, setSaving] = useState(false);
   const [fieldValueEditing, setFieldEditing] = useState(false);
   const [headingEditing, setHeadingEditing] = useState(false);
-  const fieldEditing = fieldValueEditing || headingEditing;
+  const [canSearchReplace, setCanSearchReplace] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchOpening, setSearchOpening] = useState(false);
+  const searchOpeningRef = useRef(false);
+  const searchPreparationRef = useRef(false);
+  const [searchSaveError, setSearchSaveError] = useState("");
+  const exportPendingRef = useRef<{
+    id: string;
+    timer: ReturnType<typeof setTimeout>;
+    resolve: (url: string) => void;
+    reject: (error: Error) => void;
+  } | null>(null);
+  const fieldEditing = fieldValueEditing || headingEditing || searchOpen || searchOpening;
   const headingReviewRef = useRef<SectionHeadingReview>(null);
+  const fieldBridge = useRef<Window | null>(null);
+  const nativeSaveRef = useRef<() => void>(() => {});
+  nativeSaveRef.current = () => void saveDocument();
+  const finishSaveRef = useRef<(id: string, returnTo?: string) => void>(() => {});
+  finishSaveRef.current = finishSave;
   const reviewingSaveRef = useRef(false);
+  const saveTransportRef = useRef(false);
   const [savedVersionId, setSavedVersionId] = useState("");
   const [failedSectionSwitch, setFailedSectionSwitch] = useState<{
     section: EditableSection;
@@ -238,6 +277,7 @@ export default function EditorPage() {
     let loadTimer: ReturnType<typeof setTimeout> | undefined;
     async function start() {
       setSectionInsertions(false);
+      setCanSearchReplace(false);
       setReadOnly(false);
       setWholeDocumentView(false);
       setReady(false);
@@ -251,6 +291,9 @@ export default function EditorPage() {
       completedRef.current = false;
       editorChangedRef.current = false;
       editorEverChangedRef.current = false;
+      editorRevisionRef.current = 0;
+      changeCheckCapableRef.current = false;
+      editorReadinessRef.current = { versionId, document: false, tools: false };
       setSavedVersionId("");
       let selectedKey: string | undefined;
       if (mode === "edit") {
@@ -283,13 +326,16 @@ export default function EditorPage() {
             editable_section_key: selectedKey,
             description: query.get("description") || undefined,
             created_by: query.get("actor") || undefined,
+            resume_session_id: resumeSessionRef.current,
           }),
         },
       );
       if (!response.ok) throw new Error(await response.text());
       const config = await response.json();
       if (disposed) return;
+      resumeSessionRef.current = undefined;
       setWholeDocumentView(config.whole_document_view === true);
+      setCanSearchReplace(config.text_search_replace === true);
       const fieldsOnly = ["placeholders", "sections_and_placeholders"].includes(
         config.edit_policy,
       );
@@ -305,6 +351,7 @@ export default function EditorPage() {
         });
       else setFields(null);
       setMergedDocumentName(config.document?.title || "");
+      initialDetailsRef.current = { filename: config.document?.title || "", description: query.get("description") || "" };
       setInitialMerge(
         query.get("initialMerge") === "1" && config.initial_merge === true,
       );
@@ -315,7 +362,10 @@ export default function EditorPage() {
       // Keep the loading cover until that plugin has installed its rule.
       const waitsForRibbon = selectedKey !== undefined && opened === "edit" &&
         Boolean(config.editorConfig?.plugins?.autostart?.length);
-      if (!waitsForRibbon) setRibbonReady(true);
+      if (!waitsForRibbon) {
+        setRibbonReady(true);
+        editorReadinessRef.current.tools = true;
+      }
       warmEditorConnection(config.documentServerUrl);
       loadEditorApi(config.documentServerUrl)
         .then(() => {
@@ -347,13 +397,20 @@ export default function EditorPage() {
               events: {
                 ...config.events,
                 onDocumentStateChange: (event: { data?: boolean }) => {
+                  if (disposed || sessionRef.current !== sessionId) return;
                   editorChangedRef.current = event.data === true;
-                  if (event.data === true) editorEverChangedRef.current = true;
+                  if (event.data === true) {
+                    editorEverChangedRef.current = true;
+                    editorRevisionRef.current++;
+                  }
                 },
                 onDocumentReady: () => {
+                  if (disposed || sessionRef.current !== sessionId) return;
                   if (loadTimer) clearTimeout(loadTimer);
                   setEditorSlow(false);
                   setReady(true);
+                  editorReadinessRef.current.document = true;
+                  resolveSearchReadiness();
                   setMessage(
                     opened === "view"
                       ? config.whole_document_view ? "Document ready. View only." : "Document ready. Read-only view; marked fields are remembered."
@@ -407,11 +464,12 @@ export default function EditorPage() {
               ? "No document changes were found."
               : "Saved as a new immutable version. Your edit note is now shown in version history.");
             clearInterval(timer);
-            finishSave(state.saved_version_id || versionId, config.return_to);
+            finishSaveRef.current(state.saved_version_id || versionId, config.return_to);
           }
           if (
             state.status === "active" &&
             state.conflict_message &&
+            !saveTransportRef.current &&
             state.conflict_message !== rejectionRef.current
           ) {
             if (saveConfirmationTimer.current) clearTimeout(saveConfirmationTimer.current);
@@ -420,6 +478,7 @@ export default function EditorPage() {
             sectionSwitchRef.current = null;
             returnAfterSaveRef.current = false;
             setSaving(false);
+            if (searchPreparationRef.current) setSearchSaveError(state.conflict_message);
             cancelInsertion();
             setMessage(
               `${state.conflict_message} Correct the fields and save again.`,
@@ -430,6 +489,8 @@ export default function EditorPage() {
             if (sectionSwitchRef.current) setFailedSectionSwitch(sectionSwitchRef.current);
             sectionSwitchRef.current = null;
             setSaving(false);
+            if (searchPreparationRef.current)
+              setSearchSaveError(state.conflict_message || "The save could not be completed.");
             cancelInsertion();
             setMessage(
               state.conflict_message ||
@@ -485,8 +546,15 @@ export default function EditorPage() {
     }
   }
   function finishSave(id: string, serverReturnTo?: string) {
+    resumedDraftNeedsSaveRef.current = false;
     if (completedRef.current) return;
     completedRef.current = true;
+    setSearchSaveError("");
+    if (searchPreparationRef.current) {
+      searchPreparationRef.current = false;
+      void openSearch(id);
+      return;
+    }
     if (sectionSwitchRef.current) {
       void openSelectedSection(id, sectionSwitchRef.current);
       return;
@@ -550,6 +618,7 @@ export default function EditorPage() {
       destination.pathname = `/documents/${documentId}/versions/${id}/edit`;
       destination.searchParams.set("editSection", section.key);
       destination.searchParams.delete("initialMerge");
+      destination.searchParams.delete("resumeSession");
       sectionCache.current.set(id, sections);
       sectionSwitchRef.current = null;
       setReady(false);
@@ -591,6 +660,124 @@ export default function EditorPage() {
   function cancelInsertion() {
     insertionRef.current = null;
     setInserting(false);
+    searchPreparationRef.current = false;
+  }
+  function resolveSearchReadiness() {
+    const current = editorReadinessRef.current;
+    const pending = searchReadyRef.current;
+    if (pending && pending.versionId === current.versionId && current.document && current.tools) {
+      clearTimeout(pending.timer);
+      searchReadyRef.current = null;
+      pending.resolve();
+    }
+  }
+  function waitForSearchReadiness(id: string) {
+    const current = editorReadinessRef.current;
+    if (current.versionId === id && current.document && current.tools) return Promise.resolve();
+    return new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        searchReadyRef.current = null;
+        reject(new Error("The saved document is still loading. Wait for the editor tools, then open Search and replace again."));
+      }, 90000);
+      searchReadyRef.current = { versionId: id, resolve, reject, timer };
+    });
+  }
+  async function reopenSearchVersion(id: string) {
+    if (id === versionId) { completedRef.current = false; await waitForSearchReadiness(id); return; }
+    const response = await fetch(`${api}/versions/${id}/editable-sections`, { cache: "no-store" });
+    if (!response.ok) throw new Error("The replacement was saved, but its editor could not be reopened. Open the latest version from version history.");
+    const sections: EditableSection[] = await response.json();
+    const nextSection = sections.find(section => section.key === selectedSection)?.key || "";
+    if (sessionRef.current) {
+      const discarded = await fetch(`${api}/editor-sessions/${sessionRef.current}/discard`, { method: "POST" });
+      if (!discarded.ok) throw new Error("The new version was saved, but the previous editor could not be closed. Open the latest version from version history.");
+    }
+    const destination = new URL(window.location.href);
+    destination.pathname = `/documents/${documentId}/versions/${id}/edit`;
+    if (nextSection) destination.searchParams.set("editSection", nextSection);
+    else destination.searchParams.delete("editSection");
+    destination.searchParams.delete("initialMerge");
+    destination.searchParams.delete("resumeSession");
+    sectionCache.current.set(id, sections);
+    setReady(false); setRibbonReady(false); setSaving(false);
+    setVersionId(id); setSectionKey(nextSection);
+    window.history.replaceState(window.history.state, "", destination.toString());
+    await waitForSearchReadiness(id);
+  }
+  async function openSearch(id: string) {
+    if (searchOpeningRef.current) return;
+    searchOpeningRef.current = true;
+    setSearchOpening(true);
+    try {
+      await reopenSearchVersion(id);
+      setSearchOpen(true);
+    } catch (error) {
+      completedRef.current = false;
+      setSaving(false);
+      setMessage(error instanceof Error ? error.message : "Search could not be opened.");
+    } finally {
+      searchOpeningRef.current = false;
+      setSearchOpening(false);
+    }
+  }
+  function checkEditorChanges(): Promise<boolean | undefined> {
+    if (!changeCheckCapableRef.current || !fieldBridge.current) return Promise.resolve(undefined);
+    return new Promise(resolve => {
+      const id = `changes-${Date.now()}-${Math.random()}`;
+      const timer = setTimeout(() => {
+        changeCheckRef.current = null;
+        resolve(undefined);
+      }, 3000);
+      changeCheckRef.current = { id, resolve, timer };
+      fieldBridge.current!.postMessage({ type: "idms-editor-changes-check", sessionId: sessionRef.current, requestId: id }, window.location.origin);
+    });
+  }
+  async function saveInitialDetails() {
+    if (!isInitialMerge) return;
+    const details = { filename: mergedDocumentName, description: changeSummary };
+    if (details.filename === initialDetailsRef.current.filename && details.description === initialDetailsRef.current.description) return;
+    const response = await fetch(`${api}/documents/${documentId}/versions/${versionId}/initial-merge-details`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ filename: details.filename || undefined, description: details.description || undefined }),
+    });
+    if (!response.ok) throw new Error(await response.text());
+    initialDetailsRef.current = details;
+  }
+  async function requestSearch() {
+    if (!ready || !ribbonReady || saving || inserting || tocUpdating || fieldEditing || checkingSearchRef.current) return;
+    checkingSearchRef.current = true;
+    setSearchSaveError("");
+    setSearchOpening(true);
+    const session = sessionRef.current;
+    try {
+      setMessage("Checking for document changes…");
+      let revision = editorRevisionRef.current;
+      let changed = readOnly || savedVersionId ? false : await checkEditorChanges();
+      if (revision !== editorRevisionRef.current) {
+        revision = editorRevisionRef.current;
+        changed = await checkEditorChanges();
+        if (revision !== editorRevisionRef.current) changed = true;
+      }
+      if (session !== sessionRef.current) return;
+      const needsSave = !readOnly && !savedVersionId &&
+        (resumedDraftNeedsSaveRef.current || (changed ?? editorEverChangedRef.current));
+      if (!needsSave) {
+        await saveInitialDetails();
+        editorEverChangedRef.current = false;
+        setMessage("Document is up to date.");
+        await openSearch(savedVersionId || versionId);
+        return;
+      }
+      setSearchOpening(false);
+      searchPreparationRef.current = true;
+      setMessage("Saving editor changes before opening search and replace…");
+      await saveDocument("search");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Search could not be opened.");
+    } finally {
+      checkingSearchRef.current = false;
+      setSearchOpening(false);
+    }
   }
   async function insertContent(id: string, request: SectionInsertionRequest) {
     try {
@@ -662,7 +849,7 @@ export default function EditorPage() {
     }
   }
   async function saveDocument(
-    action: "leave" | "download" | "switch" = "leave",
+    action: "leave" | "download" | "switch" | "search" = "leave",
   ) {
     if (
       !sessionRef.current ||
@@ -681,11 +868,19 @@ export default function EditorPage() {
       return;
     }
     reviewingSaveRef.current = true;
-    const confirmed = await headingReviewRef.current?.review().finally(() => {
+    setSearchSaveError("");
+    const needsReview = masterEditRegions > 0 && Boolean(selectedSection);
+    if (action === "search" && needsReview)
+      setMessage("Checking subsection headings before opening search and replace…");
+    const confirmed = await (headingReviewRef.current?.review(action === "search" ? "search" : "save") ?? Promise.resolve(!needsReview)).finally(() => {
       reviewingSaveRef.current = false;
     });
     reviewingSaveRef.current = false;
     if (confirmed === false) {
+      if (needsReview && !headingReviewRef.current)
+        setMessage("Subsection review is not ready. Wait for the editor tools and retry Save.");
+      else if (action === "search")
+        setMessage("Search and replace was not opened. Your changes remain in the editor.");
       sectionSwitchRef.current = null;
       cancelInsertion();
       return;
@@ -707,31 +902,21 @@ export default function EditorPage() {
           );
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
-      if (isInitialMerge) {
-        const detailsResponse = await fetch(
-          `${api}/documents/${documentId}/versions/${versionId}/initial-merge-details`,
-          {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              filename: mergedDocumentName || undefined,
-              description: changeSummary || undefined,
-            }),
-          },
-        );
-        if (!detailsResponse.ok) throw new Error(await detailsResponse.text());
-      }
+      await saveInitialDetails();
       setMessage(
-        returnAfterSaveRef.current
+        action === "search"
+          ? "Saving changes and updating the table of contents before opening search and replace…"
+          : returnAfterSaveRef.current
           ? "Saving document… You will return to the merge workspace automatically."
           : "Saving document…",
       );
+      saveTransportRef.current = true;
       const response = await fetch(
         `${api}/editor-sessions/${sessionRef.current}/save`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ description: changeSummary || undefined }),
+          body: JSON.stringify({ description: changeSummary || undefined, snapshot_on_rejection: true }),
         },
       ).catch(() => null);
       if (completedRef.current) return;
@@ -741,11 +926,31 @@ export default function EditorPage() {
         return;
       }
       if (!response.ok) throw new Error(await response.text());
-      const outcome = (await response.json()) as {
+      let outcome = (await response.json()) as {
         status?: string;
         message?: string;
         saved_version_id?: string;
       };
+      if (outcome.status === "snapshot_required") {
+        rejectionRef.current = outcome.message || "";
+        setMessage("Preparing the current editor snapshot to retry the rejected save…");
+        if (!fieldBridge.current) throw new Error("The editor snapshot tools are not ready. Your draft remains open.");
+        const snapshotUrl = await new Promise<string>((resolve, reject) => {
+          const id = `export-${Date.now()}-${Math.random()}`;
+          const timer = setTimeout(() => {
+            exportPendingRef.current = null;
+            reject(new Error("The editor snapshot was not ready in time. Your draft remains open; please retry."));
+          }, 90000);
+          exportPendingRef.current = {id, timer, resolve, reject};
+          fieldBridge.current!.postMessage({type: "idms-editor-export-request", sessionId: sessionRef.current, requestId: id}, window.location.origin);
+        });
+        const retried = await fetch(`${api}/editor-sessions/${sessionRef.current}/save`, {
+          method: "POST", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({description: changeSummary || undefined, snapshot_on_rejection: true, snapshot_url: snapshotUrl}),
+        });
+        if (!retried.ok) throw new Error(await retried.text());
+        outcome = await retried.json();
+      }
       if (outcome.status === "saved" && outcome.saved_version_id) {
         setSavedVersionId(outcome.saved_version_id);
         setSaving(false);
@@ -756,6 +961,7 @@ export default function EditorPage() {
         setSaving(false);
         if (sectionSwitchRef.current) setFailedSectionSwitch(sectionSwitchRef.current);
         sectionSwitchRef.current = null;
+        if (action === "search") setSearchSaveError(outcome.message || "The save was rejected.");
         cancelInsertion();
         returnAfterSaveRef.current = false;
         setMessage(
@@ -767,7 +973,7 @@ export default function EditorPage() {
       rejectionRef.current = "";
       if (outcome.status === "unchanged") {
         setSaving(false);
-        if (insertionRef.current || sectionSwitchRef.current) {
+        if (insertionRef.current || sectionSwitchRef.current || searchPreparationRef.current) {
           finishSave(versionId);
           return;
         }
@@ -780,18 +986,24 @@ export default function EditorPage() {
         return;
       }
       setMessage(
-        "Save is still processing. IDMS is checking for the new version…",
+        action === "search"
+          ? "Saving changes and refreshing the table of contents before opening search and replace…"
+          : "Save is still processing. IDMS is checking for the new version…",
       );
       waitForSaveConfirmation();
     } catch (error) {
       setSaving(false);
       sectionSwitchRef.current = null;
+      if (action === "search")
+        setSearchSaveError(error instanceof Error ? error.message : "The save could not be completed.");
       cancelInsertion();
       setMessage(
         error instanceof Error
           ? `IDMS could not start the save: ${error.message}`
           : "IDMS could not start the save. Your editor remains open; try again.",
       );
+    } finally {
+      saveTransportRef.current = false;
     }
   }
   function waitForSaveConfirmation() {
@@ -857,8 +1069,50 @@ export default function EditorPage() {
       )
         return;
       if (data.type === "idms-fields-ready" && event.source) {
+        fieldBridge.current = event.source as Window;
+        changeCheckCapableRef.current = data.changeCheck === true;
         setRibbonReady(true);
+        editorReadinessRef.current.tools = true;
+        resolveSearchReadiness();
       }
+      if (data.type === "idms-editor-export-result" && event.source === fieldBridge.current &&
+          data.requestId === exportPendingRef.current?.id) {
+        const pending = exportPendingRef.current!;
+        clearTimeout(pending.timer);
+        exportPendingRef.current = null;
+        if (data.ok && typeof data.url === "string") pending.resolve(data.url);
+        else pending.reject(new Error("The editor could not prepare its current snapshot. Your draft remains open; please retry."));
+      }
+      if (event.source === fieldBridge.current && data.type === "idms-editor-input") {
+        editorRevisionRef.current++;
+        editorEverChangedRef.current = true;
+      }
+      if (event.source === fieldBridge.current && data.type === "idms-table-paste-result") {
+        if (data.status === "restored")
+          setMessage(`Pasted the complete original table, including ${data.drawings} drawing${data.drawings === 1 ? "" : "s"}. Save to keep it.`);
+        else if (data.status === "embedded")
+          setMessage(`Pasted the table with ${data.drawings} embedded image${data.drawings === 1 ? "" : "s"}. Save to keep it.`);
+        else if (data.status === "source_required")
+          setMessage("Nothing was pasted: LibreOffice supplied local image links and no matching original table is available here. Open the source document in IDMS and copy the table from there.");
+        else if (data.status === "ambiguous")
+          setMessage("This table matches several originals with different drawings or formatting. Nothing was pasted. Copy the intended table from inside IDMS to preserve its objects.");
+        else if (data.status === "outside")
+          setMessage("Place the cursor inside the selected editable section before pasting the table.");
+        else if (data.status === "busy")
+          setMessage("The editor is busy. Wait for the current action to finish, then paste the table again.");
+        else if (data.status === "failed")
+          setMessage("The complete table could not be pasted. Nothing was inserted; please retry.");
+      }
+      if (event.source === fieldBridge.current && data.type === "idms-editor-changes-result" && data.requestId === changeCheckRef.current?.id) {
+        const pending = changeCheckRef.current!;
+        clearTimeout(pending.timer);
+        changeCheckRef.current = null;
+        pending.resolve(typeof data.changed === "boolean" ? data.changed : undefined);
+      }
+      if (data.type === "idms-save-request" && event.source === fieldBridge.current)
+        nativeSaveRef.current();
+      if (data.type === "idms-section-style-rejected" && event.source === fieldBridge.current)
+        setMessage("New headings here must be subsections of the selected section. Use a deeper heading level; Save will preview their numbering.");
       if (data.type === "idms-toc-ready" && event.source) {
         tocBridge.current = event.source as Window;
         setTocReady(true);
@@ -883,6 +1137,22 @@ export default function EditorPage() {
       if (tocPending.current) clearTimeout(tocPending.current.timer);
       tocPending.current = null;
       tocBridge.current = null;
+      fieldBridge.current = null;
+      if (exportPendingRef.current) {
+        clearTimeout(exportPendingRef.current.timer);
+        exportPendingRef.current.reject(new Error("The editor was closed before its snapshot was ready."));
+        exportPendingRef.current = null;
+      }
+      if (changeCheckRef.current) {
+        clearTimeout(changeCheckRef.current.timer);
+        changeCheckRef.current.resolve(undefined);
+        changeCheckRef.current = null;
+      }
+      if (searchReadyRef.current) {
+        clearTimeout(searchReadyRef.current.timer);
+        searchReadyRef.current.reject(new Error("The editor was closed."));
+        searchReadyRef.current = null;
+      }
     };
   }, []);
   function updateTableOfContents() {
@@ -924,6 +1194,11 @@ export default function EditorPage() {
           </button>
         </div>
         <div className="editor-controls">
+          {mode === "edit" && canSearchReplace && !wholeDocumentView && (
+            <button type="button" className="secondary"
+              disabled={!ready || !ribbonReady || saving || inserting || tocUpdating || fieldEditing}
+              onClick={requestSearch}>Search and replace</button>
+          )}
           {failedSectionSwitch && (
             <button type="button" className="secondary" disabled={saving}
               onClick={() => setShowDiscardSectionDialog(true)}>
@@ -1102,6 +1377,15 @@ export default function EditorPage() {
           />
         )}
       </div>
+      {searchSaveError && (
+        <div className="feedback error" role="alert">
+          <p><strong>Search and replace could not open because the document was not saved.</strong></p>
+          <p>{searchSaveError} Your current edits remain in the editor.</p>
+          <button type="button" disabled={!ready || !ribbonReady || saving || searchOpening || fieldEditing}
+            onClick={() => void requestSearch()}>Retry save and open search</button>{" "}
+          <button type="button" className="secondary" onClick={() => setSearchSaveError("")}>Keep editing</button>
+        </div>
+      )}
       {sectionInsertions && mode === "edit" && (
         <SectionInsertion
           api={api}
@@ -1125,16 +1409,22 @@ export default function EditorPage() {
         <SectionHeadingEditor
           ref={headingReviewRef}
           enabled={ready && ribbonReady && !saving && !savedVersionId && !readOnly && !fieldValueEditing && !tocUpdating && !inserting}
-          onReview={() => void saveDocument()}
           sessionId={sessionRef.current}
           parentLevel={editableSections.find(section => section.key === selectedSection)?.level ?? 9}
           parentTitle={editableSections.find(section => section.key === selectedSection)?.title ?? "the selected section"}
           onEditingChange={setHeadingEditing}
         />
       )}
-      <div className="editor-frame" aria-busy={!ready || !ribbonReady || Boolean(sectionSwitchRef.current && saving)}>
-        <div ref={holder} style={{ height: "100%" }} />
-        {(!ready || !ribbonReady || (sectionSwitchRef.current && saving)) && (
+      {searchOpen && <SearchReplaceDialog
+        api={api} versionId={versionId} sectionKey={selectedSection}
+        historyHref={`/documents/${documentId}/versions`}
+        createdBy={query.get("actor") || undefined}
+        sectionTitle={editableSections.find(section => section.key === selectedSection)?.title || ""}
+        onClose={() => setSearchOpen(false)} onSaved={setMessage}
+      />}
+      <div className="editor-frame" aria-busy={!ready || !ribbonReady || saving || searchOpening}>
+        <div ref={holder} inert={saving || searchOpening} style={{ height: "100%" }} />
+        {(!ready || !ribbonReady || saving || searchOpening) && (
           <div className="editor-loading" role="status">
             {editorLoadError ? (
               <>
@@ -1146,8 +1436,11 @@ export default function EditorPage() {
             ) : (
               <>
                 <span className="button-spinner" aria-hidden="true" />
-                {sectionSwitchRef.current && saving
+                {searchOpening
+                  ? "Checking document changes and preparing search and replace…"
+                  : sectionSwitchRef.current && saving
                   ? `Opening “${sectionSwitchRef.current.section.title}”… Saving current changes first.`
+                  : saving ? "Saving changes and updating document numbering and the table of contents…"
                   : ready ? "Preparing editor tools…" : editorSlow ? "Still loading document…" : "Loading document…"}
               </>
             )}

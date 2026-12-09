@@ -137,7 +137,7 @@ export default function DocumentMergePage() {
     .filter((i) => i !== undefined);
   const viewUrl =
     merge?.document_id && merge?.version_id
-      ? `/documents/${merge.document_id}/versions/${merge.version_id}/edit?mode=view&returnTo=${encodeURIComponent(`/document-merges/${mergeId}`)}`
+      ? `/documents/${merge.document_id}/versions/${merge.version_id}/view?returnTo=${encodeURIComponent(`/document-merges/${mergeId}`)}`
       : "";
 
   return (
@@ -226,6 +226,17 @@ export default function DocumentMergePage() {
               </label>
             )}
             {!ready && !processing && order.length === 2 && (
+              <p>
+                The first document’s pages and layout stay as uploaded, with
+                updates only to its revision-history table. When the second
+                document starts with cover and revision pages, those first two
+                pages and their revision table are removed. Revision details
+                remain in the first document’s project revision-history table.
+                {" "}The second document uses the cover’s footer with continuous
+                page numbering, without extra page-number or revision lines below its header table.
+              </p>
+            )}
+            {!ready && !processing && order.length === 2 && (
               <label>
                 <input type="checkbox" checked={coverLogos} disabled={busy || uploading}
                   onChange={(event) => setCoverLogos(event.target.checked)} />
@@ -302,7 +313,7 @@ export default function DocumentMergePage() {
                     className="merge-download-link"
                     href={documentMergeDownloadUrl(mergeId)}
                   >
-                    Download DOCX
+                    Download clean DOCX
                   </a>
                 </div>
               </>

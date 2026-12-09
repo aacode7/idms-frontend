@@ -254,26 +254,19 @@ export default function ProjectWorkspacePage() {
       ),
   );
   const compositionDocuments = documents.filter(
-    (document) => document.role === "master" || document.role === "source",
+    (document) => document.role !== "generated",
   );
-  // Merging reads only the analysis outline; deep extraction keeps running in the background.
-  const allDocumentsAnalyzed =
+  const allDocumentsReady =
+    !uploading &&
+    !convertingDocumentId &&
+    !retryingDocumentId &&
     compositionDocuments.length > 0 &&
     compositionDocuments.every(
-      (document) => document.analysis_status === "completed",
+      (document) =>
+        ["uploaded", "completed"].includes(document.status) &&
+        document.analysis_status === "completed" &&
+        document.extraction_status === "completed",
     );
-  // Deep extraction never blocks merging, but its state stays visible.
-  const extractionNote = compositionDocuments.some(
-    (document) => document.extraction_status === "failed",
-  )
-    ? " Deep extraction failed for at least one document; merging does not need it."
-    : compositionDocuments.some((document) =>
-          ["queued", "running", "retry_wait"].includes(
-            document.extraction_status ?? "",
-          ),
-        )
-      ? " Deep extraction is still running in the background; merging does not need it."
-      : "";
   const analysisLabel = (document: Document) => {
     if (document.extraction_status === "queued")
       return "Deep extraction queued…";
@@ -496,9 +489,9 @@ export default function ProjectWorkspacePage() {
           <h2>{master ? "Master selected" : "Choose one master"}</h2>
           <p className="muted">
             {master
-              ? allDocumentsAnalyzed
-                ? `All documents are analyzed and ready to compose.${extractionNote}`
-                : `${master.filename} is the current master. Document analysis is still in progress.`
+              ? allDocumentsReady
+                ? "All documents are fully processed and ready to compose."
+                : "Finish uploading and processing all documents to open the merge workspace."
               : "Upload your documents first, then select any one as the master."}
           </p>
           {master && (
@@ -537,7 +530,7 @@ export default function ProjectWorkspacePage() {
               )}
             </div>
           )}
-          {master && allDocumentsAnalyzed ? (
+          {master && allDocumentsReady ? (
             <a
               className="merge-workspace-cta"
               href={`/projects/${projectId}/merge`}
@@ -549,7 +542,13 @@ export default function ProjectWorkspacePage() {
               <span aria-hidden="true">→</span>
             </a>
           ) : master ? (
-            <p className="muted">Waiting for document analysis to finish.</p>
+            <button type="button" className="merge-workspace-cta" disabled>
+              <span>
+                <small>WAITING FOR DOCUMENTS</small>
+                Open merge workspace
+              </span>
+              <span aria-hidden="true">→</span>
+            </button>
           ) : null}
         </section>
       </section>
@@ -585,11 +584,16 @@ export default function ProjectWorkspacePage() {
                         {version.is_latest ? " · Latest" : ""}
                       </small>
                     </span>
-                    <a
-                      href={`/documents/${document.id}/versions/${version.id}/edit?mode=edit&returnTo=${encodeURIComponent(`/projects/${projectId}/merge`)}`}
-                    >
-                      Open in editor →
-                    </a>
+                    <div className="editor-controls">
+                      <a href={`/documents/${document.id}/versions/${version.id}/view`}>
+                        View
+                      </a>
+                      <a
+                        href={`/documents/${document.id}/versions/${version.id}/edit?mode=edit&returnTo=${encodeURIComponent(`/projects/${projectId}/merge`)}`}
+                      >
+                        Open in editor →
+                      </a>
+                    </div>
                   </li>
                 ))}
               </ul>

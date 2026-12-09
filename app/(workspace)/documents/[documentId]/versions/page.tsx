@@ -211,7 +211,7 @@ export default function VersionsPage() {
                     : `Saved version ${focused.version_number}`}
                 </h3>
                 <p>
-                  This version is immutable. Open it in the editor to inspect or
+                  View the clean document read-only, or open the editor to
                   create a new version.
                 </p>
                 <span className="canvas-meta">
@@ -314,12 +314,12 @@ export default function VersionsPage() {
               onClick={() =>
                 focused &&
                 router.push(
-                  `/documents/${documentId}/versions/${focused.id}/edit?mode=view`,
+                  `/documents/${documentId}/versions/${focused.id}/view`,
                 )
               }
               disabled={!focused}
             >
-              Open document
+              View
             </button>
             <a className="button secondary" href={focused?.download_url}>
               Download file

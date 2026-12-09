@@ -81,6 +81,18 @@ test("workspace keeps polling deep extraction after basic analysis completes", a
     const body = path.endsWith("/documents")
       ? [
           {
+            id: "master",
+            project_id: "project",
+            filename: "master.docx",
+            size_bytes: 1024,
+            role: "master",
+            status: "uploaded",
+            analysis_status: "completed",
+            extraction_status: "completed",
+            version_id: "master-version",
+            created_at: "2026-11-12",
+          },
+          {
             id: "document",
             project_id: "project",
             filename: "synthetic.docx",
@@ -110,13 +122,28 @@ test("workspace keeps polling deep extraction after basic analysis completes", a
   await expect(
     page.getByText("Validating extraction: 100 / 1,000 records"),
   ).toBeVisible();
+  const openWorkspace = page.getByRole("button", {
+    name: /Open merge workspace/,
+  });
+  await expect(openWorkspace).toBeDisabled();
+  await expect(openWorkspace).toHaveCSS(
+    "background-color",
+    "rgb(229, 231, 235)",
+  );
+  await expect(
+    page.getByRole("link", { name: /Open merge workspace/ }),
+  ).toHaveCount(0);
   stage = "publishing";
   await expect(page.getByText("Publishing extraction indexes…")).toBeVisible();
+  await expect(openWorkspace).toBeDisabled();
   status = "completed";
   await expect(
     page.getByText("Analysis and deep extraction complete"),
-  ).toBeVisible();
+  ).toHaveCount(2);
   await expect(page.getByText(/Processing 1 document/)).toHaveCount(0);
+  await expect(
+    page.getByRole("link", { name: /Open merge workspace/ }),
+  ).toHaveAttribute("href", "/projects/project/merge");
 });
 
 test("database capacity failure blocks composition and explains why", async ({
@@ -158,8 +185,10 @@ test("database capacity failure blocks composition and explains why", async ({
       "Extraction could not be saved: database storage capacity reached",
     ),
   ).toBeVisible();
-  await expect(page.getByText("Open merge workspace")).toHaveCount(0);
   await expect(
-    page.getByText("All documents are analyzed and ready to compose."),
+    page.getByRole("button", { name: /Open merge workspace/ }),
+  ).toBeDisabled();
+  await expect(
+    page.getByText("All documents are fully processed and ready to compose."),
   ).toHaveCount(0);
 });

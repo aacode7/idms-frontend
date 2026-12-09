@@ -1,5 +1,17 @@
 import { test, expect } from "@playwright/test";
 
+const sectionEditor = `window.DocsAPI={DocEditor:function(id,c){
+  window.idmsTestConfig=c;
+  var frame=document.createElement("iframe");
+  frame.srcdoc='<script>var session='+JSON.stringify(c.session_id)+';'+
+    'window.addEventListener("message",function(e){var d=e.data;if(d.type==="idms-section-headings-scan")'+
+    'window.top.postMessage({type:"idms-section-headings-result",sessionId:session,requestId:d.requestId,ok:true,items:[]},parent.location.origin)});'+
+    'setTimeout(function(){window.top.postMessage({type:"idms-fields-ready",sessionId:session,subsections:true},parent.location.origin)},50);<\\/script>';
+  document.getElementById(id).appendChild(frame);
+  setTimeout(()=>c.events.onDocumentReady(),20);
+  this.destroyEditor=function(){frame.remove()};
+}}`;
+
 test("master outline stays an insertion map with no edit selections", async ({
   page,
 }) => {
@@ -68,7 +80,7 @@ test("switching sections saves before reopening the saved version", async ({
           edit_policy: "sections_and_placeholders",
           master_edit_regions: 1,
           document: { title: "Test.docx" },
-          editorConfig: { mode: "edit" },
+          editorConfig: { mode: "edit", plugins: { autostart: ["test-plugin"] } },
           initial_merge: false,
           return_to: "/projects/project/merge",
           placeholder_fields: 0,
@@ -97,7 +109,7 @@ test("switching sections saves before reopening the saved version", async ({
     (route) =>
       route.fulfill({
         contentType: "application/javascript",
-        body: "window.DocsAPI={DocEditor:function(id,c){window.idmsTestConfig=c;setTimeout(()=>c.events.onDocumentReady(),20);this.destroyEditor=function(){}}}",
+        body: sectionEditor,
       }),
   );
   await page.goto(
@@ -163,7 +175,7 @@ test("failed save leaves the user in the current section", async ({ page }) => {
           edit_policy: "sections_and_placeholders",
           master_edit_regions: 1,
           document: { title: "Test.docx" },
-          editorConfig: { mode: "edit" },
+          editorConfig: { mode: "edit", plugins: { autostart: ["test-plugin"] } },
           placeholder_fields: 0,
           placeholder_items: [],
           placeholders_skipped: [],
@@ -180,7 +192,7 @@ test("failed save leaves the user in the current section", async ({ page }) => {
     (route) =>
       route.fulfill({
         contentType: "application/javascript",
-        body: "window.DocsAPI={DocEditor:function(id,c){window.idmsTestConfig=c;setTimeout(()=>c.events.onDocumentReady(),20);this.destroyEditor=function(){}}}",
+        body: sectionEditor,
       }),
   );
   await page.goto(
