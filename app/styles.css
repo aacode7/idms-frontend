@@ -1020,6 +1020,13 @@ small {
   margin: 0;
   white-space: nowrap;
 }
+.editor-heading { min-width: 0; }
+.editor-draft-status {
+  margin: 4px 0 0;
+  max-width: 32rem;
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
 .editor-info {
   display: flex;
   flex-wrap: wrap;

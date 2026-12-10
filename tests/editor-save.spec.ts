@@ -7,11 +7,15 @@ async function editor(
     reject?: boolean;
     alreadySaved?: boolean;
     pendingConfirmation?: boolean;
+    statusDelayMs?: number;
   } = {},
 ) {
   let saved = false;
   let metadata = 0;
   const downloads: string[] = [];
+  let statusRequests = 0;
+  let activeStatusRequests = 0;
+  let maxActiveStatusRequests = 0;
   await page.route("**/api/v1/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/editor-session")) {
@@ -54,12 +58,20 @@ async function editor(
         headers: { "Content-Disposition": 'attachment; filename="clean.docx"' },
       });
     } else {
+      const isStatus = path.endsWith("/editor-sessions/session");
+      if (isStatus) {
+        statusRequests++;
+        activeStatusRequests++;
+        maxActiveStatusRequests = Math.max(maxActiveStatusRequests, activeStatusRequests);
+        if (options.statusDelayMs) await new Promise(resolve => setTimeout(resolve, options.statusDelayMs));
+      }
       await route.fulfill({
         json: {
           status: saved ? "saved" : "active",
           saved_version_id: saved ? "v5" : null,
         },
       });
+      if (isStatus) activeStatusRequests--;
     }
   });
   await page.route(
@@ -82,7 +94,8 @@ async function editor(
   await expect(
     page.getByRole("button", { name: "Save", exact: true }),
   ).toBeEnabled();
-  return { metadata: () => metadata, downloads };
+  return { metadata: () => metadata, downloads,
+    statusRequests: () => statusRequests, maxActiveStatusRequests: () => maxActiveStatusRequests };
 }
 
 test("Save on a historical merge bypasses initial metadata and returns after persistence", async ({
@@ -165,4 +178,22 @@ test("Save waits for pending editor changes before requesting a snapshot", async
     ).idmsTestConfig.events.onDocumentStateChange({ data: false }),
   );
   await expect(page).toHaveURL(/\/projects\/project\/merge$/);
+});
+
+
+test("idle session polling slows down and Save wakes it immediately", async ({ page }) => {
+  const state = await editor(page);
+  await expect.poll(state.statusRequests).toBe(1);
+  await page.waitForTimeout(1600);
+  expect(state.statusRequests()).toBe(1);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page).toHaveURL(/\/projects\/project\/merge$/, { timeout: 3000 });
+});
+
+test("slow status requests never overlap while saving", async ({ page }) => {
+  const state = await editor(page, { statusDelayMs: 1200, pendingConfirmation: true });
+  await expect.poll(state.statusRequests).toBe(1);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page).toHaveURL(/\/projects\/project\/merge$/);
+  expect(state.maxActiveStatusRequests()).toBe(1);
 });

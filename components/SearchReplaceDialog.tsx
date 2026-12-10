@@ -12,6 +12,7 @@ type Match = {
   reason: string | null;
 };
 type Results = {
+  draft_revision?: number;
   matches: Match[];
   total: number;
   next_offset: number | null;
@@ -48,6 +49,8 @@ export function SearchReplaceDialog({
   historyHref,
   onClose,
   onSaved,
+  draftId,
+  draftRevision,
 }: {
   api: string;
   versionId: string;
@@ -56,7 +59,9 @@ export function SearchReplaceDialog({
   createdBy?: string;
   historyHref: string;
   onClose: () => void;
-  onSaved: (message: string) => void;
+  onSaved: (message: string, versionId: string, draftRevision?: number) => void;
+  draftId?: string;
+  draftRevision?: number;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const revision = useRef(0);
@@ -139,7 +144,7 @@ export function SearchReplaceDialog({
       void search(0, token);
     }, 300);
     return () => clearTimeout(timer);
-  }, [query, scope, sectionKey, matchCase, wholeWord, versionId, refresh, replacingState, completed]);
+  }, [query, scope, sectionKey, matchCase, wholeWord, versionId, draftId, draftRevision, refresh, replacingState, completed]);
 
   useEffect(() => {
     if (!replacing.current && !recovery) setFeedback(null);
@@ -154,11 +159,11 @@ export function SearchReplaceDialog({
     setNotice("");
     try {
       const data: Results = await fetch(
-        `${api}/versions/${versionId}/text-search`,
+        draftId ? `${api}/editor-drafts/${draftId}/text-search` : `${api}/versions/${versionId}/text-search`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...options, offset }),
+          body: JSON.stringify({ ...options, offset, expected_revision: draftRevision }),
           signal: controller.signal,
         },
       ).then(readResponse);
@@ -190,10 +195,10 @@ export function SearchReplaceDialog({
     searchAbort.current?.abort();
     setSearching(false);
     setReplacingState(true);
-    setFeedback({ kind: "info", message: `Replacing ${replaceCount} ${replaceCount === 1 ? "occurrence" : "occurrences"} and saving a new version…` });
+    setFeedback({ kind: "info", message: `Replacing ${replaceCount} ${replaceCount === 1 ? "occurrence" : "occurrences"}${draftId ? " in your draft…" : " and saving a new version…"}` });
     try {
       const outcome = await fetch(
-        `${api}/versions/${versionId}/${single ? "text-replace" : "text-replace-all"}`,
+        `${api}/${draftId ? `editor-drafts/${draftId}` : `versions/${versionId}`}/${single ? "text-replace" : "text-replace-all"}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -204,20 +209,21 @@ export function SearchReplaceDialog({
               : { expected_count: replaceCount }),
             replacement,
             expected_latest_version_id: results?.latest_version_id || versionId,
+            expected_revision: results?.draft_revision ?? draftRevision,
             created_by: createdBy,
           }),
         },
       ).then(readResponse);
-      if (typeof outcome?.saved_version_id !== "string" || !Number.isInteger(outcome.replaced) || outcome.replaced < 1)
+      if (typeof (draftId ? outcome?.draft_id : outcome?.saved_version_id) !== "string" || !Number.isInteger(outcome.replaced) || outcome.replaced < 1)
         throw new Error("The replacement could not be confirmed.");
       setSelected(null);
       setConfirming(false);
       setResults(null);
-      const savedMessage = `${outcome.replaced} ${outcome.replaced === 1 ? "occurrence" : "occurrences"} replaced. ${outcome.saved_version_number ? `Saved as version ${outcome.saved_version_number}.` : "The new version has been saved."}`;
+      const savedMessage = `${outcome.replaced} ${outcome.replaced === 1 ? "occurrence" : "occurrences"} replaced. ${draftId ? "Saved to your draft. No new version was created." : outcome.saved_version_number ? `Saved as version ${outcome.saved_version_number}.` : "The new version has been saved."}`;
       setRecovery(null);
       setFeedback({ kind: "saved", message: savedMessage });
       setCompleted(true);
-      onSaved(`${savedMessage} The editor is still showing the version you opened.`);
+      onSaved(savedMessage, draftId ? outcome.draft_id : outcome.saved_version_id, outcome.draft_revision);
     } catch (error) {
       setConfirming(false);
       setSelected(null);
@@ -277,7 +283,7 @@ export function SearchReplaceDialog({
       ) : <>
       <p className="muted search-replace-version">
         {results?.version_number ? `Searching version ${results.version_number}. ` : "Searching the document version open in the editor. "}
-        Replacements use this version and save a new version.
+        {draftId ? "Replacements update the current draft. Use Save new version in the editor to publish them." : "Replacements use this version and save a new version."}
       </p>
       <fieldset disabled={replacingState}>
         <legend>Replace in</legend>
@@ -446,8 +452,7 @@ export function SearchReplaceDialog({
               ?
             </p>
             <p className="muted">
-              This changes only the selected occurrence and saves a new document
-              version.
+              {draftId ? "This changes only the selected occurrence in your draft." : "This changes only the selected occurrence and saves a new document version."}
             </p>
             {invalidReplacement && (
               <p>Use replacement text without brackets, tabs or line breaks.</p>
@@ -487,8 +492,7 @@ export function SearchReplaceDialog({
               </p>
             )}
             <p className="muted">
-              Click a result to replace only that occurrence. Confirming saves
-              one new document version.
+              Click a result to replace only that occurrence. {draftId ? "Confirming updates your draft without creating a version." : "Confirming saves one new document version."}
             </p>
           </>
         ) : (

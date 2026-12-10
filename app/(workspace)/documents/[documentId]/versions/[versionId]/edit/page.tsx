@@ -13,6 +13,8 @@ import {
 } from "../../../../../../../components/FieldNavigator";
 import { SectionHeadingEditor, type SectionHeadingReview } from "../../../../../../../components/SectionHeadingEditor";
 import { SearchReplaceDialog } from "../../../../../../../components/SearchReplaceDialog";
+import { draftRequest, useEditorDraft } from "../../../../../../../components/editor/useEditorDraft";
+import { loadEditorApi, preloadEditorApi, requestEditorTools } from "../../../../../../../components/editor/loading";
 
 const api =
   process.env.NEXT_PUBLIC_IDMS_API_URL ?? "http://localhost:8000/api/v1";
@@ -32,56 +34,6 @@ declare global {
         config: object,
       ) => { destroyEditor?: () => void };
     };
-  }
-}
-
-// ONLYOFFICE's API script is large and is shared by every editor view. Keep a
-// single in-flight/completed load so navigating between anchors does not fetch
-// or execute it again.
-const editorApiLoads = new Map<string, Promise<void>>();
-
-function loadEditorApi(documentServerUrl: string) {
-  const scriptUrl = `${documentServerUrl.replace(/\/$/, "")}/web-apps/apps/api/documents/api.js`;
-  const existing = editorApiLoads.get(scriptUrl);
-  if (existing) return existing;
-
-  const promise = new Promise<void>((resolve, reject) => {
-    const current = document.querySelector<HTMLScriptElement>(
-      `script[src="${scriptUrl}"]`,
-    );
-    if (current?.dataset.loaded === "true") {
-      resolve();
-      return;
-    }
-    const script = current ?? document.createElement("script");
-    script.async = true;
-    script.src = scriptUrl;
-    script.onload = () => {
-      script.dataset.loaded = "true";
-      resolve();
-    };
-    script.onerror = () => reject(new Error("ONLYOFFICE API failed to load"));
-    if (!current) document.head.appendChild(script);
-  });
-  editorApiLoads.set(scriptUrl, promise);
-  return promise;
-}
-
-function warmEditorConnection(documentServerUrl: string) {
-  try {
-    const url = new URL(documentServerUrl, window.location.href);
-    if (
-      document.head.querySelector(
-        `link[rel="preconnect"][href="${url.origin}"]`,
-      )
-    )
-      return;
-    const link = document.createElement("link");
-    link.rel = "preconnect";
-    link.href = url.origin;
-    document.head.appendChild(link);
-  } catch {
-    // The API request below will still provide the normal error message.
   }
 }
 
@@ -169,6 +121,15 @@ export default function EditorPage() {
   const [versionId, setVersionId] = useState(routeVersionId);
   const [sectionKey, setSectionKey] = useState(query.get("editSection") || "");
   const sectionCache = useRef(new Map<string, EditableSection[]>());
+  const draftSectionHandoff = useRef<{draftId: string; revision: number; sections: EditableSection[]} | null>(null);
+  const draftIdRef = useRef<string | undefined>(query.get("draft") || undefined);
+  const [draftEpoch, setDraftEpoch] = useState(0);
+  const draftOperationRef = useRef(false);
+  const [draftTransitionError, setDraftTransitionError] = useState("");
+  const draftTransitionRef = useRef<{ version: string; draft?: string; section: string } | null>(null);
+  const [showDraftDownload, setShowDraftDownload] = useState(false);
+  const [draftDownloadError, setDraftDownloadError] = useState("");
+  const [pendingPublishedDownload, setPendingPublishedDownload] = useState<{id: string; number: number} | null>(null);
   const holder = useRef<HTMLDivElement>(null);
   const tocBridge = useRef<Window | null>(null);
   const tocPending = useRef<{
@@ -209,6 +170,7 @@ export default function EditorPage() {
   const initialDetailsRef = useRef({ filename: "", description: "" });
   const [ready, setReady] = useState(false);
   const [ribbonReady, setRibbonReady] = useState(false);
+  const [toolsSlow, setToolsSlow] = useState(false);
   const [editorSlow, setEditorSlow] = useState(false);
   const [editorLoadError, setEditorLoadError] = useState("");
   const [initialMerge, setInitialMerge] = useState(false);
@@ -223,6 +185,9 @@ export default function EditorPage() {
   );
   const [mergedDocumentName, setMergedDocumentName] = useState("");
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  savingRef.current = saving;
+  const pollSessionNowRef = useRef<() => void>(() => {});
   const [fieldValueEditing, setFieldEditing] = useState(false);
   const [headingEditing, setHeadingEditing] = useState(false);
   const [canSearchReplace, setCanSearchReplace] = useState(false);
@@ -231,17 +196,22 @@ export default function EditorPage() {
   const searchOpeningRef = useRef(false);
   const searchPreparationRef = useRef(false);
   const [searchSaveError, setSearchSaveError] = useState("");
+  const [searchReplacementVersion, setSearchReplacementVersion] = useState("");
+  const [replacementReopenError, setReplacementReopenError] = useState("");
   const exportPendingRef = useRef<{
     id: string;
     timer: ReturnType<typeof setTimeout>;
     resolve: (url: string) => void;
     reject: (error: Error) => void;
   } | null>(null);
-  const fieldEditing = fieldValueEditing || headingEditing || searchOpen || searchOpening;
+  const fieldEditing = fieldValueEditing || headingEditing || searchOpen || searchOpening || Boolean(searchReplacementVersion) || Boolean(draftTransitionError);
   const headingReviewRef = useRef<SectionHeadingReview>(null);
   const fieldBridge = useRef<Window | null>(null);
   const nativeSaveRef = useRef<() => void>(() => {});
-  nativeSaveRef.current = () => void saveDocument();
+  nativeSaveRef.current = () => {
+    if (draft.current.current) void saveDraftCheckpoint();
+    else void saveDocument();
+  };
   const finishSaveRef = useRef<(id: string, returnTo?: string) => void>(() => {});
   finishSaveRef.current = finishSave;
   const reviewingSaveRef = useRef(false);
@@ -255,6 +225,13 @@ export default function EditorPage() {
   const [showDiscardSectionDialog, setShowDiscardSectionDialog] = useState(false);
   const [showLeaveDialog, setShowLeaveDialog] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [recoverableDrafts, setRecoverableDrafts] = useState<{draft_id: string; base_version_id: string; base_version_number: number}[]>([]);
+  const draft = useEditorDraft({
+    api, session: () => sessionRef.current, snapshot: () => readOnly ? Promise.resolve(null) : exportDraftSnapshot(),
+    backgroundSnapshot: () => !readOnly,
+    metadata: () => ({description: changeSummary, filename: mergedDocumentName}),
+    canAutosave: () => ready && ribbonReady && !saving && !draftOperationRef.current && !editorChangedRef.current && !fieldEditing && !inserting && !tocUpdating,
+  });
   const mergeAnchors = (query.get("anchors") || query.get("anchor") || "")
     .split(",")
     .filter(Boolean);
@@ -270,10 +247,40 @@ export default function EditorPage() {
       : null) || defaultReturnTo;
 
   useEffect(() => {
+    const controller = new AbortController();
+    const deadline = setTimeout(() => controller.abort(), 5000);
+    // Resource hint only: the authenticated session configuration remains the
+    // authority for which script is executed and when an editor is created.
+    void fetch(`${api}/integrations/onlyoffice/startup`, {signal: controller.signal})
+      .then(response => response.ok ? response.json() : null)
+      .then(config => { if (typeof config?.documentServerUrl === "string") preloadEditorApi(config.documentServerUrl); })
+      .catch(() => {}).finally(() => clearTimeout(deadline));
+    return () => { clearTimeout(deadline); controller.abort(); };
+  }, []);
+
+  useEffect(() => {
+    if (!ready || ribbonReady) { setToolsSlow(false); return; }
+    // Recover a missed ready message without reloading the document. These
+    // requests are bounded and only ask an already-ready plugin to reannounce.
+    const ping = () => requestEditorTools(holder.current, sessionRef.current);
+    const timers = [setTimeout(ping, 0), setTimeout(ping, 2000), setTimeout(ping, 5000),
+      setTimeout(() => setToolsSlow(true), 15000)];
+    return () => timers.forEach(clearTimeout);
+  }, [ready, ribbonReady]);
+
+  useEffect(() => {
     let sessionId = "";
     let disposed = false;
     let editor: { destroyEditor?: () => void } | undefined;
-    let timer: ReturnType<typeof setInterval> | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let pollRunning = false;
+    let pollingStopped = false;
+    let pollFailures = 0;
+    const pollController = new AbortController();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") pollSessionNowRef.current();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     let loadTimer: ReturnType<typeof setTimeout> | undefined;
     async function start() {
       setSectionInsertions(false);
@@ -295,27 +302,9 @@ export default function EditorPage() {
       changeCheckCapableRef.current = false;
       editorReadinessRef.current = { versionId, document: false, tools: false };
       setSavedVersionId("");
-      let selectedKey: string | undefined;
-      if (mode === "edit") {
-        let sections = sectionCache.current.get(versionId);
-        if (!sections) {
-          const outline = await fetch(
-            `${api}/versions/${versionId}/editable-sections`,
-            { cache: "no-store" },
-          );
-          if (outline.ok) sections = await outline.json();
-          else if (outline.status !== 422 && outline.status !== 404)
-            throw new Error("Could not load document sections.");
-        }
-        if (sections) {
-          if (Array.isArray(sections)) {
-            if (disposed) return;
-            setEditableSections(sections);
-            selectedKey = sectionKey || "__none__";
-            setSelectedSection(selectedKey === "__none__" ? "" : selectedKey);
-          }
-        }
-      }
+      // The server validates the requested section and returns its authoritative
+      // inventory. Avoid a separate document preparation before this request.
+      const requestedSection = mode === "edit" ? sectionKey || undefined : undefined;
       const response = await fetch(
         `${api}/versions/${versionId}/editor-session`,
         {
@@ -323,16 +312,55 @@ export default function EditorPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             mode,
-            editable_section_key: selectedKey,
+            editable_section_key: requestedSection,
             description: query.get("description") || undefined,
             created_by: query.get("actor") || undefined,
             resume_session_id: resumeSessionRef.current,
+            draft_mode: true,
+            draft_id: draftIdRef.current,
+            expected_draft_revision: draftIdRef.current ? draft.current.current?.draft_revision : undefined,
+            recover_checkpoint_only: query.get("checkpointOnly") === "1",
           }),
         },
       );
-      if (!response.ok) throw new Error(await response.text());
+      if (!response.ok) {
+        const error = await response.json().catch(() => null);
+        throw new Error(typeof error?.detail === "string" ? error.detail : "The document editor could not be started.");
+      }
       const config = await response.json();
       if (disposed) return;
+      let sections = config.editable_sections;
+      // Older APIs do not include inventory. Retain compatibility without
+      // changing the new server's single-request startup.
+      if (mode === "edit" && sections === undefined) {
+        const handoff = draftSectionHandoff.current;
+        sections = draftIdRef.current
+          ? handoff && handoff.draftId === draftIdRef.current && handoff.revision === draft.current.current?.draft_revision
+            ? handoff.sections : undefined
+          : sectionCache.current.get(versionId);
+        if (!sections) {
+          const outline = await fetch(draftIdRef.current
+            ? `${api}/editor-drafts/${draftIdRef.current}/editable-sections`
+            : `${api}/versions/${versionId}/editable-sections`, {cache: "no-store"});
+          if (outline.ok) sections = await outline.json();
+          else if (outline.status !== 422 && outline.status !== 404) throw new Error("Could not load document sections.");
+        }
+      }
+      draftSectionHandoff.current = null;
+      if (disposed) return;
+      const selectedKey = config.editable_section_key ?? requestedSection ?? (Array.isArray(sections) ? "__none__" : undefined);
+      setEditableSections(Array.isArray(sections) ? sections : []);
+      setSelectedSection(selectedKey && selectedKey !== "__none__" ? selectedKey : "");
+      draft.configure(config.draft_id ? config : null);
+      if (config.draft_id) {
+        draftIdRef.current = config.draft_id;
+        if (Array.isArray(config.editable_sections)) setEditableSections(config.editable_sections);
+        setChangeSummary(config.draft_description || "");
+        const address = new URL(window.location.href);
+        address.searchParams.set("draft", config.draft_id);
+        address.searchParams.delete("checkpointOnly");
+        window.history.replaceState(window.history.state, "", address.toString());
+      }
       resumeSessionRef.current = undefined;
       setWholeDocumentView(config.whole_document_view === true);
       setCanSearchReplace(config.text_search_replace === true);
@@ -360,13 +388,12 @@ export default function EditorPage() {
       sessionRef.current = sessionId;
       // Generated editing sessions restrict their ribbon in the field plugin.
       // Keep the loading cover until that plugin has installed its rule.
-      const waitsForRibbon = selectedKey !== undefined && opened === "edit" &&
+      const waitsForRibbon = fieldsOnly && opened === "edit" &&
         Boolean(config.editorConfig?.plugins?.autostart?.length);
       if (!waitsForRibbon) {
         setRibbonReady(true);
         editorReadinessRef.current.tools = true;
       }
-      warmEditorConnection(config.documentServerUrl);
       loadEditorApi(config.documentServerUrl)
         .then(() => {
           if (!disposed && window.DocsAPI && holder.current) {
@@ -400,6 +427,7 @@ export default function EditorPage() {
                   if (disposed || sessionRef.current !== sessionId) return;
                   editorChangedRef.current = event.data === true;
                   if (event.data === true) {
+                    draft.changed();
                     editorEverChangedRef.current = true;
                     editorRevisionRef.current++;
                   }
@@ -429,10 +457,14 @@ export default function EditorPage() {
             });
             setMessage(
               anchor
-                ? "Opening the merged section bookmark in the document editor. Use Save to create a new immutable version."
+                ? config.draft_id
+                  ? "Opening the merged section bookmark. Autosave preserves your draft; use Save new version to publish."
+                  : "Opening the merged section bookmark in the document editor. Use Save to create a new immutable version."
                 : opened === "view"
                   ? "Read-only version view."
-                  : "Use the editor Save button. IDMS will create the next immutable version automatically.",
+                  : config.draft_id
+                    ? "Autosave preserves your draft. Use Save new version to publish."
+                    : "Use the editor Save button. IDMS will create the next immutable version automatically.",
             );
           }
         })
@@ -442,79 +474,266 @@ export default function EditorPage() {
             setMessage("The document editor could not be loaded.");
           }
         });
-      if (opened === "edit")
-        timer = setInterval(async () => {
-          let state;
+      if (opened === "edit") {
+        const poll = async () => {
+          if (disposed || pollingStopped || pollRunning) return;
+          pollRunning = true;
+          let processingSave = false;
           try {
-            const response = await fetch(
-              `${api}/editor-sessions/${sessionId}`,
-              { cache: "no-store" },
-            );
-            if (!response.ok) return;
-            state = await response.json();
-          } catch {
-            return;
+            let state;
+            try {
+              const response = await fetch(
+                `${api}/editor-sessions/${sessionId}`,
+                { cache: "no-store", signal: AbortSignal.any([pollController.signal, AbortSignal.timeout(15000)]) },
+              );
+              if (!response.ok) throw new Error("Session status unavailable");
+              state = await response.json();
+              pollFailures = 0;
+            } catch {
+              pollFailures++;
+              return;
+            }
+            if (disposed) return;
+            if (config.draft_id) {
+              if (["saved", "discarded"].includes(state.session_status)) pollingStopped = true;
+              return;
+            }
+            processingSave = state.status === "saving";
+            if (state.status === "saved" || state.status === "unchanged") {
+              if (saveConfirmationTimer.current) clearTimeout(saveConfirmationTimer.current);
+              setSavedVersionId(state.saved_version_id || "");
+              setSaving(false);
+              setMessage(state.status === "unchanged"
+                ? "No document changes were found."
+                : "Saved as a new immutable version. Your edit note is now shown in version history.");
+              pollingStopped = true;
+              finishSaveRef.current(state.saved_version_id || versionId, config.return_to);
+            }
+            if (
+              state.status === "active" &&
+              state.conflict_message &&
+              !saveTransportRef.current &&
+              state.conflict_message !== rejectionRef.current
+            ) {
+              if (saveConfirmationTimer.current) clearTimeout(saveConfirmationTimer.current);
+              rejectionRef.current = state.conflict_message;
+              if (sectionSwitchRef.current) setFailedSectionSwitch(sectionSwitchRef.current);
+              sectionSwitchRef.current = null;
+              returnAfterSaveRef.current = false;
+              setSaving(false);
+              if (searchPreparationRef.current) setSearchSaveError(state.conflict_message);
+              cancelInsertion();
+              setMessage(
+                `${state.conflict_message} Correct the fields and save again.`,
+              );
+            }
+            if (state.status === "conflict" || state.status === "rejected") {
+              if (saveConfirmationTimer.current) clearTimeout(saveConfirmationTimer.current);
+              if (sectionSwitchRef.current) setFailedSectionSwitch(sectionSwitchRef.current);
+              sectionSwitchRef.current = null;
+              setSaving(false);
+              if (searchPreparationRef.current)
+                setSearchSaveError(state.conflict_message || "The save could not be completed.");
+              cancelInsertion();
+              setMessage(
+                state.conflict_message ||
+                  "A newer version exists. Reload and compare before saving.",
+              );
+              pollingStopped = true;
+            }
+          } finally {
+            pollRunning = false;
+            if (!disposed && !pollingStopped) {
+              const delay = pollFailures
+                ? Math.min(30000, 1000 * 2 ** Math.min(pollFailures, 5))
+                : savingRef.current || processingSave
+                  ? 500
+                  : document.visibilityState === "hidden" ? 30000 : 5000;
+              timer = setTimeout(() => void poll(), delay);
+            }
           }
-          if (disposed) return;
-          if (state.status === "saved" || state.status === "unchanged") {
-            if (saveConfirmationTimer.current) clearTimeout(saveConfirmationTimer.current);
-            setSavedVersionId(state.saved_version_id || "");
-            setSaving(false);
-            setMessage(state.status === "unchanged"
-              ? "No document changes were found."
-              : "Saved as a new immutable version. Your edit note is now shown in version history.");
-            clearInterval(timer);
-            finishSaveRef.current(state.saved_version_id || versionId, config.return_to);
-          }
-          if (
-            state.status === "active" &&
-            state.conflict_message &&
-            !saveTransportRef.current &&
-            state.conflict_message !== rejectionRef.current
-          ) {
-            if (saveConfirmationTimer.current) clearTimeout(saveConfirmationTimer.current);
-            rejectionRef.current = state.conflict_message;
-            if (sectionSwitchRef.current) setFailedSectionSwitch(sectionSwitchRef.current);
-            sectionSwitchRef.current = null;
-            returnAfterSaveRef.current = false;
-            setSaving(false);
-            if (searchPreparationRef.current) setSearchSaveError(state.conflict_message);
-            cancelInsertion();
-            setMessage(
-              `${state.conflict_message} Correct the fields and save again.`,
-            );
-          }
-          if (state.status === "conflict" || state.status === "rejected") {
-            if (saveConfirmationTimer.current) clearTimeout(saveConfirmationTimer.current);
-            if (sectionSwitchRef.current) setFailedSectionSwitch(sectionSwitchRef.current);
-            sectionSwitchRef.current = null;
-            setSaving(false);
-            if (searchPreparationRef.current)
-              setSearchSaveError(state.conflict_message || "The save could not be completed.");
-            cancelInsertion();
-            setMessage(
-              state.conflict_message ||
-                "A newer version exists. Reload and compare before saving.",
-            );
-            clearInterval(timer);
-          }
-        }, 500);
+        };
+        pollSessionNowRef.current = () => {
+          if (timer) clearTimeout(timer);
+          void poll();
+        };
+        pollSessionNowRef.current();
+      }
     }
-    start().catch((error) =>
-      setMessage(
-        error instanceof Error
-          ? `Editor could not be started: ${error.message}`
-          : "Editor could not be started. Please retry.",
-      ),
-    );
+    start().catch((error) => {
+      const message = error instanceof Error ? error.message : "Editor could not be started. Please retry.";
+      setMessage(`Editor could not be started: ${message}`);
+      setEditorLoadError(message);
+    });
     return () => {
       disposed = true;
-      if (timer) clearInterval(timer);
+      pollingStopped = true;
+      pollController.abort();
+      pollSessionNowRef.current = () => {};
+      document.removeEventListener("visibilitychange", onVisible);
+      if (timer) clearTimeout(timer);
       if (loadTimer) clearTimeout(loadTimer);
       if (saveConfirmationTimer.current) clearTimeout(saveConfirmationTimer.current);
       editor?.destroyEditor?.();
     };
-  }, [mode, versionId, sectionKey]);
+  }, [mode, versionId, sectionKey, draftEpoch]);
+
+  useEffect(() => {
+    if (mode !== "edit" || query.get("draft") || query.get("resumeSession")) return;
+    let disposed = false;
+    draftRequest(`${api}/documents/${documentId}/editor-drafts`)
+      .then(rows => { if (!disposed && Array.isArray(rows)) setRecoverableDrafts(rows); })
+      .catch(() => {});
+    return () => { disposed = true; };
+  }, [documentId, mode]);
+
+  function exportDraftSnapshot(): Promise<string> {
+    if (!fieldBridge.current) return Promise.reject(new Error("The editor snapshot tools are not ready. Keep the editor open."));
+    return new Promise((resolve, reject) => {
+      const id = `draft-${Date.now()}-${Math.random()}`;
+      const timer = setTimeout(() => {
+        exportPendingRef.current = null;
+        reject(new Error("The editor snapshot was not ready in time. Your draft remains open."));
+      }, 90000);
+      exportPendingRef.current = {id, timer, resolve, reject};
+      fieldBridge.current!.postMessage({type: "idms-editor-export-request", sessionId: sessionRef.current, requestId: id}, window.location.origin);
+    });
+  }
+
+  async function reviewAndSyncDraft(action: "save" | "search" = "save") {
+    if (readOnly) return draft.synchronize(true);
+    const needsReview = masterEditRegions > 0 && Boolean(selectedSection);
+    const confirmed = await (headingReviewRef.current?.review(action) ?? Promise.resolve(!needsReview));
+    if (!confirmed) throw new Error("Draft synchronization cancelled. Your edits remain in the editor.");
+    const deadline = Date.now() + 15000;
+    while (editorChangedRef.current) {
+      if (Date.now() > deadline) throw new Error("The editor is still syncing. Keep it open and retry.");
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    return draft.synchronize(true);
+  }
+
+  async function transitionDraftEditor(version: string, draftId?: string, requestedSection = selectedSection) {
+    draftTransitionRef.current = {version, draft: draftId, section: requestedSection};
+    setDraftTransitionError("");
+    const sections: EditableSection[] = await draftRequest(draftId
+      ? `${api}/editor-drafts/${draftId}/editable-sections` : `${api}/versions/${version}/editable-sections`);
+    const previous = editableSections.find(item => item.key === requestedSection);
+    const authored = (item: EditableSection) => (item as EditableSection & {authored_title?: string}).authored_title || item.title;
+    const matches = previous ? sections.filter(item => authored(item) === authored(previous) && item.level === previous.level) : [];
+    const occurrence = previous ? editableSections.filter(item => authored(item) === authored(previous) && item.level === previous.level).findIndex(item => item.key === previous.key) : -1;
+    const next = matches[occurrence]?.key || (sections.find(item => item.key === requestedSection)?.key ?? "");
+    draftIdRef.current = draftId;
+    if (draftId && draft.current.current?.draft_id === draftId) {
+      // Reuse this exact revision's inventory once during the handoff. Session
+      // creation still checks its revision and validates the new editor source.
+      draftSectionHandoff.current = {draftId, revision: draft.current.current.draft_revision, sections};
+    } else if (!draftId) sectionCache.current.set(version, sections);
+    setEditableSections(sections);
+    setReady(false); setRibbonReady(false);
+    sessionRef.current = "";
+    editorReadinessRef.current = {versionId: version, document: false, tools: false};
+    const address = new URL(window.location.href);
+    address.pathname = `/documents/${documentId}/versions/${version}/edit`;
+    if (draftId) address.searchParams.set("draft", draftId); else address.searchParams.delete("draft");
+    if (next) address.searchParams.set("editSection", next); else address.searchParams.delete("editSection");
+    address.searchParams.delete("resumeSession");
+    if (version !== versionId) address.searchParams.delete("initialMerge");
+    window.history.replaceState(window.history.state, "", address.toString());
+    setVersionId(version); setSectionKey(next); setDraftEpoch(value => value + 1);
+    await waitForSearchReadiness(version);
+    draftTransitionRef.current = null;
+  }
+
+  async function retryDraftTransition() {
+    const target = draftTransitionRef.current;
+    if (!target || draftOperationRef.current) return;
+    draftOperationRef.current = true; setSaving(true);
+    try { await transitionDraftEditor(target.version, target.draft, target.section); }
+    catch (error) { setDraftTransitionError(error instanceof Error ? error.message : "The saved draft could not be opened."); }
+    finally { draftOperationRef.current = false; setSaving(false); }
+  }
+
+  async function keepDraftAndLeave() {
+    if (draftOperationRef.current) return;
+    draftOperationRef.current = true; setLeaving(true);
+    try { await draft.synchronize(true); window.location.assign(returnTo); }
+    catch (error) { setMessage(error instanceof Error ? error.message : "The draft could not be synchronized. Keep the editor open."); }
+    finally { draftOperationRef.current = false; setLeaving(false); }
+  }
+
+  async function saveDraftCheckpoint() {
+    if (draftOperationRef.current || !ready || !ribbonReady || saving || fieldEditing || tocUpdating || inserting) return;
+    draftOperationRef.current = true; setSaving(true);
+    try {
+      await reviewAndSyncDraft();
+      setMessage("Draft saved. Use Save new version to publish your changes.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "The draft could not be saved. Keep the editor open and retry.");
+    } finally { draftOperationRef.current = false; setSaving(false); }
+  }
+
+  async function saveDraftVersion(action: "stay" | "download" | "leave" = "stay") {
+    if (draftOperationRef.current || !ready || !ribbonReady || fieldEditing) return;
+    draftOperationRef.current = true; setSaving(true); setDraftDownloadError("");
+    if (action !== "download") setShowDraftDownload(false);
+    let publicationSucceeded = false;
+    try {
+      const synced = await reviewAndSyncDraft();
+      if (!synced) return;
+      setMessage("Publishing a new version… Validating changes and updating the table of contents.");
+      const result = await draftRequest(`${api}/editor-drafts/${synced.draft_id}/publish`, {expected_revision: synced.draft_revision});
+      publicationSucceeded = true;
+      if (result.status === "unchanged") {
+        draft.update(result);
+        setMessage("Already saved. No document changes were found; no new version was created.");
+      } else {
+        setMessage(`Saved as version ${result.saved_version_number}.`);
+      }
+      if (action === "download") {
+        const saved = {id: result.saved_version_id, number: result.saved_version_number || synced.base_version_number};
+        setPendingPublishedDownload(saved);
+        if (await downloadVersion(saved.id)) {
+          setPendingPublishedDownload(null); setShowDraftDownload(false);
+        } else {
+          setDraftDownloadError(`Version v${saved.number} was saved, but its download failed. Retry downloading that saved version.`);
+        }
+      }
+      if (action === "leave") { window.location.assign(returnTo); return; }
+      if (result.status === "saved") await transitionDraftEditor(result.saved_version_id);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "The version could not be published. Your draft is preserved.";
+      setMessage(message);
+      if (action === "download" && !publicationSucceeded) {
+        setDraftDownloadError(`The new version was not saved, so no download started. ${message}`);
+        setShowDraftDownload(true);
+      }
+      if (draftTransitionRef.current) setDraftTransitionError(message);
+    } finally { draftOperationRef.current = false; setSaving(false); }
+  }
+
+  async function retryPublishedDownload() {
+    if (!pendingPublishedDownload || saving) return;
+    setSaving(true); setDraftDownloadError("");
+    try {
+      if (await downloadVersion(pendingPublishedDownload.id)) {
+        setPendingPublishedDownload(null); setShowDraftDownload(false);
+      } else setDraftDownloadError(`Version v${pendingPublishedDownload.number} is saved. Its download failed; you can retry without creating another version.`);
+    } finally { setSaving(false); }
+  }
+
+  async function switchDraftSection(key: string) {
+    if (draftOperationRef.current) return;
+    draftOperationRef.current = true; setSaving(true);
+    try {
+      const synced = await reviewAndSyncDraft();
+      if (synced) await transitionDraftEditor(versionId, synced.draft_id, key);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "The draft section could not be opened.";
+      setMessage(message);
+      if (draftTransitionRef.current) setDraftTransitionError(message);
+    } finally { draftOperationRef.current = false; setSaving(false); }
+  }
 
   async function downloadVersion(id: string) {
     try {
@@ -537,12 +756,14 @@ export default function EditorPage() {
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 30000);
+      return true;
     } catch (error) {
       setMessage(
         error instanceof Error
           ? error.message
           : "Download failed. Please retry.",
       );
+      return false;
     }
   }
   function finishSave(id: string, serverReturnTo?: string) {
@@ -639,6 +860,7 @@ export default function EditorPage() {
   function chooseEditableSection(key: string) {
     const section = editableSections.find((item) => item.key === key);
     if (!section || key === selectedSection || saving || !ready || !ribbonReady) return;
+    if (draft.current.current) { void switchDraftSection(key); return; }
     const matches = editableSections.filter(
       (item) => item.title === section.title && item.level === section.level,
     );
@@ -720,6 +942,25 @@ export default function EditorPage() {
       setSearchOpening(false);
     }
   }
+  async function closeSearch() {
+    setSearchOpen(false);
+    if (!searchReplacementVersion || searchOpeningRef.current) return;
+    searchOpeningRef.current = true;
+    setSearchOpening(true);
+    setReplacementReopenError("");
+    try {
+      // Replacement changes the source behind the editor. Keep its confirmation
+      // until Done/Close, then open the updated draft or legacy version once.
+      if (draft.current.current) await transitionDraftEditor(versionId, draft.current.current.draft_id);
+      else await reopenSearchVersion(searchReplacementVersion);
+      setSearchReplacementVersion("");
+    } catch (error) {
+      setReplacementReopenError(error instanceof Error ? error.message : "The saved replacement could not be opened.");
+    } finally {
+      searchOpeningRef.current = false;
+      setSearchOpening(false);
+    }
+  }
   function checkEditorChanges(): Promise<boolean | undefined> {
     if (!changeCheckCapableRef.current || !fieldBridge.current) return Promise.resolve(undefined);
     return new Promise(resolve => {
@@ -745,6 +986,14 @@ export default function EditorPage() {
   }
   async function requestSearch() {
     if (!ready || !ribbonReady || saving || inserting || tocUpdating || fieldEditing || checkingSearchRef.current) return;
+    if (draft.current.current) {
+      if (draftOperationRef.current) return;
+      draftOperationRef.current = true; setSaving(true);
+      try { await reviewAndSyncDraft("search"); setSearchOpen(true); }
+      catch (error) { setMessage(error instanceof Error ? error.message : "The draft could not be synchronized for search."); }
+      finally { draftOperationRef.current = false; setSaving(false); }
+      return;
+    }
     checkingSearchRef.current = true;
     setSearchSaveError("");
     setSearchOpening(true);
@@ -851,6 +1100,7 @@ export default function EditorPage() {
   async function saveDocument(
     action: "leave" | "download" | "switch" | "search" = "leave",
   ) {
+    if (draft.current.current) { await saveDraftVersion(action === "download" ? "download" : "stay"); return; }
     if (
       !sessionRef.current ||
       mode !== "edit" ||
@@ -888,7 +1138,9 @@ export default function EditorPage() {
     downloadAfterSaveRef.current = action === "download";
     returnAfterSaveRef.current = action === "leave";
     if (saveConfirmationTimer.current) clearTimeout(saveConfirmationTimer.current);
+    savingRef.current = true;
     setSaving(true);
+    pollSessionNowRef.current();
     // A merge-workspace editor is a review step. Once its save has completed
     // (or the document is already current), return to that workspace instead
     // of leaving the user stranded in ONLYOFFICE.
@@ -1016,6 +1268,7 @@ export default function EditorPage() {
   }
   function leaveAfterSaving() {
     setShowLeaveDialog(false);
+    if (draft.current.current) { void saveDraftVersion("leave"); return; }
     returnAfterSaveRef.current = true;
     void saveDocument();
   }
@@ -1031,6 +1284,10 @@ export default function EditorPage() {
     if (leaving) return;
     setLeaving(true);
     setShowLeaveDialog(false);
+    if (draft.current.current) {
+      try { await draftRequest(`${api}/editor-drafts/${draft.current.current.draft_id}/discard`, {}); }
+      catch (error) { setMessage(error instanceof Error ? error.message : "The draft could not be discarded."); setLeaving(false); return; }
+    }
 
     // The leave decision belongs to the user, not to the editor/network.  Send
     // small keepalive requests so they survive this navigation, then exit at
@@ -1084,6 +1341,7 @@ export default function EditorPage() {
         else pending.reject(new Error("The editor could not prepare its current snapshot. Your draft remains open; please retry."));
       }
       if (event.source === fieldBridge.current && data.type === "idms-editor-input") {
+        draft.changed();
         editorRevisionRef.current++;
         editorEverChangedRef.current = true;
       }
@@ -1192,6 +1450,9 @@ export default function EditorPage() {
           >
             <span aria-hidden="true">←</span> Version history
           </button>
+          {draft.draft && <p className="muted editor-draft-status" role="status" aria-label="Draft status">
+            {draft.syncStatus} · based on v{draft.draft.base_version_number}{draft.draft.has_changes ? " · not published" : ""}
+          </p>}
         </div>
         <div className="editor-controls">
           {mode === "edit" && canSearchReplace && !wholeDocumentView && (
@@ -1234,8 +1495,9 @@ export default function EditorPage() {
                 Merged document name
                 <input
                   value={mergedDocumentName}
+                  disabled={saving || leaving}
                   onChange={(event) =>
-                    setMergedDocumentName(event.target.value)
+                    { setMergedDocumentName(event.target.value); draft.changed(false); }
                   }
                   maxLength={255}
                   placeholder="Merged document.docx"
@@ -1243,7 +1505,7 @@ export default function EditorPage() {
               </label>
             </>
           )}
-          {mode === "edit" && !readOnly && !savedVersionId && (
+          {mode === "edit" && (!readOnly || draft.draft) && !savedVersionId && (
             <>
               {mergeAnchors.length > 1 && (
                 <div
@@ -1283,7 +1545,8 @@ export default function EditorPage() {
                 Change summary
                 <input
                   value={changeSummary}
-                  onChange={(event) => setChangeSummary(event.target.value)}
+                  disabled={saving || leaving}
+                  onChange={(event) => { setChangeSummary(event.target.value); draft.changed(false); }}
                   maxLength={1000}
                   placeholder="e.g. Updated deployment requirements"
                 />
@@ -1301,7 +1564,7 @@ export default function EditorPage() {
                 }
                 onClick={() => void saveDocument()}
               >
-                {saving ? "Saving…" : "Save"}
+                {saving ? "Saving…" : draft.draft ? "Save new version" : "Save"}
               </button>
               {!fields && (
                 <button
@@ -1319,7 +1582,10 @@ export default function EditorPage() {
                 disabled={
                   !ready || !ribbonReady || saving || tocUpdating || inserting || fieldEditing
                 }
-                onClick={() => void saveDocument("download")}
+                onClick={() => {
+                  if (draft.current.current) setShowDraftDownload(true);
+                  else void saveDocument("download");
+                }}
               >
                 Download clean DOCX
               </button>
@@ -1357,7 +1623,7 @@ export default function EditorPage() {
               View version history →
             </a>
           )}
-          {(mode === "view" || readOnly) && (
+          {!draft.draft && (mode === "view" || readOnly) && (
             <a
               className="editor-download"
               href={`/api/v1/documents/${documentId}/versions/${versionId}/download-clean`}
@@ -1367,6 +1633,15 @@ export default function EditorPage() {
           )}
         </div>
       </header>
+      {recoverableDrafts.filter(item => item.draft_id !== draft.draft?.draft_id).length > 0 && (
+        <aside className="feedback" aria-label="Saved drafts">
+          <p>Previously saved drafts are available. Published versions are unchanged.</p>
+          {recoverableDrafts.filter(item => item.draft_id !== draft.draft?.draft_id).map(item => <a key={item.draft_id}
+            href={`/documents/${documentId}/versions/${item.base_version_id}/edit?mode=edit&draft=${item.draft_id}`}>
+            Resume draft based on v{item.base_version_number}
+          </a>)}
+        </aside>
+      )}
       <div className="editor-info">
         <p className="muted editor-status" role="status">{message}</p>
         {fields && !wholeDocumentView && (
@@ -1417,36 +1692,84 @@ export default function EditorPage() {
       )}
       {searchOpen && <SearchReplaceDialog
         api={api} versionId={versionId} sectionKey={selectedSection}
+        draftId={draft.draft?.draft_id} draftRevision={draft.draft?.draft_revision}
         historyHref={`/documents/${documentId}/versions`}
         createdBy={query.get("actor") || undefined}
         sectionTitle={editableSections.find(section => section.key === selectedSection)?.title || ""}
-        onClose={() => setSearchOpen(false)} onSaved={setMessage}
+        onClose={() => void closeSearch()} onSaved={(message, id, revision) => {
+          setMessage(message);
+          if (draft.current.current && revision !== undefined) {
+            draft.update({...draft.current.current, draft_revision: revision, has_changes: true});
+            setSearchReplacementVersion(versionId);
+          } else setSearchReplacementVersion(id);
+        }}
       />}
-      <div className="editor-frame" aria-busy={!ready || !ribbonReady || saving || searchOpening}>
-        <div ref={holder} inert={saving || searchOpening} style={{ height: "100%" }} />
-        {(!ready || !ribbonReady || saving || searchOpening) && (
+      <div className="editor-frame" aria-busy={!ready || !ribbonReady || saving || searchOpening || Boolean(searchReplacementVersion) || Boolean(draftTransitionError)}>
+        <div ref={holder} inert={!ready || !ribbonReady || saving || searchOpening || Boolean(searchReplacementVersion) || Boolean(draftTransitionError)} style={{ height: "100%" }} />
+        {(!ready || !ribbonReady || saving || searchOpening || searchReplacementVersion || draftTransitionError) && (
           <div className="editor-loading" role="status">
-            {editorLoadError ? (
+            {draftTransitionError ? <>
+              <span>{draftTransitionError} Your saved draft or published version is preserved.</span>
+              <button type="button" onClick={() => void retryDraftTransition()}>Retry opening editor</button>
+            </> : replacementReopenError ? (
+              <>
+                <span>{replacementReopenError} Your replacement is saved.</span>
+                <button type="button" onClick={() => void closeSearch()}>Retry opening saved version</button>
+                <a href={`/documents/${documentId}/versions/${searchReplacementVersion}/edit?mode=edit`}>Open saved version</a>
+              </>
+            ) : editorLoadError ? (
               <>
                 <span>{editorLoadError}</span>
                 <button type="button" onClick={() => window.location.reload()}>
                   Retry
                 </button>
+                {draftIdRef.current && <>
+                  <a href={`${api}/editor-drafts/${draftIdRef.current}/recovery`}>Download editor recovery copy</a>
+                  <button type="button" onClick={() => {
+                    const address = new URL(window.location.href); address.searchParams.set("checkpointOnly", "1");
+                    window.location.assign(address.toString());
+                  }}>Open last validated draft</button>
+                </>}
               </>
             ) : (
               <>
                 <span className="button-spinner" aria-hidden="true" />
-                {searchOpening
+                {searchReplacementVersion
+                  ? draft.draft ? "Opening the updated draft and preparing editor tools…" : "Opening the saved replacement and preparing editor tools…"
+                  : searchOpening
                   ? "Checking document changes and preparing search and replace…"
                   : sectionSwitchRef.current && saving
                   ? `Opening “${sectionSwitchRef.current.section.title}”… Saving current changes first.`
-                  : saving ? "Saving changes and updating document numbering and the table of contents…"
+                  : saving ? draft.draft ? "Synchronizing the draft or publishing the requested version…" : "Saving changes and updating document numbering and the table of contents…"
                   : ready ? "Preparing editor tools…" : editorSlow ? "Still loading document…" : "Loading document…"}
+                {ready && !ribbonReady && toolsSlow && <>
+                  <span>The document has loaded. Editing remains locked until its tools confirm readiness.</span>
+                  <button type="button" onClick={() => requestEditorTools(holder.current, sessionRef.current)}>Reconnect editor tools</button>
+                </>}
               </>
             )}
           </div>
         )}
       </div>
+      {showDraftDownload && draft.draft && <div className="leave-dialog-backdrop" role="presentation">
+        <section className="leave-dialog" role="dialog" aria-modal="true" aria-labelledby="draft-download-title">
+          <h2 id="draft-download-title">Download clean DOCX</h2>
+          <p>{pendingPublishedDownload
+            ? `Version v${pendingPublishedDownload.number} was saved. Retry downloading that saved version; this will not create another version.`
+            : `Save the current draft as a new version and download it, or download the last saved version v${draft.draft.base_version_number}. Background autosave preserves your draft separately.`}</p>
+          {draftDownloadError && <p role="alert">{draftDownloadError}</p>}
+          {saving && <p role="status">Saving the version and preparing its download…</p>}
+          <div className="leave-dialog-actions">
+            <button type="button" className="secondary" disabled={saving} onClick={() => setShowDraftDownload(false)}>Cancel</button>
+            {pendingPublishedDownload
+              ? <button type="button" disabled={saving} onClick={() => void retryPublishedDownload()}>Retry download v{pendingPublishedDownload.number}</button>
+              : <>
+                <button type="button" className="secondary" disabled={saving} onClick={() => {setShowDraftDownload(false); void downloadVersion(draft.draft!.base_version_id);}}>Download last saved version</button>
+                <button type="button" disabled={saving} onClick={() => void saveDraftVersion("download")}>Save new version &amp; download</button>
+              </>}
+          </div>
+        </section>
+      </div>}
       {showDiscardSectionDialog && failedSectionSwitch && (
         <div className="leave-dialog-backdrop" role="presentation">
           <section className="leave-dialog" role="dialog" aria-modal="true"
@@ -1495,6 +1818,10 @@ export default function EditorPage() {
               >
                 Cancel
               </button>
+              {draft.draft && <button type="button" className="secondary"
+                disabled={leaving || saving || fieldEditing} onClick={() => void keepDraftAndLeave()}>
+                Keep draft &amp; leave
+              </button>}
               <button
                 type="button"
                 className="delete-document"
@@ -1508,7 +1835,7 @@ export default function EditorPage() {
                 disabled={saving || leaving || fieldEditing}
                 onClick={leaveAfterSaving}
               >
-                {saving ? "Saving…" : "Save and leave"}
+                {saving ? "Saving…" : draft.draft ? "Save new version & leave" : "Save and leave"}
               </button>
             </div>
           </section>

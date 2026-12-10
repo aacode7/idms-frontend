@@ -22,6 +22,8 @@ async function editor(
 ) {
   const replacements: any[] = [];
   const replacementSources: string[] = [];
+  const saveSessions: string[] = [];
+  const downloads: string[] = [];
   const metadata: any[] = [];
   const searches: { version: string; scope: string }[] = [];
   let saves = 0;
@@ -85,7 +87,10 @@ async function editor(
       return route.fulfill({ json: {} });
     }
     if (path.endsWith("/save")) {
+      saveSessions.push(path.split('/editor-sessions/')[1].split('/')[0]);
       saves++;
+      if (path.includes('/editor-sessions/session-v2/'))
+        return route.fulfill({json:{status:'unchanged'}});
       if (saveFailure === 'rejected' && saves === 1)
         return route.fulfill({json: {status: 'rejected', message: 'A protected paragraph changed'}});
       if (saveFailure === 'snapshot' && saves === 1)
@@ -224,6 +229,11 @@ async function editor(
       replaced.add(route.request().postDataJSON().match_id);
       return route.fulfill({ json: { saved_version_id: "v2", saved_version_number: latestVersionNumber, replaced: 1 } });
     }
+    if (path.endsWith('/download-clean')) {
+      downloads.push(version);
+      return route.fulfill({body:'test-docx', contentType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        headers:{'content-disposition':'attachment; filename="Merged.docx"'}});
+    }
     return route.fulfill({ json: { status: "active" } });
   });
   const pluginScript = `
@@ -289,6 +299,8 @@ async function editor(
     metadata,
     editorSections,
     resumedSessions,
+    saveSessions,
+    downloads,
     saves: () => saves,
     editorStarts: () => editorStarts,
   };
@@ -545,8 +557,8 @@ test("historical search and replacement use only the opened version and retain t
   expect(state.searches.every(search => search.version === "v1")).toBe(true);
 });
 
-test("successful replacement finishes without reloading the editor or refreshing results", async ({ page }) => {
-  const state = await editor(page, { replaceFailure: "reopen", reopenToolsDelay: 60000 });
+test("replacement confirmation stays visible and Done opens its saved version once before clean download", async ({ page }) => {
+  const state = await editor(page);
   const original = await page.locator(".editor-frame iframe").elementHandle();
   await page.getByRole("button", { name: "Search and replace", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Search and replace" });
@@ -561,13 +573,42 @@ test("successful replacement finishes without reloading the editor or refreshing
   await expect(dialog.getByLabel("Find", { exact: true })).toHaveCount(0);
   await expect(dialog.getByRole("button", { name: /Replace all/ })).toHaveCount(0);
   await expect(page).toHaveURL(/versions\/v1\/edit/);
+  expect(state.editorStarts()).toBe(1);
   await dialog.getByRole("button", { name: "Done", exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByRole("status").filter({ hasText: "The editor is still showing the version you opened." })).toBeVisible();
+  await expect(page).toHaveURL(/versions\/v2\/edit/);
+  await expect(page.locator('.editor-frame')).toHaveAttribute('aria-busy','false');
   expect(state.replacements).toHaveLength(1);
-  expect(state.editorStarts()).toBe(1);
+  expect(state.editorStarts()).toBe(2);
   expect(state.searches).toHaveLength(searches);
-  expect(await original!.evaluate(node => node.isConnected)).toBe(true);
+  expect(await original!.evaluate(node => node.isConnected)).toBe(false);
+  expect(state.editorSections).toEqual(['heading-1','heading-1']);
+  await page.getByRole('button',{name:'Download clean DOCX',exact:true}).click();
+  await expect.poll(()=>state.downloads).toEqual(['v2']);
+  expect(state.saveSessions).toEqual(['session-v2']);
+});
+
+test('a failed replacement handoff blocks stale editing and retries opening without replacing again', async ({page}) => {
+  const state=await editor(page,{replaceFailure:'reopen'});
+  await page.getByRole('button',{name:'Search and replace',exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:'Search and replace'});
+  await dialog.getByLabel('Find',{exact:true}).fill('needle');
+  await dialog.getByLabel('Replace with',{exact:true}).fill('updated');
+  await dialog.getByRole('button',{name:'Replace all 2 occurrences',exact:true}).click();
+  await dialog.getByRole('button',{name:'Confirm replacement',exact:true}).click();
+  await expect(dialog.getByRole('status',{name:'Replacement status'})).toContainText('Saved as version 2.');
+  await dialog.getByRole('button',{name:'Close search and replace',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Retry opening saved version'})).toBeVisible();
+  await expect(page.locator('.editor-frame')).toHaveAttribute('aria-busy','true');
+  await expect(page.getByRole('button',{name:'Download clean DOCX',exact:true})).toBeDisabled();
+  await expect(page.locator('.editor-frame > div').first()).toHaveAttribute('inert','');
+  expect(state.editorStarts()).toBe(1);
+  await page.getByRole('button',{name:'Retry opening saved version'}).click();
+  await expect(page).toHaveURL(/versions\/v2\/edit/);
+  await expect(page.locator('.editor-frame')).toHaveAttribute('aria-busy','false');
+  expect(state.editorStarts()).toBe(2);
+  expect(state.replacements).toHaveLength(1);
+  expect(state.saveSessions).toHaveLength(0);
 });
 
 for (const failure of ["validation", "network"]) {

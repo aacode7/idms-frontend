@@ -13,6 +13,8 @@ services:
     networks: [idms]
 
   web:
+    # API document work and Next.js share this container's CPU budget.
+    cpus: ${IDMS_WEB_CPUS:-4.0}
     build:
       context: ..
       dockerfile: idms-frontend/Dockerfile.web
