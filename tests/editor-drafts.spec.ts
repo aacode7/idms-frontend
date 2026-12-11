@@ -1,6 +1,6 @@
 import {test, expect, type Page} from '@playwright/test';
 
-async function setup(page: Page, {reject = false, holdCheckpoint = false, fieldless = false, rejectPublication = false, failDownloadOnce = false} = {}) {
+async function setup(page: Page, {reject = false, holdCheckpoint = false, fieldless = false, rejectPublication = false, failDownloadOnce = false, reviewHeadings = false} = {}) {
   let nextDraft = 0, starts = 0, checkpoints = 0, publications = 0, newVersions = 0, sectionLoads = 0;
   let pendingEdits = false, activeRequests = 0, peakRequests = 0, autosaves = 0, exports = 0;
   let release: (() => void) | undefined;
@@ -77,9 +77,13 @@ async function setup(page: Page, {reject = false, holdCheckpoint = false, fieldl
       frame.srcdoc='<script>var session='+JSON.stringify(c.session_id)+';'+${JSON.stringify(`
         window.addEventListener('message',function(e){var d=e.data;
           if(d.type==='idms-editor-export-request') window.top.postMessage({type:'idms-editor-export-result',sessionId:session,requestId:d.requestId,ok:true,url:'http://onlyoffice/cache/files/data/'+session+'_test/output.docx'},parent.location.origin);
-          if(d.type==='idms-section-headings-scan') window.top.postMessage({type:'idms-section-headings-result',sessionId:session,requestId:d.requestId,ok:true,items:[]},parent.location.origin);
+          if(d.type==='idms-section-headings-scan') window.top.postMessage({type:'idms-section-headings-result',sessionId:session,requestId:d.requestId,ok:true,items:${reviewHeadings ? "[{paragraphId:'new-heading',text:'9.9 Added child',level:2}]" : "[]"}},parent.location.origin);
+          if(d.type==='idms-section-headings-apply') {
+            window.top.postMessage({type:'idms-editor-input',sessionId:session},parent.location.origin);
+            window.top.postMessage({type:'idms-section-headings-result',sessionId:session,requestId:d.requestId,ok:true},parent.location.origin);
+          }
         });
-        setTimeout(function(){window.top.postMessage({type:'idms-fields-ready',sessionId:session,editable:true,subsections:true,changeCheck:true},parent.location.origin)},20);
+        setTimeout(function(){window.top.postMessage({type:'idms-fields-ready',sectionReady:true,sessionId:session,editable:true,subsections:true,changeCheck:true},parent.location.origin)},20);
       `)}+'</script>';
       document.getElementById(id).appendChild(frame);setTimeout(function(){c.events.onDocumentReady()},10);
       this.destroyEditor=function(){frame.remove()};
@@ -118,7 +122,7 @@ test('autosave, section changes and replacements accumulate in one draft until e
   await expect.poll(()=>state.starts()).toBe(2);
   await expect(page.getByRole('button',{name:'Save new version',exact:true})).toBeEnabled();
   expect(state.opened.map(item=>item.draft)).toEqual(['draft-1','draft-1']);
-  expect(state.sectionLoads()).toBe(outlinesBeforeSwitch + 1);
+  expect(state.sectionLoads()).toBe(outlinesBeforeSwitch);
   expect(state.newVersions()).toBe(0);
   await page.getByRole('button',{name:'Search and replace',exact:true}).click();
   const dialog=page.getByRole('dialog',{name:'Search and replace'});
@@ -197,6 +201,57 @@ test('explicit save waits for a background checkpoint and exports the latest edi
   state.release();
   await expect(page).toHaveURL(/versions\/v2\/edit/);
   expect(state.checkpoints()).toBe(2);expect(state.peakRequests()).toBe(1);expect(state.newVersions()).toBe(1);
+});
+
+test('publication reuses a completed autosave when no newer edits exist', async ({page}) => {
+  const state = await setup(page);
+  await state.edit();
+  await page.clock.fastForward(16000);
+  await expect(page.getByRole('status', {name:'Draft status'})).toContainText('Draft saved');
+  expect(state.autosaves()).toBe(1);
+  await page.getByRole('button', {name:'Save new version', exact:true}).click();
+  await expect(page).toHaveURL(/versions\/v2\/edit/);
+  expect(state.checkpoints()).toBe(1);
+  expect(state.exports()).toBe(0);
+  expect(state.newVersions()).toBe(1);
+});
+
+test('publication waits for an in-flight autosave without exporting the same content again', async ({page}) => {
+  const state = await setup(page, {holdCheckpoint:true});
+  await state.edit();
+  await page.clock.fastForward(16000);
+  await expect.poll(() => state.autosaves()).toBe(1);
+  await page.getByRole('button', {name:'Save new version', exact:true}).click();
+  expect(state.publications()).toBe(0);
+  state.release();
+  await expect(page).toHaveURL(/versions\/v2\/edit/);
+  expect(state.checkpoints()).toBe(1);
+  expect(state.exports()).toBe(0);
+  expect(state.newVersions()).toBe(1);
+});
+
+test('applying heading suggestions after autosave exports the corrected document before publishing', async ({page}) => {
+  const state = await setup(page, {reviewHeadings:true});
+  await state.edit();
+  await page.clock.fastForward(16000);
+  await expect(page.getByRole('status', {name:'Draft status'})).toContainText('Draft saved');
+  await page.getByRole('button', {name:'Save new version', exact:true}).click();
+  await page.getByRole('dialog', {name:'Review possible subsections'})
+    .getByRole('button', {name:'Apply suggestions and save', exact:true}).click();
+  await expect(page).toHaveURL(/versions\/v2\/edit/);
+  expect(state.checkpoints()).toBe(2);
+  expect(state.exports()).toBe(1);
+  expect(state.newVersions()).toBe(1);
+});
+
+test('explicit metadata-only save avoids document export and section validation', async ({page}) => {
+  const state = await setup(page);
+  await page.getByRole('textbox', {name:'Change summary'}).fill('Updated summary');
+  await page.getByRole('button', {name:'Save new version', exact:true}).click();
+  await expect(page.getByText('Already saved. No document changes were found; no new version was created.')).toBeVisible();
+  expect(state.checkpoints()).toBe(1);
+  expect(state.autosaves()).toBe(0);
+  expect(state.exports()).toBe(0);
 });
 
 test('a fieldless view can switch to an editable section without an unavailable snapshot plugin',async({page})=>{

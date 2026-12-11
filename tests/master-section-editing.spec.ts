@@ -6,7 +6,7 @@ const sectionEditor = `window.DocsAPI={DocEditor:function(id,c){
   frame.srcdoc='<script>var session='+JSON.stringify(c.session_id)+';'+
     'window.addEventListener("message",function(e){var d=e.data;if(d.type==="idms-section-headings-scan")'+
     'window.top.postMessage({type:"idms-section-headings-result",sessionId:session,requestId:d.requestId,ok:true,items:[]},parent.location.origin)});'+
-    'setTimeout(function(){window.top.postMessage({type:"idms-fields-ready",sessionId:session,subsections:true},parent.location.origin)},50);<\\/script>';
+    'setTimeout(function(){window.top.postMessage({type:"idms-fields-ready",sectionReady:true,sessionId:session,subsections:true},parent.location.origin)},50);<\\/script>';
   document.getElementById(id).appendChild(frame);
   setTimeout(()=>c.events.onDocumentReady(),20);
   this.destroyEditor=function(){frame.remove()};
@@ -132,7 +132,7 @@ test("switching sections saves before reopening the saved version", async ({
   expect(saveCalls).toBe(1);
 });
 
-test("the editor stays covered until the restricted toolbar is ready", async ({ page }) => {
+test("the selected editor stays covered until native section readiness is confirmed", async ({ page }) => {
   await page.route("**/api/v1/**", (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/editable-sections")) return route.fulfill({ json: [
@@ -152,9 +152,14 @@ test("the editor stays covered until the restricted toolbar is ready", async ({ 
     body: "window.DocsAPI={DocEditor:function(id,c){setTimeout(()=>c.events.onDocumentReady(),20);this.destroyEditor=function(){}}}",
   }));
   await page.goto("/documents/doc/versions/v1/edit?mode=edit&editSection=heading-1");
-  await expect(page.getByText("Preparing editor tools…")).toBeVisible();
+  await expect(page.getByText("Preparing the selected section for editing…").first()).toBeVisible();
+  await expect(page.getByText("Document ready. The selected section and marked fields can be changed.")).toHaveCount(0);
+  // Loading the plugin alone does not confirm an acknowledged editing mode.
   await page.evaluate(() => window.postMessage({ type: "idms-fields-ready", sessionId: "session" }, window.location.origin));
-  await expect(page.getByText("Preparing editor tools…")).toHaveCount(0);
+  await expect(page.locator('.editor-frame > div').first()).toHaveAttribute('inert', '');
+  await page.evaluate(() => window.postMessage({ type: "idms-fields-ready", sectionReady: true, sessionId: "session" }, window.location.origin));
+  await expect(page.locator('.editor-loading')).toHaveCount(0);
+  await expect(page.getByText("Document ready. The selected section and marked fields can be changed.")).toBeVisible();
 });
 
 test("failed save leaves the user in the current section", async ({ page }) => {

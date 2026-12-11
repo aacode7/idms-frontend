@@ -74,21 +74,22 @@ export function useEditorDraft(options: {
   }
 
   async function synchronize(force = false): Promise<DraftState | null> {
-    // A user operation waits for an autosave, then exports a fresh snapshot.
-    // This prevents overlapping exports and stale checkpoints overwriting edits.
-    if (syncing.current) await syncing.current;
+    // Recheck after every waiter: several user operations may have arrived
+    // during the same autosave. Only one may start the next checkpoint.
+    while (syncing.current) await syncing.current;
     const start = current.current;
-    if (!start || (!force && !dirtyRef.current)) return start;
+    if (!start || !dirtyRef.current) return start;
     const session = callbacks.current.session();
     const revision = inputRevision.current;
     const contentRevision = documentRevision.current;
     const operation = (async () => {
       if (mounted.current) setSyncStatus("Saving draft…");
       try {
-        const background = !force && contentRevision !== savedDocumentRevision.current && callbacks.current.backgroundSnapshot();
+        const contentChanged = contentRevision !== savedDocumentRevision.current;
+        const background = !force && contentChanged && callbacks.current.backgroundSnapshot();
         // ONLYOFFICE's browser export displays a download modal. Background
         // saves use its server callback; explicit operations may export freshly.
-        const snapshot = force ? await callbacks.current.snapshot() : null;
+        const snapshot = force && contentChanged ? await callbacks.current.snapshot() : null;
         const result: DraftState = await draftRequest(`${callbacks.current.api}/editor-sessions/${session}/${background ? "draft-autosave" : snapshot ? "draft-checkpoint" : "draft-metadata"}`, {
           snapshot_url: snapshot, expected_revision: start.draft_revision,
           ...callbacks.current.metadata(),

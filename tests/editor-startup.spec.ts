@@ -1,6 +1,6 @@
 import {test, expect, type Page} from '@playwright/test';
 
-async function startup(page: Page, {hold = false, toolsReady = true} = {}) {
+async function startup(page: Page, {hold = false, toolsReady = true, section = false} = {}) {
   let sessionRequests = 0, outlineRequests = 0, sdkRequests = 0;
   let release!: () => void;
   const held = new Promise<void>(resolve => {release = resolve;});
@@ -13,7 +13,10 @@ async function startup(page: Page, {hold = false, toolsReady = true} = {}) {
       if (hold) await held;
       return route.fulfill({json:{session_id:'startup-session', documentServerUrl:'/onlyoffice',
         document:{title:'Document.docx'}, editorConfig:{mode:'edit',plugins:{autostart:['fields']}},
-        edit_policy:'placeholders', editable_section_key:'__none__', editable_sections:[],
+        edit_policy:section ? 'sections_and_placeholders' : 'placeholders',
+        master_edit_regions:section ? 1 : 0,
+        editable_section_key:section ? 'heading-1' : '__none__',
+        editable_sections:section ? [{key:'heading-1',title:'Selected section',level:1,block_index:0}] : [],
         placeholder_fields:1, placeholders_skipped:[],
         placeholder_items:[{index:0,tag:'idms-ph-0',part:'body',label:'Client',value:'Client',changed:false}],
       }});
@@ -69,4 +72,14 @@ test('a missed tools signal reconnects the same document and never unlocks befor
   await expect(page.getByRole('button',{name:'Save',exact:true})).toBeEnabled();
   expect(state.sessions()).toBe(1); expect(state.outlines()).toBe(0);
   expect(await page.evaluate(() => (window as any).editorConstructions)).toBe(1);
+});
+
+test('a failed native section activation keeps the editor covered and offers retry', async ({page}) => {
+  await startup(page,{section:true});
+  await expect(page.getByText('Preparing the selected section for editing…').first()).toBeVisible();
+  await expect(page.locator('.editor-frame > div').first()).toHaveAttribute('inert','');
+  await page.evaluate(() => window.postMessage({type:'idms-section-activation-error',sessionId:'startup-session'},location.origin));
+  await expect(page.getByText(/The selected section could not be prepared for editing/)).toBeVisible();
+  await expect(page.getByRole('button',{name:'Retry',exact:true})).toBeVisible();
+  await expect(page.locator('.editor-frame > div').first()).toHaveAttribute('inert','');
 });

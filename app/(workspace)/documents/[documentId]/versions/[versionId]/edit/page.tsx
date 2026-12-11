@@ -121,12 +121,12 @@ export default function EditorPage() {
   const [versionId, setVersionId] = useState(routeVersionId);
   const [sectionKey, setSectionKey] = useState(query.get("editSection") || "");
   const sectionCache = useRef(new Map<string, EditableSection[]>());
-  const draftSectionHandoff = useRef<{draftId: string; revision: number; sections: EditableSection[]} | null>(null);
   const draftIdRef = useRef<string | undefined>(query.get("draft") || undefined);
   const [draftEpoch, setDraftEpoch] = useState(0);
   const draftOperationRef = useRef(false);
   const [draftTransitionError, setDraftTransitionError] = useState("");
   const draftTransitionRef = useRef<{ version: string; draft?: string; section: string } | null>(null);
+  const sectionIdentityRef = useRef<{title: string; level: number; occurrence: number} | undefined>(undefined);
   const [showDraftDownload, setShowDraftDownload] = useState(false);
   const [draftDownloadError, setDraftDownloadError] = useState("");
   const [pendingPublishedDownload, setPendingPublishedDownload] = useState<{id: string; number: number} | null>(null);
@@ -160,7 +160,7 @@ export default function EditorPage() {
     timer: ReturnType<typeof setTimeout>;
   } | null>(null);
   const checkingSearchRef = useRef(false);
-  const editorReadinessRef = useRef({ versionId, document: false, tools: false });
+  const editorReadinessRef = useRef({ versionId, document: false, tools: false, sectionRequired: false });
   const searchReadyRef = useRef<{
     versionId: string;
     resolve: () => void;
@@ -300,7 +300,7 @@ export default function EditorPage() {
       editorEverChangedRef.current = false;
       editorRevisionRef.current = 0;
       changeCheckCapableRef.current = false;
-      editorReadinessRef.current = { versionId, document: false, tools: false };
+      editorReadinessRef.current = { versionId, document: false, tools: false, sectionRequired: false };
       setSavedVersionId("");
       // The server validates the requested section and returns its authoritative
       // inventory. Avoid a separate document preparation before this request.
@@ -313,6 +313,7 @@ export default function EditorPage() {
           body: JSON.stringify({
             mode,
             editable_section_key: requestedSection,
+            editable_section_identity: sectionIdentityRef.current,
             description: query.get("description") || undefined,
             created_by: query.get("actor") || undefined,
             resume_session_id: resumeSessionRef.current,
@@ -329,15 +330,12 @@ export default function EditorPage() {
       }
       const config = await response.json();
       if (disposed) return;
+      sectionIdentityRef.current = undefined;
       let sections = config.editable_sections;
       // Older APIs do not include inventory. Retain compatibility without
       // changing the new server's single-request startup.
       if (mode === "edit" && sections === undefined) {
-        const handoff = draftSectionHandoff.current;
-        sections = draftIdRef.current
-          ? handoff && handoff.draftId === draftIdRef.current && handoff.revision === draft.current.current?.draft_revision
-            ? handoff.sections : undefined
-          : sectionCache.current.get(versionId);
+        sections = draftIdRef.current ? undefined : sectionCache.current.get(versionId);
         if (!sections) {
           const outline = await fetch(draftIdRef.current
             ? `${api}/editor-drafts/${draftIdRef.current}/editable-sections`
@@ -346,7 +344,6 @@ export default function EditorPage() {
           else if (outline.status !== 422 && outline.status !== 404) throw new Error("Could not load document sections.");
         }
       }
-      draftSectionHandoff.current = null;
       if (disposed) return;
       const selectedKey = config.editable_section_key ?? requestedSection ?? (Array.isArray(sections) ? "__none__" : undefined);
       setEditableSections(Array.isArray(sections) ? sections : []);
@@ -358,6 +355,8 @@ export default function EditorPage() {
         setChangeSummary(config.draft_description || "");
         const address = new URL(window.location.href);
         address.searchParams.set("draft", config.draft_id);
+        if (selectedKey && selectedKey !== "__none__") address.searchParams.set("editSection", selectedKey);
+        else address.searchParams.delete("editSection");
         address.searchParams.delete("checkpointOnly");
         window.history.replaceState(window.history.state, "", address.toString());
       }
@@ -390,6 +389,8 @@ export default function EditorPage() {
       // Keep the loading cover until that plugin has installed its rule.
       const waitsForRibbon = fieldsOnly && opened === "edit" &&
         Boolean(config.editorConfig?.plugins?.autostart?.length);
+      editorReadinessRef.current.sectionRequired = waitsForRibbon && config.master_edit_regions > 0 &&
+        Boolean(selectedKey && selectedKey !== "__none__");
       if (!waitsForRibbon) {
         setRibbonReady(true);
         editorReadinessRef.current.tools = true;
@@ -444,7 +445,9 @@ export default function EditorPage() {
                       ? config.whole_document_view ? "Document ready. View only." : "Document ready. Read-only view; marked fields are remembered."
                       : fieldsOnly
                         ? config.master_edit_regions
-                          ? "Document ready. The selected section and marked fields can be changed."
+                          ? editorReadinessRef.current.tools
+                            ? "Document ready. The selected section and marked fields can be changed."
+                            : "Preparing the selected section for editing…"
                           : "Document ready. Only marked fields can be changed."
                         : "Document ready. Use Update TOC to refresh entries and pagination before saving.",
                   );
@@ -616,23 +619,19 @@ export default function EditorPage() {
   async function transitionDraftEditor(version: string, draftId?: string, requestedSection = selectedSection) {
     draftTransitionRef.current = {version, draft: draftId, section: requestedSection};
     setDraftTransitionError("");
-    const sections: EditableSection[] = await draftRequest(draftId
-      ? `${api}/editor-drafts/${draftId}/editable-sections` : `${api}/versions/${version}/editable-sections`);
     const previous = editableSections.find(item => item.key === requestedSection);
-    const authored = (item: EditableSection) => (item as EditableSection & {authored_title?: string}).authored_title || item.title;
-    const matches = previous ? sections.filter(item => authored(item) === authored(previous) && item.level === previous.level) : [];
-    const occurrence = previous ? editableSections.filter(item => authored(item) === authored(previous) && item.level === previous.level).findIndex(item => item.key === previous.key) : -1;
-    const next = matches[occurrence]?.key || (sections.find(item => item.key === requestedSection)?.key ?? "");
+    const authored = (item: EditableSection) => ((item as EditableSection & {authored_title?: string}).authored_title || item.title)
+      .replace(/^\s*[0-9]+(?:\.[0-9]+)*[.)]?\s+/, "").trim();
+    const occurrence = previous ? editableSections.filter(item => authored(item) === authored(previous) && item.level === previous.level).findIndex(item => item.key === previous.key) : 0;
+    // The session response already contains its exact section inventory.
+    // Resolve this identity there, avoiding a separate document preparation
+    // and outline scan before every save/search/section handoff.
+    sectionIdentityRef.current = previous ? {title: authored(previous), level: previous.level, occurrence} : undefined;
+    const next = requestedSection;
     draftIdRef.current = draftId;
-    if (draftId && draft.current.current?.draft_id === draftId) {
-      // Reuse this exact revision's inventory once during the handoff. Session
-      // creation still checks its revision and validates the new editor source.
-      draftSectionHandoff.current = {draftId, revision: draft.current.current.draft_revision, sections};
-    } else if (!draftId) sectionCache.current.set(version, sections);
-    setEditableSections(sections);
     setReady(false); setRibbonReady(false);
     sessionRef.current = "";
-    editorReadinessRef.current = {versionId: version, document: false, tools: false};
+    editorReadinessRef.current = {versionId: version, document: false, tools: false, sectionRequired: false};
     const address = new URL(window.location.href);
     address.pathname = `/documents/${documentId}/versions/${version}/edit`;
     if (draftId) address.searchParams.set("draft", draftId); else address.searchParams.delete("draft");
@@ -1326,11 +1325,18 @@ export default function EditorPage() {
       )
         return;
       if (data.type === "idms-fields-ready" && event.source) {
+        if (editorReadinessRef.current.sectionRequired && data.sectionReady !== true) return;
+        const firstReady = !editorReadinessRef.current.tools;
         fieldBridge.current = event.source as Window;
         changeCheckCapableRef.current = data.changeCheck === true;
         setRibbonReady(true);
         editorReadinessRef.current.tools = true;
+        if (firstReady && editorReadinessRef.current.sectionRequired && editorReadinessRef.current.document)
+          setMessage("Document ready. The selected section and marked fields can be changed.");
         resolveSearchReadiness();
+      }
+      if (data.type === "idms-section-activation-error" && event.source && editorReadinessRef.current.sectionRequired) {
+        setEditorLoadError("The selected section could not be prepared for editing. Retry opening the editor; your saved draft is preserved.");
       }
       if (data.type === "idms-editor-export-result" && event.source === fieldBridge.current &&
           data.requestId === exportPendingRef.current?.id) {
@@ -1370,7 +1376,7 @@ export default function EditorPage() {
       if (data.type === "idms-save-request" && event.source === fieldBridge.current)
         nativeSaveRef.current();
       if (data.type === "idms-section-style-rejected" && event.source === fieldBridge.current)
-        setMessage("New headings here must be subsections of the selected section. Use a deeper heading level; Save will preview their numbering.");
+        setMessage("Add child headings through level 4. At level 4, continue with sibling headings. Save previews their numbering.");
       if (data.type === "idms-toc-ready" && event.source) {
         tocBridge.current = event.source as Window;
         setTocReady(true);
@@ -1741,7 +1747,8 @@ export default function EditorPage() {
                   : sectionSwitchRef.current && saving
                   ? `Opening “${sectionSwitchRef.current.section.title}”… Saving current changes first.`
                   : saving ? draft.draft ? "Synchronizing the draft or publishing the requested version…" : "Saving changes and updating document numbering and the table of contents…"
-                  : ready ? "Preparing editor tools…" : editorSlow ? "Still loading document…" : "Loading document…"}
+                  : ready ? selectedSection ? "Preparing the selected section for editing…" : "Preparing editor tools…"
+                  : editorSlow ? "Still loading document…" : "Loading document…"}
                 {ready && !ribbonReady && toolsSlow && <>
                   <span>The document has loaded. Editing remains locked until its tools confirm readiness.</span>
                   <button type="button" onClick={() => requestEditorTools(holder.current, sessionRef.current)}>Reconnect editor tools</button>

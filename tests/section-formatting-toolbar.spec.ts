@@ -54,14 +54,16 @@ for (const sectionEditing of [true, false]) {
         <script>
           const content = {GetElementsCount: () => 1, GetElement: () => paragraph};
           const section = {GetTag: () => 'idms_master_edit:session', GetContent: () => content};
-          const paragraph = {GetClassType: () => 'paragraph', GetParentContentControl: () => parent.sectionInside ? section : null};
+          const paragraph = {GetClassType: () => 'paragraph', GetOutlineLvl: () => 1,
+            GetText: () => '1 Section', GetInternalId: () => 'heading',
+            GetParentContentControl: () => parent.sectionInside ? section : null};
           window.Api = {GetDocument: () => ({
             GetAllContentControls: () => [section], GetCurrentParagraph: () => paragraph,
             GetSelectedDrawings: () => [], GetRangeBySelect: () => null
           })};
           window.Asc = {scope: {}, plugin: {
             callCommand: (fn, close, recalc, done) => done(fn()),
-            executeMethod: (name, args, done) => { parent.restrictions.push(args[0]); if (done) done(); },
+            executeMethod: (name, args, done) => { if (name === 'SetEditingRestrictions') parent.restrictions.push(args[0]); if (done) done(); },
             attachEditorEvent() {}, detachEditorEvent() {}
           }};
         </script>

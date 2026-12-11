@@ -264,7 +264,7 @@ async function editor(
         window.top.postMessage({type: "idms-fields-result", sessionId: window.session,
           requestId: data.requestId, values: {}}, parent.location.origin);
     });
-    setTimeout(function() {window.top.postMessage({type: "idms-fields-ready", sessionId: window.session,
+    setTimeout(function() {window.top.postMessage({type: "idms-fields-ready", sectionReady: true, sessionId: window.session,
       editable: true, subsections: window.sectionEditing, changeCheck:${Boolean(changeCheck)}}, parent.location.origin)}, window.session === "session-v1" ? 100 : ${reopenToolsDelay});`;
   await page.addInitScript(() => {
     window.addEventListener("message", event => {

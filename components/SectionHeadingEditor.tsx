@@ -36,7 +36,10 @@ function previewTitles(
 ): string[] {
   const prefix = /^\s*([0-9]+(?:\.[0-9]+)*)[.)]?(?:\s|$)/.exec(parentTitle);
   const parentNumber = prefix?.[1].split(".");
+  const sibling = parentLevel >= 4;
+  const branchLevel = sibling ? parentLevel - 1 : parentLevel;
   const counters: number[] = [];
+  if (sibling && parentNumber) counters[parentLevel] = Number(parentNumber[parentLevel - 1]);
   let previous = parentLevel;
   return items.map((item) => {
     if (!item.selected) return item.text.trim();
@@ -51,11 +54,11 @@ function previewTitles(
     counters[item.level] = (counters[item.level] || 0) + 1;
     counters.length = item.level + 1;
     const children = Array.from(
-      { length: item.level - parentLevel },
-      (_, i) => counters[parentLevel + i + 1],
+      { length: item.level - branchLevel },
+      (_, i) => counters[branchLevel + i + 1],
     );
     if (children.some((value) => !value)) return title;
-    return `${[...parentNumber, ...children].join(".")} ${title}`;
+    return `${[...parentNumber.slice(0, branchLevel), ...children].join(".")} ${title}`;
   });
 }
 
@@ -198,7 +201,6 @@ export const SectionHeadingEditor = forwardRef<
 
   async function review(next: "save" | "search" = "save"): Promise<boolean> {
     if (!enabled) return false;
-    if (parentLevel >= 9) return true;
     if (!capable.current) {
       setNotice(
         "Subsection detection is not ready. Wait for the editor tools and retry Save.",
@@ -221,6 +223,10 @@ export const SectionHeadingEditor = forwardRef<
       return false;
     }
     if (!result.items.length) return true;
+    if (parentLevel > 4) {
+      setNotice("Select a heading at level 4 or above to add headings. New headings stop at level 4.");
+      return false;
+    }
     if (
       result.items.some(
         (item: any) =>
@@ -230,19 +236,15 @@ export const SectionHeadingEditor = forwardRef<
       )
     )
       return false;
-    setItems(
-      result.items.map((item: any) => ({
-        ...item,
-        selected: true,
-        level: Math.max(
-          parentLevel + 1,
-          Math.min(
-            9,
-            Number.isInteger(item.level) ? item.level : parentLevel + 1,
-          ),
-        ),
-      })),
-    );
+    let previousLevel = parentLevel;
+    setItems(result.items.map((item: any) => {
+      const level = Math.max(
+        parentLevel >= 4 ? parentLevel : parentLevel + 1,
+        Math.min(4, previousLevel + 1, Number.isInteger(item.level) ? item.level : parentLevel + 1),
+      );
+      previousLevel = level;
+      return {...item, selected: true, level};
+    }));
     return new Promise<boolean>((resolve) => {
       completion.current = resolve;
     });
@@ -315,7 +317,7 @@ export const SectionHeadingEditor = forwardRef<
               </p>
             )}
             <p>
-              Choose the subsections to add under <strong>{parentTitle}</strong>
+              {parentLevel >= 4 ? "Choose sibling headings to add after " : "Choose the subsections to add under "}<strong>{parentTitle}</strong>
               . The preview shows their saved numbering; typed numbers are
               replaced.
             </p>
@@ -358,11 +360,11 @@ export const SectionHeadingEditor = forwardRef<
                       }
                     >
                       {Array.from(
-                        { length: 9 - parentLevel },
-                        (_, i) => parentLevel + i + 1,
+                        { length: parentLevel >= 4 ? 1 : 4 - parentLevel },
+                        (_, i) => parentLevel >= 4 ? parentLevel : parentLevel + i + 1,
                       ).map((value) => (
                         <option key={value} value={value}>
-                          {value === parentLevel + 1
+                          {parentLevel >= 4 ? "Sibling heading" : value === parentLevel + 1
                             ? "Direct subsection"
                             : `Nested subsection — heading level ${value}`}
                         </option>
@@ -374,7 +376,7 @@ export const SectionHeadingEditor = forwardRef<
             </div>
             <p>
               Checked items receive subsection numbering and appear in the
-              standard table of contents. Existing child numbers adjust where
+              standard table of contents. Children stop at level 4; further headings continue as siblings. Existing numbers adjust where
               needed. Unchecked items remain body text.
             </p>
             {notice && <p role="status">{notice}</p>}

@@ -1,13 +1,13 @@
 import { test, expect } from "@playwright/test";
 
 for (const action of ["Save", "Download clean DOCX", "native Save"] as const) {
-for (const outcome of ["confirm", "skip", "conflict", "empty", "body", "deleted", "stale", "busy", "deleted-during-review", "no-live-suggestions", "soft-break", "not-ready", "typed-number", "nested"] as const) {
+for (const outcome of ["confirm", "skip", "conflict", "empty", "body", "deleted", "stale", "busy", "deleted-during-review", "no-live-suggestions", "soft-break", "not-ready", "typed-number", "nested", "depth-cap", "fourth-level-parent"] as const) {
   test(`${action} reviews possible subsections: ${outcome}`, async ({ page }) => {
     let saveCalls = 0;
     await page.route("**/api/v1/**", route => {
       const path = new URL(route.request().url()).pathname;
       if (path.endsWith("/editable-sections")) return route.fulfill({ json: [
-        { key: "heading-1", title: "2.2 Parent", level: 2, block_index: 0 },
+        { key: "heading-1", title: outcome === "fourth-level-parent" ? "2.2.3.4 Parent" : "2.2 Parent", level: outcome === "fourth-level-parent" ? 4 : 2, block_index: 0 },
       ] });
       if (path.endsWith("/editor-session")) return route.fulfill({ json: {
         session_id: "section-test", documentServerUrl: "/onlyoffice", edit_policy: "sections_and_placeholders",
@@ -25,8 +25,9 @@ for (const outcome of ["confirm", "skip", "conflict", "empty", "body", "deleted"
     const initialItems = [{ paragraphId: "new-heading", text: typedText, level: 2,
       ...(outcome === "soft-break" ? {lineIndex: 2, expectedParagraphText: "Body before\r\r9.9 Pasted title\rBody after\r\n"} : {}),
     }];
-    if (outcome === "nested") initialItems.push(
-      {paragraphId: "nested", text: "9.9 Nested", level: 4},
+    if (outcome === "fourth-level-parent") initialItems[0].level = 5;
+    if (outcome === "nested" || outcome === "depth-cap") initialItems.push(
+      {paragraphId: "nested", text: "9.9 Nested", level: outcome === "depth-cap" ? 5 : 4},
       {paragraphId: "sibling", text: "9.9 Sibling", level: 3},
     );
     const pluginScript = `window.requests=[];window.items=${JSON.stringify(initialItems)};
@@ -39,7 +40,7 @@ for (const outcome of ["confirm", "skip", "conflict", "empty", "body", "deleted"
         if(d.type==="idms-section-headings-scan"&&${outcome === "busy"}&&!window.wasBusy){window.wasBusy=true;r.ok=false;r.reason="busy";}
         window.top.postMessage(r,parent.location.origin);
       });
-      setTimeout(function(){window.top.postMessage({type:"idms-fields-ready",sessionId:"section-test",subsections:${outcome !== "not-ready"},editable:true},parent.location.origin)},100);`;
+      setTimeout(function(){window.top.postMessage({type:"idms-fields-ready",sectionReady:true,sessionId:"section-test",subsections:${outcome !== "not-ready"},editable:true},parent.location.origin)},100);`;
     await page.route("**/onlyoffice/web-apps/apps/api/documents/api.js", route => route.fulfill({
       contentType: "application/javascript", body: `
         window.DocsAPI={DocEditor:function(id,c){
@@ -85,9 +86,19 @@ for (const outcome of ["confirm", "skip", "conflict", "empty", "body", "deleted"
     }
     const dialog = page.getByRole("dialog", { name: "Review possible subsections" });
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByText("2.2.1 Pasted title", {exact:true})).toBeVisible();
+    await expect(dialog.getByText(outcome === "fourth-level-parent" ? "2.2.3.5 Pasted title" : "2.2.1 Pasted title", {exact:true})).toBeVisible();
+    await expect(dialog.locator('option[value="5"]')).toHaveCount(0);
     await expect(save).toBeDisabled();
-    if (outcome === "nested") {
+    if (outcome === "fourth-level-parent") {
+      await expect(dialog.getByRole("combobox")).toHaveValue("4");
+      await expect(dialog.getByRole("combobox").locator("option")).toHaveCount(1);
+      await dialog.getByRole("button", {name: "Apply suggestions and save"}).click();
+      const applied = await page.frameLocator("#heading-plugin").locator("body").evaluate(() => (window as any).requests.find((r: any) => r.type.endsWith("-apply")));
+      expect(applied.items[0].level).toBe(4);
+      await expect(page.getByText(/Test reached save endpoint/)).toBeVisible();
+      return;
+    }
+    if (outcome === "nested" || outcome === "depth-cap") {
       await expect(dialog.getByText("2.2.1.1 Nested", {exact: true})).toBeVisible();
       await expect(dialog.getByText("2.2.2 Sibling", {exact: true})).toBeVisible();
       await dialog.getByRole("combobox").nth(1).selectOption("3");
