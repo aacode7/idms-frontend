@@ -131,6 +131,11 @@ export default function EditorPage() {
   const [draftDownloadError, setDraftDownloadError] = useState("");
   const [pendingPublishedDownload, setPendingPublishedDownload] = useState<{id: string; number: number} | null>(null);
   const holder = useRef<HTMLDivElement>(null);
+  const [editorFocusAllowed, setEditorFocusAllowed] = useState(false);
+  const editorFocusBridge = useRef<Window | null>(null);
+  const [inputRestoring, setInputRestoring] = useState(false);
+  const [inputRestoreError, setInputRestoreError] = useState("");
+  const inputRestoreRef = useRef<{id: string; timer: ReturnType<typeof setTimeout>} | null>(null);
   const tocBridge = useRef<Window | null>(null);
   const tocPending = useRef<{
     id: string;
@@ -170,7 +175,6 @@ export default function EditorPage() {
   const initialDetailsRef = useRef({ filename: "", description: "" });
   const [ready, setReady] = useState(false);
   const [ribbonReady, setRibbonReady] = useState(false);
-  const [toolsSlow, setToolsSlow] = useState(false);
   const [editorSlow, setEditorSlow] = useState(false);
   const [editorLoadError, setEditorLoadError] = useState("");
   const [initialMerge, setInitialMerge] = useState(false);
@@ -204,7 +208,7 @@ export default function EditorPage() {
     resolve: (url: string) => void;
     reject: (error: Error) => void;
   } | null>(null);
-  const fieldEditing = fieldValueEditing || headingEditing || searchOpen || searchOpening || Boolean(searchReplacementVersion) || Boolean(draftTransitionError);
+  const fieldEditing = inputRestoring || Boolean(inputRestoreError) || fieldValueEditing || headingEditing || searchOpen || searchOpening || Boolean(searchReplacementVersion) || Boolean(draftTransitionError);
   const headingReviewRef = useRef<SectionHeadingReview>(null);
   const fieldBridge = useRef<Window | null>(null);
   const nativeSaveRef = useRef<() => void>(() => {});
@@ -259,14 +263,62 @@ export default function EditorPage() {
   }, []);
 
   useEffect(() => {
-    if (!ready || ribbonReady) { setToolsSlow(false); return; }
-    // Recover a missed ready message without reloading the document. These
-    // requests are bounded and only ask an already-ready plugin to reannounce.
+    if (!ready || ribbonReady) return;
+    // Reconnect automatically without reloading or bypassing native readiness.
     const ping = () => requestEditorTools(holder.current, sessionRef.current);
-    const timers = [setTimeout(ping, 0), setTimeout(ping, 2000), setTimeout(ping, 5000),
-      setTimeout(() => setToolsSlow(true), 15000)];
-    return () => timers.forEach(clearTimeout);
+    ping();
+    const timer = setInterval(ping, 2000);
+    return () => clearInterval(timer);
   }, [ready, ribbonReady]);
+
+  // The cover blocks pointer access while the plugin prepares native focus.
+  // Operation flags must not leave the iframe inert during that handoff: section
+  // switches await tools readiness before clearing those same flags.
+  const focusPreparing = editorFocusAllowed && !searchOpen;
+  const editorCovered = !ready || !ribbonReady || saving || searchOpening ||
+    Boolean(searchReplacementVersion) || Boolean(draftTransitionError) || inputRestoring || Boolean(inputRestoreError);
+  const editorInert = !ready || Boolean(editorLoadError) || Boolean(draftTransitionError) ||
+    Boolean(inputRestoreError) || searchOpen || (!focusPreparing && editorCovered);
+
+  useEffect(() => {
+    if (!ready || !editorFocusAllowed || !editorFocusBridge.current || editorInert) return;
+    const target = editorFocusBridge.current, sessionId = sessionRef.current;
+    const frame = requestAnimationFrame(() => {
+      // Check the committed DOM, not just a readiness flag. An inert iframe
+      // cannot focus its native input even when its document has rendered.
+      if (!holder.current || holder.current.inert || document.querySelector("dialog[open]")) return;
+      // A cached active input inside an iframe does not establish the outer
+      // document's focus chain after a native select or modal took focus.
+      const editorFrame = holder.current.querySelector("iframe");
+      editorFrame?.focus({preventScroll: true});
+      editorFrame?.contentWindow?.focus();
+      target.postMessage({type: "idms-editor-focus-allowed", sessionId,
+        anchor: query.get("anchor") || ""}, window.location.origin);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [ready, editorFocusAllowed, editorInert, query]);
+
+  useEffect(() => {
+    if (!editorCovered && editorFocusAllowed) setEditorFocusAllowed(false);
+  }, [editorCovered, editorFocusAllowed]);
+
+  useEffect(() => {
+    if (!inputRestoring || searchOpen || saving || searchOpening || searchReplacementVersion || !ready || !ribbonReady || inputRestoreRef.current) return;
+    const target = fieldBridge.current;
+    if (!target) return;
+    const id = `input-${Date.now()}-${Math.random()}`;
+    const timer = setTimeout(() => {
+      if (inputRestoreRef.current?.id !== id) return;
+      inputRestoreRef.current = null;
+      setInputRestoring(false);
+      setInputRestoreError("The editor could not restore keyboard focus. Your open edits are preserved.");
+    }, 60000);
+    inputRestoreRef.current = {id, timer};
+    target.postMessage({type: "idms-editor-input-resume", sessionId: sessionRef.current,
+      requestId: id}, window.location.origin);
+  }, [inputRestoring, searchOpen, saving, searchOpening, searchReplacementVersion, ready, ribbonReady]);
+
+  useEffect(() => () => { if (inputRestoreRef.current) clearTimeout(inputRestoreRef.current.timer); }, []);
 
   useEffect(() => {
     let sessionId = "";
@@ -289,6 +341,12 @@ export default function EditorPage() {
       setWholeDocumentView(false);
       setReady(false);
       setRibbonReady(false);
+      setEditorFocusAllowed(false);
+      if (inputRestoreRef.current) clearTimeout(inputRestoreRef.current.timer);
+      inputRestoreRef.current = null;
+      setInputRestoring(false);
+      setInputRestoreError("");
+      editorFocusBridge.current = null;
       setEditorSlow(false);
       setEditorLoadError("");
       sessionRef.current = "";
@@ -444,11 +502,11 @@ export default function EditorPage() {
                     opened === "view"
                       ? config.whole_document_view ? "Document ready. View only." : "Document ready. Read-only view; marked fields are remembered."
                       : fieldsOnly
-                        ? config.master_edit_regions
-                          ? editorReadinessRef.current.tools
+                        ? !editorReadinessRef.current.tools
+                          ? config.master_edit_regions ? "Preparing the selected section for editing…" : "Preparing marked fields for editing…"
+                          : config.master_edit_regions
                             ? "Document ready. The selected section and marked fields can be changed."
-                            : "Preparing the selected section for editing…"
-                          : "Document ready. Only marked fields can be changed."
+                            : "Document ready. Only marked fields can be changed."
                         : "Document ready. Use Update TOC to refresh entries and pagination before saving.",
                   );
                 },
@@ -616,6 +674,15 @@ export default function EditorPage() {
     return draft.synchronize(true);
   }
 
+  function prepareTransitionInput() {
+    if (!editorFocusBridge.current) return;
+    // A new document's startup signal resolves the source transition. Its final
+    // input handoff must run after the caller releases saving/search blockers.
+    setEditorFocusAllowed(false);
+    setInputRestoreError("");
+    setInputRestoring(true);
+  }
+
   async function transitionDraftEditor(version: string, draftId?: string, requestedSection = selectedSection) {
     draftTransitionRef.current = {version, draft: draftId, section: requestedSection};
     setDraftTransitionError("");
@@ -641,6 +708,7 @@ export default function EditorPage() {
     window.history.replaceState(window.history.state, "", address.toString());
     setVersionId(version); setSectionKey(next); setDraftEpoch(value => value + 1);
     await waitForSearchReadiness(version);
+    prepareTransitionInput();
     draftTransitionRef.current = null;
   }
 
@@ -924,6 +992,7 @@ export default function EditorPage() {
     setVersionId(id); setSectionKey(nextSection);
     window.history.replaceState(window.history.state, "", destination.toString());
     await waitForSearchReadiness(id);
+    prepareTransitionInput();
   }
   async function openSearch(id: string) {
     if (searchOpeningRef.current) return;
@@ -943,7 +1012,17 @@ export default function EditorPage() {
   }
   async function closeSearch() {
     setSearchOpen(false);
-    if (!searchReplacementVersion || searchOpeningRef.current) return;
+    if (!searchReplacementVersion) {
+      // A modal makes the whole editor implicitly inert. Restore its existing
+      // native caret after the modal is removed, without reopening the document.
+      if (!readOnly && fieldBridge.current) {
+        setEditorFocusAllowed(false);
+        setInputRestoreError("");
+        setInputRestoring(true);
+      }
+      return;
+    }
+    if (searchOpeningRef.current) return;
     searchOpeningRef.current = true;
     setSearchOpening(true);
     setReplacementReopenError("");
@@ -1324,6 +1403,17 @@ export default function EditorPage() {
         data.sessionId !== sessionRef.current
       )
         return;
+      if (data.type === "idms-editor-focus-request" && event.source && (!editorReadinessRef.current.tools || (inputRestoreRef.current && event.source === fieldBridge.current))) {
+        editorFocusBridge.current = event.source as Window;
+        setEditorFocusAllowed(true);
+      }
+      if (data.type === "idms-editor-input-restored" && event.source === fieldBridge.current &&
+          inputRestoreRef.current && data.requestId === inputRestoreRef.current.id) {
+        clearTimeout(inputRestoreRef.current.timer);
+        inputRestoreRef.current = null;
+        setInputRestoring(false);
+        setInputRestoreError(data.ok === true ? "" : "The editor could not restore keyboard focus. Your open edits are preserved.");
+      }
       if (data.type === "idms-fields-ready" && event.source) {
         if (editorReadinessRef.current.sectionRequired && data.sectionReady !== true) return;
         const firstReady = !editorReadinessRef.current.tools;
@@ -1331,12 +1421,17 @@ export default function EditorPage() {
         changeCheckCapableRef.current = data.changeCheck === true;
         setRibbonReady(true);
         editorReadinessRef.current.tools = true;
-        if (firstReady && editorReadinessRef.current.sectionRequired && editorReadinessRef.current.document)
-          setMessage("Document ready. The selected section and marked fields can be changed.");
+        if (firstReady && editorReadinessRef.current.document)
+          setMessage(editorReadinessRef.current.sectionRequired
+            ? "Document ready. The selected section and marked fields can be changed."
+            : "Document ready. Only marked fields can be changed.");
         resolveSearchReadiness();
       }
       if (data.type === "idms-section-activation-error" && event.source && editorReadinessRef.current.sectionRequired) {
         setEditorLoadError("The selected section could not be prepared for editing. Retry opening the editor; your saved draft is preserved.");
+      }
+      if (data.type === "idms-editor-readiness-error" && event.source && !editorReadinessRef.current.tools) {
+        setEditorLoadError("The document is still busy preparing editing. Retry opening the editor; your saved draft is preserved.");
       }
       if (data.type === "idms-editor-export-result" && event.source === fieldBridge.current &&
           data.requestId === exportPendingRef.current?.id) {
@@ -1681,15 +1776,15 @@ export default function EditorPage() {
         <FieldNavigator
           items={fields.items}
           sessionId={sessionRef.current}
-          autoLocate={!activeAnchor}
-          editable={mode === "edit" && !readOnly && ready && ribbonReady && !saving && !savedVersionId}
+          autoLocate={!activeAnchor && !selectedSection}
+          editable={mode === "edit" && !readOnly && ready && ribbonReady && !saving && !savedVersionId && !inputRestoring && !inputRestoreError}
           onEditingChange={setFieldEditing}
         />
       )}
       {mode === "edit" && !readOnly && masterEditRegions > 0 && selectedSection && (
         <SectionHeadingEditor
           ref={headingReviewRef}
-          enabled={ready && ribbonReady && !saving && !savedVersionId && !readOnly && !fieldValueEditing && !tocUpdating && !inserting}
+          enabled={ready && ribbonReady && !saving && !savedVersionId && !readOnly && !fieldValueEditing && !tocUpdating && !inserting && !inputRestoring && !inputRestoreError}
           sessionId={sessionRef.current}
           parentLevel={editableSections.find(section => section.key === selectedSection)?.level ?? 9}
           parentTitle={editableSections.find(section => section.key === selectedSection)?.title ?? "the selected section"}
@@ -1710,11 +1805,16 @@ export default function EditorPage() {
           } else setSearchReplacementVersion(id);
         }}
       />}
-      <div className="editor-frame" aria-busy={!ready || !ribbonReady || saving || searchOpening || Boolean(searchReplacementVersion) || Boolean(draftTransitionError)}>
-        <div ref={holder} inert={!ready || !ribbonReady || saving || searchOpening || Boolean(searchReplacementVersion) || Boolean(draftTransitionError)} style={{ height: "100%" }} />
-        {(!ready || !ribbonReady || saving || searchOpening || searchReplacementVersion || draftTransitionError) && (
+      <div className="editor-frame" aria-busy={editorCovered}>
+        <div ref={holder} inert={editorInert} style={{ height: "100%" }} />
+        {editorCovered && (
           <div className="editor-loading" role="status">
-            {draftTransitionError ? <>
+            {inputRestoreError ? <>
+              <span>{inputRestoreError}</span>
+              <button type="button" onClick={() => {
+                setEditorFocusAllowed(false); setInputRestoreError(""); setInputRestoring(true);
+              }}>Retry restoring editor</button>
+            </> : draftTransitionError ? <>
               <span>{draftTransitionError} Your saved draft or published version is preserved.</span>
               <button type="button" onClick={() => void retryDraftTransition()}>Retry opening editor</button>
             </> : replacementReopenError ? (
@@ -1740,19 +1840,16 @@ export default function EditorPage() {
             ) : (
               <>
                 <span className="button-spinner" aria-hidden="true" />
-                {searchReplacementVersion
+                {inputRestoring ? "Loading editor tools…" : searchReplacementVersion
                   ? draft.draft ? "Opening the updated draft and preparing editor tools…" : "Opening the saved replacement and preparing editor tools…"
                   : searchOpening
                   ? "Checking document changes and preparing search and replace…"
                   : sectionSwitchRef.current && saving
                   ? `Opening “${sectionSwitchRef.current.section.title}”… Saving current changes first.`
                   : saving ? draft.draft ? "Synchronizing the draft or publishing the requested version…" : "Saving changes and updating document numbering and the table of contents…"
-                  : ready ? selectedSection ? "Preparing the selected section for editing…" : "Preparing editor tools…"
+                  : ready ? "Loading editor tools…"
                   : editorSlow ? "Still loading document…" : "Loading document…"}
-                {ready && !ribbonReady && toolsSlow && <>
-                  <span>The document has loaded. Editing remains locked until its tools confirm readiness.</span>
-                  <button type="button" onClick={() => requestEditorTools(holder.current, sessionRef.current)}>Reconnect editor tools</button>
-                </>}
+
               </>
             )}
           </div>

@@ -57,16 +57,16 @@ test('SDK preloading overlaps session preparation and never constructs an unvali
 
 test('a missed tools signal reconnects the same document and never unlocks before protections are ready', async ({page}) => {
   const state = await startup(page,{toolsReady:false});
-  await expect(page.getByText('Preparing editor tools…',{exact:true})).toBeVisible();
+  await expect(page.getByText('Loading editor tools…',{exact:true})).toBeVisible();
   await page.clock.fastForward(16000);
-  const reconnect = page.getByRole('button',{name:'Reconnect editor tools'});
-  await expect(reconnect).toBeVisible();
+  await expect(page.getByRole('button',{name:'Reconnect editor tools'})).toHaveCount(0);
+  await expect(page.getByText('Loading editor tools…',{exact:true})).toBeVisible();
   await expect(page.locator('.editor-frame > div').first()).toHaveAttribute('inert','');
   await expect(page.getByRole('button',{name:'Save',exact:true})).toBeDisabled();
-  await reconnect.click();
+  await page.clock.fastForward(2000);
   await expect(page.getByRole('button',{name:'Save',exact:true})).toBeDisabled();
   await page.frames().find(frame => frame.parentFrame())!.evaluate(() => {(window as any).protectionsReady=true;});
-  await reconnect.click();
+  await page.clock.fastForward(2000);
   await expect(page.locator('.editor-loading')).toHaveCount(0);
   await expect(page.getByRole('combobox',{name:'Go to field'})).toBeEnabled();
   await expect(page.getByRole('button',{name:'Save',exact:true})).toBeEnabled();
@@ -76,10 +76,50 @@ test('a missed tools signal reconnects the same document and never unlocks befor
 
 test('a failed native section activation keeps the editor covered and offers retry', async ({page}) => {
   await startup(page,{section:true});
-  await expect(page.getByText('Preparing the selected section for editing…').first()).toBeVisible();
+  await expect(page.getByText('Loading editor tools…',{exact:true})).toBeVisible();
   await expect(page.locator('.editor-frame > div').first()).toHaveAttribute('inert','');
   await page.evaluate(() => window.postMessage({type:'idms-section-activation-error',sessionId:'startup-session'},location.origin));
   await expect(page.getByText(/The selected section could not be prepared for editing/)).toBeVisible();
   await expect(page.getByRole('button',{name:'Retry',exact:true})).toBeVisible();
   await expect(page.locator('.editor-frame > div').first()).toHaveAttribute('inert','');
 });
+
+test('native focus is handed off behind the loading cover before editing is released', async ({page}) => {
+  await startup(page,{toolsReady:false});
+  await expect(page.locator('.editor-loading')).toBeVisible();
+  const mount = page.locator('.editor-frame > div').first();
+  await expect(mount).toHaveAttribute('inert','');
+  const plugin = page.frames().find(frame => frame.parentFrame())!;
+  await plugin.evaluate(() => {
+    (window as any).focusAllowed=false;
+    window.addEventListener('message',event => {if(event.data.type==='idms-editor-focus-allowed')(window as any).focusAllowed=true;});
+    window.top!.postMessage({type:'idms-editor-focus-request',sessionId:'wrong-session'},parent.location.origin);
+  });
+  await expect(mount).toHaveAttribute('inert','');
+  await plugin.evaluate(() => window.top!.postMessage({type:'idms-editor-focus-request',sessionId:'startup-session'},parent.location.origin));
+  await expect(mount).not.toHaveAttribute('inert','');
+  await expect.poll(() => plugin.evaluate(() => (window as any).focusAllowed)).toBe(true);
+  await expect(page.locator('.editor-loading')).toBeVisible();
+  await expect(page.getByRole('button',{name:'Save',exact:true})).toBeDisabled();
+  await plugin.evaluate(() => window.top!.postMessage({type:'idms-fields-ready',sessionId:'startup-session',editable:true},parent.location.origin));
+  await expect(page.locator('.editor-loading')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Save',exact:true})).toBeEnabled();
+});
+
+for (const section of [false, true]) {
+  test(`${section ? 'section' : 'field'} editing stays covered until input readiness and reports a stalled editor`, async ({page}) => {
+    const state = await startup(page, {section, toolsReady:false});
+    await expect(page.locator('.editor-loading')).toBeVisible();
+    await expect(page.locator('.editor-frame > div').first()).toHaveAttribute('inert','');
+    await expect(page.getByText('Document ready.', {exact:false})).toHaveCount(0);
+    await page.clock.fastForward(12000);
+    await expect(page.locator('.editor-frame > div').first()).toHaveAttribute('inert','');
+    await expect(page.getByRole('button',{name:'Save',exact:true})).toBeDisabled();
+    await page.evaluate(() => window.postMessage({type:'idms-editor-readiness-error',sessionId:'startup-session'},location.origin));
+    await expect(page.getByText(/The document is still busy preparing editing/)).toBeVisible();
+    await expect(page.getByRole('button',{name:'Retry',exact:true})).toBeVisible();
+    await expect(page.locator('.editor-frame > div').first()).toHaveAttribute('inert','');
+    expect(state.sessions()).toBe(1);
+    expect(await page.evaluate(() => (window as any).editorConstructions)).toBe(1);
+  });
+}

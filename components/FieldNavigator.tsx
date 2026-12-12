@@ -20,7 +20,8 @@ export function FieldNavigator({ items, sessionId, autoLocate = true, editable =
   onEditingChange?: (blocked: boolean) => void;
 }) {
   const bridge = useRef<Window | null>(null);
-  const pending = useRef<{ id: string; tag: string; update: boolean; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const pending = useRef<{ id: string; tag: string; update: boolean; timer: ReturnType<typeof setTimeout>;
+    message?: object; retries?: number; retryTimer?: ReturnType<typeof setTimeout> } | null>(null);
   const [ready, setReady] = useState(false);
   const [active, setActive] = useState("");
   const [changedOnly, setChangedOnly] = useState(false);
@@ -58,15 +59,17 @@ export function FieldNavigator({ items, sessionId, autoLocate = true, editable =
     // also works there, as it does for the editor's existing TOC requests.
     const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join("");
     const update = type === "idms-field-update";
+    const message = { type, sessionId, requestId: id, tag,
+      ...(update ? { value, expectedValue: loadedValue } : {}) };
     const timer = setTimeout(() => {
+      clearTimeout(pending.current?.retryTimer);
       pending.current = null;
       setBusy(false);
       setNotice(update ? "The field update was not confirmed. Reload its value before retrying." : "Could not locate the field. Select it again to retry.");
     }, 10000);
-    pending.current = { id, tag, update, timer };
+    pending.current = { id, tag, update, timer, message, retries: 0 };
     setBusy(true);
-    target.postMessage({ type, sessionId, requestId: id, tag,
-      ...(update ? { value, expectedValue: loadedValue } : {}) }, window.location.origin);
+    target.postMessage(message, window.location.origin);
   }
   function locate(tag: string, target = bridge.current) { request(tag, "idms-field-select", target); }
 
@@ -111,6 +114,7 @@ export function FieldNavigator({ items, sessionId, autoLocate = true, editable =
         clearTimeout(request.timer);
         pending.current = null;
         setBusy(false);
+        if (data.reason === "busy") return;
         const values: Record<string, string> = {};
         for (const item of items) if (typeof data.values?.[item.tag] === "string") values[item.tag] = data.values[item.tag];
         setObserved(values);
@@ -121,6 +125,17 @@ export function FieldNavigator({ items, sessionId, autoLocate = true, editable =
         }
       } else if (data.type === "idms-field-result" && event.source === bridge.current &&
                  request && data.requestId === request.id && data.tag === request.tag) {
+        // Busy means the plugin has not executed this request. Retry only that
+        // explicit response, retaining the original value/conflict guard.
+        if (data.reason === "busy" && request.message && (request.retries ?? 0) < 10) {
+          request.retries = (request.retries ?? 0) + 1;
+          clearTimeout(request.retryTimer);
+          request.retryTimer = setTimeout(() => {
+            if (pending.current === request) bridge.current?.postMessage(request.message, window.location.origin);
+          }, 100);
+          return;
+        }
+        clearTimeout(request.retryTimer);
         clearTimeout(request.timer);
         pending.current = null;
         setBusy(false);
@@ -133,6 +148,8 @@ export function FieldNavigator({ items, sessionId, autoLocate = true, editable =
           setLoadedValue(current);
           const changed = item?.original_value != null ? current !== item.original_value : item?.changed;
           setNotice(request.update ? "Value applied to the document. Save to create a version." : changed ? `Changed field: ${item?.label ?? ""}` : `Field: ${item?.label ?? ""}`);
+        } else if (data.reason === "busy") {
+          setNotice("The editor is finishing another action. Try this field again shortly.");
         } else if (data.reason === "conflict") {
           setNotice("This field changed inside the document. Reload its value before applying your edit.");
         } else setNotice(request.update ? "The editor did not confirm the update. Reload the value and retry." : "The editor could not locate this field. Select it again to retry.");
@@ -141,7 +158,7 @@ export function FieldNavigator({ items, sessionId, autoLocate = true, editable =
     window.addEventListener("message", receive);
     return () => {
       window.removeEventListener("message", receive);
-      if (pending.current) clearTimeout(pending.current.timer);
+      if (pending.current) { clearTimeout(pending.current.timer); clearTimeout(pending.current.retryTimer); }
       pending.current = null;
       bridge.current = null;
       lastEditorInput.current = 0;

@@ -96,6 +96,8 @@ export function SearchReplaceDialog({
   };
   const invalidReplacement =
     replacement.length > 2000 || /[<>\u0000-\u001f]/.test(replacement);
+  const missingQuery = !query.trim();
+  const missingReplacement = !replacement.trim();
   const single = replaceTarget === "occurrence";
   const editableCount = Object.values(results?.replaceable_counts || {}).reduce(
     (total, count) => total + count,
@@ -115,15 +117,17 @@ export function SearchReplaceDialog({
       ? results.matches.findIndex((match) => match.id === selected.id) + 1
       : 0;
   const actionDisabled =
-    busy || !!recovery || invalidReplacement || missingSection || replaceCount === 0;
+    busy || !!recovery || missingQuery || missingReplacement || invalidReplacement || missingSection || !results || replaceCount === 0;
   const area =
     scope === "section"
       ? `editable section ${sectionTitle}`
       : "the entire merged document";
 
   useEffect(() => {
-    dialog.current?.showModal();
+    const modal = dialog.current;
+    modal?.showModal();
     return () => {
+      if (modal?.open) modal.close();
       searchAbort.current?.abort();
     };
   }, []);
@@ -149,6 +153,13 @@ export function SearchReplaceDialog({
   useEffect(() => {
     if (!replacing.current && !recovery) setFeedback(null);
   }, [query, scope, matchCase, wholeWord, replacement]);
+
+  function closeDialog() {
+    // Release the native top layer and restore its focus before the parent
+    // starts the editor's input handoff or replaces the iframe.
+    dialog.current?.close();
+    onClose();
+  }
 
   async function search(offset: number, token = revision.current) {
     if (!query.trim() || (scope === "section" && !sectionKey)) return;
@@ -260,7 +271,7 @@ export function SearchReplaceDialog({
       aria-labelledby="search-replace-title"
       onCancel={(event) => {
         event.preventDefault();
-        if (!replacing.current) onClose();
+        if (!replacing.current) closeDialog();
       }}
     >
       <div className="search-replace-heading">
@@ -269,7 +280,7 @@ export function SearchReplaceDialog({
           type="button"
           className="secondary"
           disabled={replacingState}
-          onClick={onClose}
+          onClick={closeDialog}
           aria-label="Close search and replace"
         >
           Close
@@ -278,7 +289,7 @@ export function SearchReplaceDialog({
       {completed ? (
         <div className="search-replace-feedback saved" role="status" aria-label="Replacement status">
           <p>{feedback?.message}</p>
-          <button type="button" onClick={onClose}>Done</button>
+          <button type="button" onClick={closeDialog}>Done</button>
         </div>
       ) : <>
       <p className="muted search-replace-version">
@@ -338,21 +349,30 @@ export function SearchReplaceDialog({
             Find
             <input
               autoFocus
+              aria-label="Find"
               value={query}
               maxLength={256}
+              aria-invalid={missingQuery}
+              aria-describedby="search-query-help"
               onChange={(event) => setQuery(event.target.value)}
             />
+            {missingQuery && <small id="search-query-help">Enter text to find.</small>}
           </label>
           <label>
             Replace with
             <input
+              aria-label="Replace with"
               value={replacement}
               maxLength={2000}
+              aria-invalid={missingReplacement || invalidReplacement}
+              aria-describedby="search-replacement-help"
               onChange={(event) => {
                 setReplacement(event.target.value);
                 setConfirming(false);
               }}
             />
+            {missingReplacement && <small id="search-replacement-help">Enter replacement text.</small>}
+            {!missingReplacement && invalidReplacement && <small id="search-replacement-help">Use replacement text without brackets, tabs or line breaks.</small>}
           </label>
         </div>
         <div className="search-replace-options">

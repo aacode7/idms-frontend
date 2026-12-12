@@ -71,3 +71,39 @@ for (const conflict of [false, true]) {
     await expect(save).toBeEnabled();
   });
 }
+
+for (const alwaysBusy of [false, true]) {
+  test(`field requests ${alwaysBusy ? 'stop retrying persistent busy responses promptly' : 'recover from busy section processing without losing an edit'}`, async ({page}) => {
+    await page.route('**/api/v1/**', route => route.fulfill({json: route.request().url().endsWith('/editor-session') ? {
+      session_id:'busy-fields', documentServerUrl:'/onlyoffice', edit_policy:'placeholders',
+      document:{title:'Fields.docx'}, editorConfig:{mode:'edit',plugins:{autostart:['fields']}},
+      editable_sections:[], placeholder_fields:1, placeholders_skipped:[],
+      placeholder_items:[{index:1,tag:'idms-ph-1',label:'Client',value:'Existing',original_value:'Existing',changed:false}],
+    } : {status:'active'}}));
+    await page.route('**/onlyoffice/web-apps/apps/api/documents/api.js', route => route.fulfill({
+      contentType:'application/javascript',body:`window.DocsAPI={DocEditor:function(id,c){
+        var frame=document.createElement('iframe');frame.id='busy-plugin';
+        frame.srcdoc='<script>window.attempts={};window.applied=[];var current="Existing";window.addEventListener("message",function(e){var d=e.data;if(!["idms-field-select","idms-field-update"].includes(d.type))return;var n=window.attempts[d.type]=(window.attempts[d.type]||0)+1;var busy=${alwaysBusy}||n<3;if(!busy&&d.type==="idms-field-update"){window.applied.push(d);current=d.value;}window.top.postMessage({type:"idms-field-result",sessionId:"busy-fields",requestId:d.requestId,tag:d.tag,ok:!busy,reason:busy?"busy":undefined,value:current},parent.location.origin)});setTimeout(function(){window.top.postMessage({type:"idms-fields-ready",sessionId:"busy-fields",editable:true},parent.location.origin)},50);<\\/script>';
+        document.getElementById(id).appendChild(frame);setTimeout(function(){c.events.onDocumentReady()},10);this.destroyEditor=function(){frame.remove()};
+      }};`,
+    }));
+    await page.goto('/documents/doc/versions/v1/edit?mode=edit');
+    const selector = page.getByRole('combobox',{name:'Go to field'});
+    await expect(selector).toBeEnabled();
+    await selector.selectOption('idms-ph-1');
+    if (alwaysBusy) {
+      await expect(page.getByText('The editor is finishing another action.',{exact:false})).toBeVisible({timeout:3000});
+      await expect(selector).toBeEnabled();
+      expect(await page.frameLocator('#busy-plugin').locator('body').evaluate(() => (window as any).attempts['idms-field-select'])).toBe(11);
+    } else {
+      const input = page.getByRole('textbox',{name:'Field value',exact:true});
+      await expect(input).toHaveValue('Existing',{timeout:3000});
+      await input.fill('Updated');
+      await page.getByRole('button',{name:'Apply value',exact:true}).click();
+      await expect(page.getByText('Value applied to the document.',{exact:false})).toBeVisible({timeout:3000});
+      const applied = await page.frameLocator('#busy-plugin').locator('body').evaluate(() => (window as any).applied);
+      expect(applied).toHaveLength(1);
+      expect(applied[0]).toMatchObject({value:'Updated',expectedValue:'Existing'});
+    }
+  });
+}

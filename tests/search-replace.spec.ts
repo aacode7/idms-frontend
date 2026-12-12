@@ -240,6 +240,14 @@ async function editor(
     window.headingItems = ${subsection ? 'window.session === "session-v1" ? [{paragraphId:"new-heading",text:"1.2.2.2 Reference Documents",level:4}] : []' : "[]"};
     window.addEventListener("message", function(event) {
       var data = event.data;
+      if (data.type === "idms-editor-input-resume") {
+        window.restoreId=data.requestId;
+        window.top.postMessage({type:"idms-editor-focus-request",sessionId:window.session},parent.location.origin);
+      }
+      if (data.type === "idms-editor-focus-allowed" && window.restoreId) {
+        window.top.postMessage({type:"idms-editor-input-restored",sessionId:window.session,requestId:window.restoreId,ok:true},parent.location.origin);
+        window.restoreId=null;
+      }
       if (data.type === "idms-editor-changes-check") {
         window.top.postMessage({type:"test-change-check"}, parent.location.origin);
         if (${JSON.stringify(changeCheck)} !== "timeout") setTimeout(function() {
@@ -305,6 +313,35 @@ async function editor(
     editorStarts: () => editorStarts,
   };
 }
+
+test("empty inputs and a scope with no matches cannot trigger replacement", async ({page}) => {
+  const state = await editor(page);
+  await page.getByRole('button', {name:'Search and replace',exact:true}).click();
+  const dialog = page.getByRole('dialog', {name:'Search and replace'});
+  const find = dialog.getByLabel('Find', {exact:true});
+  const replacement = dialog.getByLabel('Replace with', {exact:true});
+  const replace = dialog.getByRole('button', {name:/^Replace all/});
+  await expect(replace).toBeDisabled();
+  await expect(dialog.getByText('Enter replacement text.', {exact:true})).toBeVisible();
+  await find.fill('needle');
+  await expect(dialog.getByRole('status', {name:'Search status'})).toHaveText('2 occurrences found.');
+  await expect(replace).toBeDisabled();
+  await replacement.fill('   ');
+  await expect(replace).toBeDisabled();
+  await replacement.fill('updated');
+  await expect(replace).toBeEnabled();
+  await replace.click();
+  const confirm = dialog.getByRole('button', {name:'Confirm replacement',exact:true});
+  await expect(confirm).toBeEnabled();
+  await find.fill('   ');
+  await expect(confirm).toHaveCount(0);
+  await expect(replace).toBeDisabled();
+  await find.fill('no-such-text');
+  await dialog.getByRole('radio', {name:/Editable section chosen in editor/}).check();
+  await expect(dialog.getByRole('status', {name:'Search status'})).toHaveText('0 occurrences found.');
+  await expect(replace).toBeDisabled();
+  expect(state.replacements).toHaveLength(0);
+});
 
 test("popup lists matches for the chosen scope and confirms only one replacement", async ({
   page,

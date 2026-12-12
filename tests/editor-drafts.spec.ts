@@ -74,8 +74,21 @@ async function setup(page: Page, {reject = false, holdCheckpoint = false, fieldl
   await page.route('**/onlyoffice/web-apps/apps/api/documents/api.js', route => route.fulfill({
     contentType:'application/javascript', body:`window.DocsAPI={DocEditor:function(id,c){
       window.editorConfig=c;var frame=document.createElement('iframe');
-      frame.srcdoc='<script>var session='+JSON.stringify(c.session_id)+';'+${JSON.stringify(`
+      frame.srcdoc='<script>var session='+JSON.stringify(c.session_id)+';var restoring=null;var initial=true;'+${JSON.stringify(`
         window.addEventListener('message',function(e){var d=e.data;
+          if(d.type==='idms-editor-input-resume') {
+            restoring=d.requestId;
+            window.top.postMessage({type:'idms-editor-focus-request',sessionId:session},parent.location.origin);
+          }
+          if(d.type==='idms-editor-focus-allowed') {
+            var frameFocusedBeforeInput=document.hasFocus();var input=document.querySelector('textarea');input.focus();
+            window.top.postMessage({type:'test-native-focus',sessionId:session,phase:restoring?'restore':'startup',frameFocusedBeforeInput:frameFocusedBeforeInput,
+              inert:window.top.document.querySelector('.editor-frame > div').inert,
+              focused:document.activeElement===input,
+              covered:!!window.top.document.querySelector('.editor-loading')},parent.location.origin);
+            if(initial) {initial=false;window.top.postMessage({type:'idms-fields-ready',sectionReady:true,sessionId:session,editable:true,subsections:true,changeCheck:true},parent.location.origin)}
+            else if(restoring && !window.holdRestore) {window.top.postMessage({type:'idms-editor-input-restored',sessionId:session,requestId:restoring,ok:true},parent.location.origin);restoring=null}
+          }
           if(d.type==='idms-editor-export-request') window.top.postMessage({type:'idms-editor-export-result',sessionId:session,requestId:d.requestId,ok:true,url:'http://onlyoffice/cache/files/data/'+session+'_test/output.docx'},parent.location.origin);
           if(d.type==='idms-section-headings-scan') window.top.postMessage({type:'idms-section-headings-result',sessionId:session,requestId:d.requestId,ok:true,items:${reviewHeadings ? "[{paragraphId:'new-heading',text:'9.9 Added child',level:2}]" : "[]"}},parent.location.origin);
           if(d.type==='idms-section-headings-apply') {
@@ -83,7 +96,8 @@ async function setup(page: Page, {reject = false, holdCheckpoint = false, fieldl
             window.top.postMessage({type:'idms-section-headings-result',sessionId:session,requestId:d.requestId,ok:true},parent.location.origin);
           }
         });
-        setTimeout(function(){window.top.postMessage({type:'idms-fields-ready',sectionReady:true,sessionId:session,editable:true,subsections:true,changeCheck:true},parent.location.origin)},20);
+        document.documentElement.appendChild(document.createElement('textarea'));
+        setTimeout(function(){window.top.postMessage({type:'idms-editor-focus-request',sessionId:session},parent.location.origin)},20);
       `)}+'</script>';
       document.getElementById(id).appendChild(frame);setTimeout(function(){c.events.onDocumentReady()},10);
       this.destroyEditor=function(){frame.remove()};
@@ -91,6 +105,7 @@ async function setup(page: Page, {reject = false, holdCheckpoint = false, fieldl
   }));
   await page.exposeFunction('recordDraftExport', () => { exports++; });
   await page.addInitScript(() => window.addEventListener('message', e => {
+    if(e.data?.type==='test-native-focus') ((window.top as any).nativeFocusResults ||= []).push(e.data);
     if (e.data?.type === 'idms-editor-export-request') (window.top as any).recordDraftExport();
   }));
   await page.clock.install();
@@ -136,6 +151,9 @@ test('autosave, section changes and replacements accumulate in one draft until e
   await dialog.getByRole('button',{name:'Done',exact:true}).click();
   await expect(page.getByRole('button',{name:'Save new version',exact:true})).toBeEnabled();
   expect(state.starts()).toBe(3);
+  const replacementFocus = await page.evaluate(() => (window as any).nativeFocusResults);
+  expect(replacementFocus.filter((result: any) => result.sessionId === 'session-3').map((result: any) => result.phase))
+    .toEqual(['startup', 'restore']);
   await page.getByRole('button',{name:'Save new version',exact:true}).click();
   await expect(page).toHaveURL(/versions\/v2\/edit/);
   await expect(page.getByRole('button',{name:'Save new version',exact:true})).toBeEnabled();
@@ -298,4 +316,56 @@ test('a saved version with a failed download retries that exact version without 
   expect((await downloaded).suggestedFilename()).toBe('document.docx');
   await expect(dialog).toBeHidden();
   expect(state.downloads).toEqual(['v2','v2']);expect(state.publications()).toBe(1);expect(state.newVersions()).toBe(1);
+});
+
+
+test('section switches and search returns hand focus to a non-inert editor under its cover', async ({page}) => {
+  const state = await setup(page);
+  const mount = page.locator('.editor-frame > div').first();
+  for (const section of ['heading-3', 'heading-1', 'heading-3']) {
+    await page.getByRole('combobox', {name:'Editable section'}).selectOption(section);
+    await expect(page.getByRole('button', {name:'Save new version', exact:true})).toBeEnabled();
+    await expect(page.locator('.editor-loading')).toHaveCount(0);
+    await expect(mount).not.toHaveAttribute('inert', '');
+  }
+  const sessions = state.starts();
+  for (let i=0; i<2; i++) {
+    await page.getByRole('button', {name:'Search and replace', exact:true}).click();
+    await page.getByRole('dialog', {name:'Search and replace'})
+      .getByRole('button', {name:'Close search and replace', exact:true}).click();
+    await expect(page.locator('.editor-loading')).toHaveCount(0);
+    await expect(page.getByRole('button', {name:'Save new version', exact:true})).toBeEnabled();
+    const frame = page.frames().find(frame => frame.parentFrame())!;
+    expect(await frame.evaluate(() => document.activeElement?.tagName)).toBe('TEXTAREA');
+  }
+  expect(state.starts()).toBe(sessions);
+  const results = await page.evaluate(() => (window as any).nativeFocusResults);
+  expect(results.length).toBeGreaterThanOrEqual(9);
+  for (const session of ['session-2','session-3','session-4']) {
+    expect(results.filter((result: any) => result.sessionId === session).slice(0,2).map((result: any) => result.phase))
+      .toEqual(['startup','restore']);
+  }
+  for (const result of results) expect(result).toMatchObject({inert:false, focused:true, covered:true, frameFocusedBeforeInput:true});
+});
+
+
+test('a stalled search return stays covered and retries the existing editor', async ({page}) => {
+  const state = await setup(page);
+  const frame = page.frames().find(frame => frame.parentFrame())!;
+  await frame.evaluate(() => {(window as any).holdRestore=true;});
+  await page.getByRole('button',{name:'Search and replace',exact:true}).click();
+  await page.getByRole('dialog',{name:'Search and replace'})
+    .getByRole('button',{name:'Close search and replace',exact:true}).click();
+  await expect(page.getByText('Loading editor tools…',{exact:true})).toBeVisible();
+  await frame.evaluate(() => window.top!.postMessage({type:'idms-editor-input-restored',
+    sessionId:(window as any).session,requestId:'old-request',ok:true},parent.location.origin));
+  await expect(page.locator('.editor-loading')).toBeVisible();
+  await page.clock.fastForward(61000);
+  await expect(page.getByRole('button',{name:'Retry restoring editor'})).toBeVisible();
+  await expect(page.locator('.editor-frame > div').first()).toHaveAttribute('inert','');
+  await frame.evaluate(() => {(window as any).holdRestore=false;});
+  await page.getByRole('button',{name:'Retry restoring editor'}).click();
+  await expect(page.locator('.editor-loading')).toHaveCount(0);
+  expect(state.starts()).toBe(1);
+  expect(await frame.evaluate(() => document.activeElement?.tagName)).toBe('TEXTAREA');
 });
