@@ -43,6 +43,12 @@ type FieldPolicy = {
   items: DocumentField[];
 };
 
+class DraftReviewCancelledError extends Error {
+  constructor() {
+    super("Draft synchronization cancelled. Your edits remain in the editor.");
+  }
+}
+
 const SKIP_REASONS: Record<string, string> = {
   in_heading: "in a heading (headings feed the table of contents)",
   in_field_result: "inside a field such as the table of contents",
@@ -665,7 +671,7 @@ export default function EditorPage() {
     if (readOnly) return draft.synchronize(true);
     const needsReview = masterEditRegions > 0 && Boolean(selectedSection);
     const confirmed = await (headingReviewRef.current?.review(action) ?? Promise.resolve(!needsReview));
-    if (!confirmed) throw new Error("Draft synchronization cancelled. Your edits remain in the editor.");
+    if (!confirmed) throw new DraftReviewCancelledError();
     const deadline = Date.now() + 15000;
     while (editorChangedRef.current) {
       if (Date.now() > deadline) throw new Error("The editor is still syncing. Keep it open and retry.");
@@ -743,7 +749,8 @@ export default function EditorPage() {
   async function saveDraftVersion(action: "stay" | "download" | "leave" = "stay") {
     if (draftOperationRef.current || !ready || !ribbonReady || fieldEditing) return;
     draftOperationRef.current = true; setSaving(true); setDraftDownloadError("");
-    if (action !== "download") setShowDraftDownload(false);
+    // Subsection review must own the dialog before publication can continue.
+    setShowDraftDownload(false);
     let publicationSucceeded = false;
     try {
       const synced = await reviewAndSyncDraft();
@@ -764,6 +771,7 @@ export default function EditorPage() {
           setPendingPublishedDownload(null); setShowDraftDownload(false);
         } else {
           setDraftDownloadError(`Version v${saved.number} was saved, but its download failed. Retry downloading that saved version.`);
+          setShowDraftDownload(true);
         }
       }
       if (action === "leave") { window.location.assign(returnTo); return; }
@@ -771,6 +779,7 @@ export default function EditorPage() {
     } catch (error) {
       const message = error instanceof Error ? error.message : "The version could not be published. Your draft is preserved.";
       setMessage(message);
+      if (error instanceof DraftReviewCancelledError) return;
       if (action === "download" && !publicationSucceeded) {
         setDraftDownloadError(`The new version was not saved, so no download started. ${message}`);
         setShowDraftDownload(true);

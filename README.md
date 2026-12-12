@@ -91,6 +91,13 @@ user choose heading levels or keep candidates as body text. Skipping explicitly 
 formatting so declined headings cannot fail subsection hierarchy validation. Saved heading
 styles still follow the server's hierarchy validation and numbering rules.
 
+**Save new version & download** closes the download picker before subsection
+review so its suggestions remain visible and clickable. Applying or skipping
+the suggestions continues the requested save and download. **Keep editing**
+cancels that action and returns to the document with its draft intact.
+Publication or download failures reopen the download picker with the error;
+retrying a download uses the already saved version.
+
 Numbered lines separated with Shift+Enter or pasted line breaks are reviewed even
 inside a longer body paragraph, including missed lines in older saved drafts.
 Confirming isolates only that line as a heading while retaining surrounding rich

@@ -181,6 +181,46 @@ test('save and download publishes once, exports that version and continues from 
   expect(state.newVersions()).toBe(1);expect(state.starts()).toBe(2);
 });
 
+for (const outcome of ['apply','skip','cancel','publication-failure','download-failure'] as const) {
+  test(`save and download hands the dialog to subsection review: ${outcome}`,async({page})=>{
+    const state=await setup(page,{reviewHeadings:true,rejectPublication:outcome==='publication-failure',failDownloadOnce:outcome==='download-failure'});
+    await state.edit();
+    await page.getByRole('button',{name:'Download clean DOCX',exact:true}).click();
+    const downloadDialog=page.getByRole('dialog',{name:'Download clean DOCX'});
+    await downloadDialog.getByRole('button',{name:'Save new version & download',exact:true}).click();
+    const review=page.getByRole('dialog',{name:'Review possible subsections'});
+    await expect(review).toBeVisible();
+    await expect(downloadDialog).toBeHidden();
+    await expect(page.getByRole('dialog')).toHaveCount(1);
+    await review.getByRole('checkbox').uncheck();
+    await review.getByRole('checkbox').check();
+    expect(state.publications()).toBe(0);
+    if(outcome==='cancel') {
+      await review.getByRole('button',{name:'Keep editing',exact:true}).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(page.getByRole('button',{name:'Save new version',exact:true})).toBeEnabled();
+      expect(state.publications()).toBe(0);expect(state.downloads).toEqual([]);
+      return;
+    }
+    const downloaded=outcome==='apply'||outcome==='skip' ? page.waitForEvent('download') : null;
+    await review.getByRole('button',{name:outcome==='skip'?'Skip suggestions and save':'Apply suggestions and save',exact:true}).click();
+    if(outcome==='publication-failure') {
+      await expect(downloadDialog.getByRole('alert')).toContainText('The new version was not saved');
+      expect(state.newVersions()).toBe(0);expect(state.downloads).toEqual([]);
+    } else if(outcome==='download-failure') {
+      await expect(downloadDialog.getByRole('alert')).toContainText('Version v2 was saved, but its download failed');
+      await expect(downloadDialog.getByRole('button',{name:'Retry download v2',exact:true})).toBeEnabled();
+      expect(state.newVersions()).toBe(1);
+    } else {
+      expect((await downloaded!).suggestedFilename()).toBe('document.docx');
+      await expect(page).toHaveURL(/versions\/v2\/edit/);
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      expect(state.downloads).toEqual(['v2']);expect(state.newVersions()).toBe(1);
+    }
+    expect(state.publications()).toBe(1);
+  });
+}
+
 test('no-change save creates no version and keeps the editor mounted',async({page})=>{
   const state=await setup(page);
   await page.getByRole('button',{name:'Save new version',exact:true}).click();
