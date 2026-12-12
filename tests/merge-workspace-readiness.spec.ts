@@ -28,6 +28,10 @@ for (const state of [
   { extraction_status: "not_started" },
   { extraction_status: "retry_wait" },
   { extraction_status: "failed" },
+  { extraction_status: "running" },
+  { extraction_status: "running", outline_ready: false },
+  { extraction_status: "failed", outline_ready: true },
+  { extraction_status: "retry_wait", outline_ready: true },
 ]) {
   test(`merge workspace stays disabled for an incomplete document: ${JSON.stringify(state)}`, async ({
     page,
@@ -117,6 +121,38 @@ test("starting another upload immediately disables the merge workspace", async (
     finishUpload();
   }
   await expect(page.getByText("source.docx", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: /Open merge workspace/ }),
+  ).toBeVisible();
+});
+
+test("published heading labels open the merge workspace while deep extraction finishes", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/**", (route) =>
+    route.fulfill({
+      json: new URL(route.request().url()).pathname.endsWith("/documents")
+        ? [
+            readyDocument,
+            {
+              ...readyDocument,
+              id: "source",
+              filename: "source.docx",
+              role: "master_candidate",
+              extraction_status: "running",
+              extraction_stage: "validating",
+              outline_ready: true,
+            },
+          ]
+        : project,
+    }),
+  );
+  await page.goto("/projects/project");
+  await expect(
+    page.getByText(
+      "Outline ready — deep extraction finishing in the background",
+    ),
+  ).toBeVisible();
   await expect(
     page.getByRole("link", { name: /Open merge workspace/ }),
   ).toBeVisible();
