@@ -27,10 +27,10 @@ test("a late field plugin never turns a ready document into a retry error", asyn
   }));
   await page.clock.install();
   await page.goto("/documents/doc/versions/version/edit?mode=edit&initialMerge=1");
-  await expect(page.getByText("Preparing editor tools…")).toBeVisible();
+  await expect(page.getByText("Loading editor tools…", {exact: true})).toBeVisible();
 
   await page.clock.fastForward(65_000);
-  await expect(page.getByText("Preparing editor tools…")).toBeVisible();
+  await expect(page.getByText("Loading editor tools…", {exact: true})).toBeVisible();
   await expect(page.getByRole("button", { name: "Retry" })).toHaveCount(0);
 
   await page.evaluate(() => window.postMessage({ type: "idms-fields-ready", sessionId: "slow-session", editable: true }, location.origin));

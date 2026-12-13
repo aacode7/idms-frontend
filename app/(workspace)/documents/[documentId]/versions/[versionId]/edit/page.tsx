@@ -165,6 +165,7 @@ export default function EditorPage() {
   const editorEverChangedRef = useRef(false);
   const editorRevisionRef = useRef(0);
   const changeCheckCapableRef = useRef(false);
+  const captionMarkersRef = useRef(false);
   const changeCheckRef = useRef<{
     id: string;
     resolve: (changed: boolean | undefined) => void;
@@ -213,6 +214,7 @@ export default function EditorPage() {
     timer: ReturnType<typeof setTimeout>;
     resolve: (url: string) => void;
     reject: (error: Error) => void;
+    markersOnly?: boolean;
   } | null>(null);
   const fieldEditing = inputRestoring || Boolean(inputRestoreError) || fieldValueEditing || headingEditing || searchOpen || searchOpening || Boolean(searchReplacementVersion) || Boolean(draftTransitionError);
   const headingReviewRef = useRef<SectionHeadingReview>(null);
@@ -239,6 +241,9 @@ export default function EditorPage() {
   const draft = useEditorDraft({
     api, session: () => sessionRef.current, snapshot: () => readOnly ? Promise.resolve(null) : exportDraftSnapshot(),
     backgroundSnapshot: () => !readOnly,
+    prepareBackgroundSnapshot: async () => {
+      if (captionMarkersRef.current) await exportDraftSnapshot(true);
+    },
     metadata: () => ({description: changeSummary, filename: mergedDocumentName}),
     canAutosave: () => ready && ribbonReady && !saving && !draftOperationRef.current && !editorChangedRef.current && !fieldEditing && !inserting && !tocUpdating,
   });
@@ -283,8 +288,26 @@ export default function EditorPage() {
   const focusPreparing = editorFocusAllowed && !searchOpen;
   const editorCovered = !ready || !ribbonReady || saving || searchOpening ||
     Boolean(searchReplacementVersion) || Boolean(draftTransitionError) || inputRestoring || Boolean(inputRestoreError);
-  const editorInert = !ready || Boolean(editorLoadError) || Boolean(draftTransitionError) ||
+  // A transition timeout keeps the cover, but must still allow the current
+  // plugin's focus handshake to complete and recover without losing its session.
+  const editorInert = !ready || Boolean(editorLoadError) ||
     Boolean(inputRestoreError) || searchOpen || (!focusPreparing && editorCovered);
+
+  useEffect(() => {
+    if (!ready || !ribbonReady) return;
+    const currentVersion = editorReadinessRef.current.versionId;
+    if (draftTransitionError && draftTransitionRef.current?.version === currentVersion) {
+      draftTransitionRef.current = null;
+      setDraftTransitionError("");
+      prepareTransitionInput();
+    }
+    if (replacementReopenError && searchReplacementVersion === currentVersion) {
+      draftTransitionRef.current = null;
+      setReplacementReopenError("");
+      setSearchReplacementVersion("");
+      prepareTransitionInput();
+    }
+  }, [draftTransitionError, replacementReopenError, searchReplacementVersion, ready, ribbonReady]);
 
   useEffect(() => {
     if (!ready || !editorFocusAllowed || !editorFocusBridge.current || editorInert) return;
@@ -364,6 +387,7 @@ export default function EditorPage() {
       editorEverChangedRef.current = false;
       editorRevisionRef.current = 0;
       changeCheckCapableRef.current = false;
+      captionMarkersRef.current = false;
       editorReadinessRef.current = { versionId, document: false, tools: false, sectionRequired: false };
       setSavedVersionId("");
       // The server validates the requested section and returns its authoritative
@@ -654,7 +678,7 @@ export default function EditorPage() {
     return () => { disposed = true; };
   }, [documentId, mode]);
 
-  function exportDraftSnapshot(): Promise<string> {
+  function exportDraftSnapshot(markersOnly = false): Promise<string> {
     if (!fieldBridge.current) return Promise.reject(new Error("The editor snapshot tools are not ready. Keep the editor open."));
     return new Promise((resolve, reject) => {
       const id = `draft-${Date.now()}-${Math.random()}`;
@@ -662,8 +686,9 @@ export default function EditorPage() {
         exportPendingRef.current = null;
         reject(new Error("The editor snapshot was not ready in time. Your draft remains open."));
       }, 90000);
-      exportPendingRef.current = {id, timer, resolve, reject};
-      fieldBridge.current!.postMessage({type: "idms-editor-export-request", sessionId: sessionRef.current, requestId: id}, window.location.origin);
+      exportPendingRef.current = {id, timer, resolve, reject, markersOnly};
+      fieldBridge.current!.postMessage({type: markersOnly ? "idms-editor-caption-markers" : "idms-editor-export-request",
+        sessionId: sessionRef.current, requestId: id}, window.location.origin);
     });
   }
 
@@ -722,7 +747,16 @@ export default function EditorPage() {
     const target = draftTransitionRef.current;
     if (!target || draftOperationRef.current) return;
     draftOperationRef.current = true; setSaving(true);
-    try { await transitionDraftEditor(target.version, target.draft, target.section); }
+    try {
+      if (sessionRef.current && !editorLoadError && editorReadinessRef.current.document &&
+          editorReadinessRef.current.versionId === target.version) {
+        setDraftTransitionError("");
+        requestEditorTools(holder.current, sessionRef.current);
+        await waitForSearchReadiness(target.version);
+        prepareTransitionInput();
+        draftTransitionRef.current = null;
+      } else await transitionDraftEditor(target.version, target.draft, target.section);
+    }
     catch (error) { setDraftTransitionError(error instanceof Error ? error.message : "The saved draft could not be opened."); }
     finally { draftOperationRef.current = false; setSaving(false); }
   }
@@ -975,8 +1009,8 @@ export default function EditorPage() {
     return new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
         searchReadyRef.current = null;
-        reject(new Error("The saved document is still loading. Wait for the editor tools, then open Search and replace again."));
-      }, 90000);
+        reject(new Error("The document is taking longer to prepare. You can keep waiting or retry opening the editor."));
+      }, 300000);
       searchReadyRef.current = { versionId: id, resolve, reject, timer };
     });
   }
@@ -1038,7 +1072,13 @@ export default function EditorPage() {
     try {
       // Replacement changes the source behind the editor. Keep its confirmation
       // until Done/Close, then open the updated draft or legacy version once.
-      if (draft.current.current) await transitionDraftEditor(versionId, draft.current.current.draft_id);
+      if (replacementReopenError && sessionRef.current && !editorLoadError &&
+          editorReadinessRef.current.document && editorReadinessRef.current.versionId === searchReplacementVersion) {
+        requestEditorTools(holder.current, sessionRef.current);
+        await waitForSearchReadiness(searchReplacementVersion);
+        prepareTransitionInput();
+        draftTransitionRef.current = null;
+      } else if (draft.current.current) await transitionDraftEditor(versionId, draft.current.current.draft_id);
       else await reopenSearchVersion(searchReplacementVersion);
       setSearchReplacementVersion("");
     } catch (error) {
@@ -1428,6 +1468,7 @@ export default function EditorPage() {
         const firstReady = !editorReadinessRef.current.tools;
         fieldBridge.current = event.source as Window;
         changeCheckCapableRef.current = data.changeCheck === true;
+        captionMarkersRef.current = data.captionMarkers === true;
         setRibbonReady(true);
         editorReadinessRef.current.tools = true;
         if (firstReady && editorReadinessRef.current.document)
@@ -1442,12 +1483,14 @@ export default function EditorPage() {
       if (data.type === "idms-editor-readiness-error" && event.source && !editorReadinessRef.current.tools) {
         setEditorLoadError("The document is still busy preparing editing. Retry opening the editor; your saved draft is preserved.");
       }
-      if (data.type === "idms-editor-export-result" && event.source === fieldBridge.current &&
+      if ((data.type === "idms-editor-export-result" || data.type === "idms-editor-caption-markers-result") && event.source === fieldBridge.current &&
           data.requestId === exportPendingRef.current?.id) {
         const pending = exportPendingRef.current!;
+        if (data.type !== (pending.markersOnly ? "idms-editor-caption-markers-result" : "idms-editor-export-result")) return;
         clearTimeout(pending.timer);
         exportPendingRef.current = null;
-        if (data.ok && typeof data.url === "string") pending.resolve(data.url);
+        if (data.ok && pending.markersOnly) pending.resolve("");
+        else if (data.ok && typeof data.url === "string") pending.resolve(data.url);
         else pending.reject(new Error("The editor could not prepare its current snapshot. Your draft remains open; please retry."));
       }
       if (event.source === fieldBridge.current && data.type === "idms-editor-input") {

@@ -1,6 +1,6 @@
 import {test, expect, type Page} from '@playwright/test';
 
-async function setup(page: Page, {reject = false, holdCheckpoint = false, fieldless = false, rejectPublication = false, failDownloadOnce = false, reviewHeadings = false} = {}) {
+async function setup(page: Page, {reject = false, holdCheckpoint = false, fieldless = false, rejectPublication = false, failDownloadOnce = false, reviewHeadings = false, holdTransitionReady = false, captionMarkers = false, holdCaptionMarkers = false} = {}) {
   let nextDraft = 0, starts = 0, checkpoints = 0, publications = 0, newVersions = 0, sectionLoads = 0;
   let pendingEdits = false, activeRequests = 0, peakRequests = 0, autosaves = 0, exports = 0;
   let release: (() => void) | undefined;
@@ -86,10 +86,15 @@ async function setup(page: Page, {reject = false, holdCheckpoint = false, fieldl
               inert:window.top.document.querySelector('.editor-frame > div').inert,
               focused:document.activeElement===input,
               covered:!!window.top.document.querySelector('.editor-loading')},parent.location.origin);
-            if(initial) {initial=false;window.top.postMessage({type:'idms-fields-ready',sectionReady:true,sessionId:session,editable:true,subsections:true,changeCheck:true},parent.location.origin)}
+            if(initial) {initial=false;if(!${holdTransitionReady} || session==='session-1') window.top.postMessage({type:'idms-fields-ready',sectionReady:true,sessionId:session,editable:true,subsections:true,changeCheck:true,captionMarkers:${captionMarkers}},parent.location.origin)}
             else if(restoring && !window.holdRestore) {window.top.postMessage({type:'idms-editor-input-restored',sessionId:session,requestId:restoring,ok:true},parent.location.origin);restoring=null}
           }
           if(d.type==='idms-editor-export-request') window.top.postMessage({type:'idms-editor-export-result',sessionId:session,requestId:d.requestId,ok:true,url:'http://onlyoffice/cache/files/data/'+session+'_test/output.docx'},parent.location.origin);
+          if(d.type==='idms-editor-caption-markers') {
+            window.top.captionMarkerPreparations=(window.top.captionMarkerPreparations||0)+1;
+            window.captionRequest=d;
+            if(!${holdCaptionMarkers}) window.top.postMessage({type:'idms-editor-caption-markers-result',sessionId:session,requestId:d.requestId,ok:true},parent.location.origin);
+          }
           if(d.type==='idms-section-headings-scan') window.top.postMessage({type:'idms-section-headings-result',sessionId:session,requestId:d.requestId,ok:true,items:${reviewHeadings ? "[{paragraphId:'new-heading',text:'9.9 Added child',level:2}]" : "[]"}},parent.location.origin);
           if(d.type==='idms-section-headings-apply') {
             window.top.postMessage({type:'idms-editor-input',sessionId:session},parent.location.origin);
@@ -408,4 +413,104 @@ test('a stalled search return stays covered and retries the existing editor', as
   await expect(page.locator('.editor-loading')).toHaveCount(0);
   expect(state.starts()).toBe(1);
   expect(await frame.evaluate(() => document.activeElement?.tagName)).toBe('TEXTAREA');
+});
+
+test('a slow section transition keeps waiting past 90 seconds and recovers after its timeout', async ({page}) => {
+  const state=await setup(page,{holdTransitionReady:true});
+  await page.getByRole('combobox',{name:'Editable section',exact:true}).selectOption('heading-3');
+  await expect.poll(()=>state.starts()).toBe(2);
+  await expect.poll(()=>page.evaluate(()=>(window as any).nativeFocusResults.some((r:any)=>r.sessionId==='session-2'))).toBe(true);
+  await page.clock.fastForward(95_000);
+  await expect(page.getByRole('button',{name:'Retry opening editor'})).toHaveCount(0);
+  await expect(page.locator('.editor-loading')).toBeVisible();
+  await page.clock.fastForward(210_000);
+  await expect(page.getByRole('button',{name:'Retry opening editor'})).toBeVisible();
+  // The timeout cover must allow native focus to finish; it cannot make the
+  // iframe inert and permanently prevent the late tools-ready signal.
+  await expect(page.locator('.editor-frame > div').first()).not.toHaveAttribute('inert','');
+  const frame=page.frames().find(frame=>frame.parentFrame())!;
+  await frame.evaluate(()=>window.top!.postMessage({type:'idms-fields-ready',sessionId:'old-session',sectionReady:true},parent.location.origin));
+  await expect(page.getByRole('button',{name:'Retry opening editor'})).toBeVisible();
+  await frame.evaluate(()=>window.top!.postMessage({type:'idms-fields-ready',sessionId:(window as any).session,sectionReady:false},parent.location.origin));
+  await expect(page.getByRole('button',{name:'Retry opening editor'})).toBeVisible();
+  await frame.evaluate(()=>window.top!.postMessage({type:'idms-fields-ready',sessionId:(window as any).session,sectionReady:true,editable:true,subsections:true},parent.location.origin));
+  await expect(page.locator('.editor-loading')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Save new version',exact:true})).toBeEnabled();
+  expect(state.starts()).toBe(2);
+  expect(state.publications()).toBe(0);
+  expect(await frame.evaluate(()=>document.activeElement?.tagName)).toBe('TEXTAREA');
+});
+
+test('retrying a section readiness timeout reconnects to the current editor', async ({page}) => {
+  const state=await setup(page,{holdTransitionReady:true});
+  await page.getByRole('combobox',{name:'Editable section',exact:true}).selectOption('heading-3');
+  await expect.poll(()=>state.starts()).toBe(2);
+  await page.clock.fastForward(305_000);
+  await page.getByRole('button',{name:'Retry opening editor'}).click();
+  await expect(page.getByRole('button',{name:'Retry opening editor'})).toHaveCount(0);
+  const frame=page.frames().find(frame=>frame.parentFrame())!;
+  await frame.evaluate(()=>window.top!.postMessage({type:'idms-fields-ready',sessionId:(window as any).session,sectionReady:true,editable:true,subsections:true},parent.location.origin));
+  await expect(page.locator('.editor-loading')).toHaveCount(0);
+  expect(state.starts()).toBe(2);
+  expect(state.publications()).toBe(0);
+});
+
+test('late tools after publication recover the saved version without publishing again', async ({page}) => {
+  const state=await setup(page,{holdTransitionReady:true});
+  await state.edit();
+  await page.getByRole('button',{name:'Save new version',exact:true}).click();
+  await expect(page).toHaveURL(/versions\/v2\/edit/);
+  await expect.poll(()=>state.starts()).toBe(2);
+  await expect.poll(()=>page.evaluate(()=>(window as any).nativeFocusResults.some((r:any)=>r.sessionId==='session-2'))).toBe(true);
+  await page.clock.fastForward(305_000);
+  await expect(page.getByRole('button',{name:'Retry opening editor'})).toBeVisible();
+  const frame=page.frames().find(frame=>frame.parentFrame())!;
+  await frame.evaluate(()=>window.top!.postMessage({type:'idms-fields-ready',sessionId:(window as any).session,sectionReady:true,editable:true,subsections:true},parent.location.origin));
+  await expect(page.locator('.editor-loading')).toHaveCount(0);
+  await expect(page.getByRole('status',{name:'Draft status'})).toContainText('based on v2');
+  expect(state.starts()).toBe(2);
+  expect(state.publications()).toBe(1);
+  expect(state.newVersions()).toBe(1);
+});
+
+for (const retry of [false,true]) test(`a saved replacement recovers its late editor tools${retry ? ' after retry' : ' automatically'}`, async ({page}) => {
+  const state=await setup(page,{holdTransitionReady:true});
+  await page.getByRole('button',{name:'Search and replace',exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:'Search and replace'});
+  await dialog.getByLabel('Find',{exact:true}).fill('needle');
+  await page.clock.fastForward(500);
+  await dialog.getByLabel('Replace with',{exact:true}).fill('updated');
+  await dialog.getByRole('button',{name:'Replace all 2 occurrences',exact:true}).click();
+  await dialog.getByRole('button',{name:'Confirm replacement',exact:true}).click();
+  await dialog.getByRole('button',{name:'Done',exact:true}).click();
+  await expect.poll(()=>state.starts()).toBe(2);
+  await expect.poll(()=>page.evaluate(()=>(window as any).nativeFocusResults.some((r:any)=>r.sessionId==='session-2'))).toBe(true);
+  await page.clock.fastForward(305_000);
+  await expect(page.getByRole('button',{name:'Retry opening saved version'})).toBeVisible();
+  if(retry) await page.getByRole('button',{name:'Retry opening saved version'}).click();
+  const frame=page.frames().find(frame=>frame.parentFrame())!;
+  await frame.evaluate(()=>window.top!.postMessage({type:'idms-fields-ready',sessionId:(window as any).session,sectionReady:true,editable:true,subsections:true},parent.location.origin));
+  await expect(page.locator('.editor-loading')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Save new version',exact:true})).toBeEnabled();
+  expect(state.starts()).toBe(2);
+  expect(state.publications()).toBe(0);
+});
+
+test('indexed-document autosave waits for caption markers without exporting or covering the editor',async({page})=>{
+  const state=await setup(page,{captionMarkers:true,holdCaptionMarkers:true});
+  await state.edit();
+  await page.clock.fastForward(15_000);
+  await expect.poll(()=>page.evaluate(()=>(window as any).captionMarkerPreparations)).toBe(1);
+  expect(state.autosaves()).toBe(0);
+  await expect(page.locator('.editor-loading')).toHaveCount(0);
+  const frame=page.frames().find(frame=>frame.parentFrame())!;
+  await frame.evaluate(()=>window.top!.postMessage({type:'idms-editor-caption-markers-result',sessionId:'old-session',requestId:(window as any).captionRequest.requestId,ok:true},parent.location.origin));
+  expect(state.autosaves()).toBe(0);
+  await frame.evaluate(()=>window.top!.postMessage({type:'idms-editor-caption-markers-result',sessionId:(window as any).session,requestId:(window as any).captionRequest.requestId,ok:true},parent.location.origin));
+  await expect.poll(()=>state.autosaves()).toBe(1);
+  await expect(page.getByRole('status',{name:'Draft status'})).toContainText('Draft saved');
+  expect(state.exports()).toBe(0);
+  await page.getByRole('button',{name:'Save new version',exact:true}).click();
+  await expect.poll(()=>state.publications()).toBe(1);
+  expect(state.exports()).toBe(0);
 });

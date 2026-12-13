@@ -26,6 +26,7 @@ export function useEditorDraft(options: {
   session: () => string;
   snapshot: () => Promise<string | null>;
   backgroundSnapshot: () => boolean;
+  prepareBackgroundSnapshot?: () => Promise<void>;
   metadata: () => { description: string; filename: string };
   canAutosave: () => boolean;
 }) {
@@ -90,6 +91,7 @@ export function useEditorDraft(options: {
         // ONLYOFFICE's browser export displays a download modal. Background
         // saves use its server callback; explicit operations may export freshly.
         const snapshot = force && contentChanged ? await callbacks.current.snapshot() : null;
+        if (background) await callbacks.current.prepareBackgroundSnapshot?.();
         const result: DraftState = await draftRequest(`${callbacks.current.api}/editor-sessions/${session}/${background ? "draft-autosave" : snapshot ? "draft-checkpoint" : "draft-metadata"}`, {
           snapshot_url: snapshot, expected_revision: start.draft_revision,
           ...callbacks.current.metadata(),
