@@ -34,6 +34,8 @@ export type Document = {
   extraction_error_code?: string | null;
   extraction_validated_records?: number | null;
   extraction_total_records?: number | null;
+  /** Heading labels are published; merging and editing need no further parse. */
+  outline_ready?: boolean;
   version_id: string;
   created_at: string;
 };

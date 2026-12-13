@@ -265,7 +265,9 @@ export default function ProjectWorkspacePage() {
       (document) =>
         ["uploaded", "completed"].includes(document.status) &&
         document.analysis_status === "completed" &&
-        document.extraction_status === "completed",
+        (document.extraction_status === "completed" ||
+          (document.outline_ready === true &&
+            document.extraction_status === "running")),
     );
   const analysisLabel = (document: Document) => {
     if (document.extraction_status === "queued")
@@ -283,6 +285,12 @@ export default function ProjectWorkspacePage() {
         ? "Deep extraction exceeds the supported size or complexity limits"
         : "Deep extraction failed — inspect extraction for details";
     }
+    if (
+      document.extraction_status === "running" &&
+      document.outline_ready === true &&
+      document.analysis_status === "completed"
+    )
+      return "Outline ready — deep extraction finishing in the background";
     if (document.extraction_status === "running") {
       if (
         document.extraction_stage === "validating" &&
