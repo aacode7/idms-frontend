@@ -312,7 +312,22 @@ export default function EditorPage() {
   useEffect(() => {
     if (!ready || !editorFocusAllowed || !editorFocusBridge.current || editorInert) return;
     const target = editorFocusBridge.current, sessionId = sessionRef.current;
-    const frame = requestAnimationFrame(() => {
+    let frame: number | undefined;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let stopped = false;
+    function schedule() {
+      if (stopped) return;
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      if (retry !== undefined) clearTimeout(retry);
+      frame = requestAnimationFrame(focus);
+    }
+    function focus() {
+      if (stopped || sessionRef.current !== sessionId) return;
+      // Native startup/modal cleanup can undo the first focus attempt. Keep
+      // the same handoff alive until it is acknowledged, and retry immediately
+      // when the browser returns to this document. No editor is recreated.
+      retry = setTimeout(schedule, 250);
+      if (document.hidden) return;
       // Check the committed DOM, not just a readiness flag. An inert iframe
       // cannot focus its native input even when its document has rendered.
       if (!holder.current || holder.current.inert || document.querySelector("dialog[open]")) return;
@@ -323,9 +338,44 @@ export default function EditorPage() {
       editorFrame?.contentWindow?.focus();
       target.postMessage({type: "idms-editor-focus-allowed", sessionId,
         anchor: query.get("anchor") || ""}, window.location.origin);
-    });
-    return () => cancelAnimationFrame(frame);
+    }
+    window.addEventListener("focus", schedule);
+    document.addEventListener("visibilitychange", schedule);
+    schedule();
+    return () => {
+      stopped = true;
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      if (retry !== undefined) clearTimeout(retry);
+      window.removeEventListener("focus", schedule);
+      document.removeEventListener("visibilitychange", schedule);
+    };
   }, [ready, editorFocusAllowed, editorInert, query]);
+
+  useEffect(() => {
+    if (!inputRestoreError) return;
+    let wasBackground = document.hidden || !document.hasFocus();
+    function background() {
+      if (document.hidden || !document.hasFocus()) wasBackground = true;
+    }
+    function recover() {
+      if (document.hidden || !document.hasFocus()) { wasBackground = true; return; }
+      // Focusing/covering an iframe also emits focus events. Only an actual
+      // return from a background document may retry an expired handoff.
+      if (!wasBackground) return;
+      wasBackground = false;
+      setEditorFocusAllowed(false);
+      setInputRestoreError("");
+      setInputRestoring(true);
+    }
+    window.addEventListener("blur", background);
+    window.addEventListener("focus", recover);
+    document.addEventListener("visibilitychange", recover);
+    return () => {
+      window.removeEventListener("blur", background);
+      window.removeEventListener("focus", recover);
+      document.removeEventListener("visibilitychange", recover);
+    };
+  }, [inputRestoreError]);
 
   useEffect(() => {
     if (!editorCovered && editorFocusAllowed) setEditorFocusAllowed(false);

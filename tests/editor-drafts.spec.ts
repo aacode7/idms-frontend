@@ -1,6 +1,6 @@
 import {test, expect, type Page} from '@playwright/test';
 
-async function setup(page: Page, {reject = false, holdCheckpoint = false, fieldless = false, rejectPublication = false, failDownloadOnce = false, reviewHeadings = false, holdTransitionReady = false, captionMarkers = false, holdCaptionMarkers = false} = {}) {
+async function setup(page: Page, {reject = false, holdCheckpoint = false, fieldless = false, rejectPublication = false, failDownloadOnce = false, reviewHeadings = false, holdTransitionReady = false, captionMarkers = false, holdCaptionMarkers = false, loseRestoreFocusOnce = false} = {}) {
   let nextDraft = 0, starts = 0, checkpoints = 0, publications = 0, newVersions = 0, sectionLoads = 0;
   let pendingEdits = false, activeRequests = 0, peakRequests = 0, autosaves = 0, exports = 0;
   let release: (() => void) | undefined;
@@ -81,6 +81,12 @@ async function setup(page: Page, {reject = false, holdCheckpoint = false, fieldl
             window.top.postMessage({type:'idms-editor-focus-request',sessionId:session},parent.location.origin);
           }
           if(d.type==='idms-editor-focus-allowed') {
+            if(restoring && ${loseRestoreFocusOnce} && !window.lostRestoreFocus) {
+              window.lostRestoreFocus=true;
+              window.top.document.body.tabIndex=-1;
+              window.top.document.body.focus();
+              return;
+            }
             var frameFocusedBeforeInput=document.hasFocus();var input=document.querySelector('textarea');input.focus();
             window.top.postMessage({type:'test-native-focus',sessionId:session,phase:restoring?'restore':'startup',frameFocusedBeforeInput:frameFocusedBeforeInput,
               inert:window.top.document.querySelector('.editor-frame > div').inert,
@@ -394,6 +400,18 @@ test('section switches and search returns hand focus to a non-inert editor under
 });
 
 
+test('a section handoff recovers when the browser loses its first focus attempt', async ({page}) => {
+  const state = await setup(page, {loseRestoreFocusOnce:true});
+  await page.getByRole('combobox', {name:'Editable section'}).selectOption('heading-3');
+  await expect.poll(() => state.starts()).toBe(2);
+  await expect(page.locator('.editor-loading')).toHaveCount(0);
+  const frame = page.frames().find(frame => frame.parentFrame())!;
+  expect(await frame.evaluate(() => (window as any).lostRestoreFocus)).toBe(true);
+  expect(await frame.evaluate(() => document.activeElement?.tagName)).toBe('TEXTAREA');
+  expect(state.starts()).toBe(2);
+  expect(state.publications()).toBe(0);
+});
+
 test('a stalled search return stays covered and retries the existing editor', async ({page}) => {
   const state = await setup(page);
   const frame = page.frames().find(frame => frame.parentFrame())!;
@@ -413,6 +431,43 @@ test('a stalled search return stays covered and retries the existing editor', as
   await expect(page.locator('.editor-loading')).toHaveCount(0);
   expect(state.starts()).toBe(1);
   expect(await frame.evaluate(() => document.activeElement?.tagName)).toBe('TEXTAREA');
+});
+
+test('returning from the background recovers a timed-out handoff without losing edits', async ({page}) => {
+  const state = await setup(page);
+  const frame = page.frames().find(frame => frame.parentFrame())!;
+  await frame.evaluate(() => {
+    (window as any).holdRestore=true;
+    const input=document.querySelector('textarea')!;
+    input.value='preserved edit';input.setSelectionRange(3,3);
+  });
+  await page.getByRole('button',{name:'Search and replace',exact:true}).click();
+  await page.getByRole('dialog',{name:'Search and replace'})
+    .getByRole('button',{name:'Close search and replace',exact:true}).click();
+  await expect(page.locator('.editor-loading')).toBeVisible();
+  await expect.poll(() => frame.evaluate(() => (window as any).restoring)).not.toBeNull();
+  await page.clock.fastForward(61000);
+  await expect(page.getByRole('button',{name:'Retry restoring editor'})).toBeVisible();
+  // Headless Chromium keeps every page focused, even after bringToFront on
+  // another tab. Supply the OS focus state with the corresponding events.
+  await page.evaluate(() => {
+    (window as any).foreground=false;
+    const hasFocus=document.hasFocus.bind(document);
+    Object.defineProperty(document,'hasFocus',{value:() => (window as any).foreground && hasFocus(),configurable:true});
+    window.dispatchEvent(new Event('blur'));
+  });
+  await frame.evaluate(() => {(window as any).holdRestore=false;});
+  await page.evaluate(() => {
+    (window as any).foreground=true;
+    window.dispatchEvent(new Event('focus'));
+  });
+  await expect(page.locator('.editor-loading')).toHaveCount(0);
+  expect(state.starts()).toBe(1);
+  expect(state.publications()).toBe(0);
+  expect(await frame.evaluate(() => {
+    const input=document.querySelector('textarea')!;
+    return {value:input.value,start:input.selectionStart,end:input.selectionEnd,focused:document.activeElement===input};
+  })).toEqual({value:'preserved edit',start:3,end:3,focused:true});
 });
 
 test('a slow section transition keeps waiting past 90 seconds and recovers after its timeout', async ({page}) => {
