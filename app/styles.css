@@ -116,11 +116,11 @@ body {
   display: block;
 }
 .version-row strong {
-  font-size: 0.82rem;
+  font-size: 1.1rem;
 }
 .version-row small {
   color: var(--muted);
-  font-size: 0.72rem;
+  font-size: 0.95rem;
   margin-top: 5px;
 }
 .document-pane {
@@ -2654,8 +2654,8 @@ small {
   color: #080b26;
 }
 .studio-home svg {
-  width: 23px;
-  height: 23px;
+  width: 28px;
+  height: 28px;
   flex-shrink: 0;
 }
 .studio-home .dashboard-topbar {
@@ -2701,8 +2701,8 @@ small {
 .studio-home .topbar-icon {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 40px;
+  height: 40px;
   border: 1px solid #d6dfef;
   border-radius: 50%;
   color: #0c1a43;
@@ -2710,25 +2710,25 @@ small {
   text-decoration: none;
 }
 .studio-home .dashboard-avatar {
-  width: 32px;
-  height: 32px;
+  width: 40px;
+  height: 40px;
   background: #213e6c;
   color: white;
-  font-size: 13px;
+  font-size: 15px;
 }
 .studio-home .dashboard-welcome {
   margin: 24px 0 20px;
   padding: 0;
 }
 .studio-home .dashboard-welcome .eyebrow {
-  font-size: 12px;
+  font-size: 14px;
   color: #4a587c;
   letter-spacing: 0.025em;
   margin: 0 0 6px;
 }
 .studio-home .dashboard-welcome h1 {
   color: #080b26;
-  font-size: clamp(30px, 3.4vw, 38px);
+  font-size: clamp(36px, 3.4vw, 46px);
   letter-spacing: -1.2px;
   line-height: 1.2;
   margin: 0 0 6px;
@@ -2737,7 +2737,7 @@ small {
   color: #35415e;
   font-size: 14px;
   line-height: 1.5;
-  max-width: 650px;
+  max-width: 800px;
   margin: 0;
 }
 .studio-home .dashboard-grid {
@@ -2764,20 +2764,20 @@ small {
   place-items: center;
   color: #0037b1;
   background: #e6efff;
-  width: 58px;
-  height: 58px;
+  width: 70px;
+  height: 70px;
   border-radius: 12px;
   flex-shrink: 0;
 }
 .studio-card-icon svg {
-  width: 31px;
-  height: 31px;
+  width: 40px;
+  height: 40px;
 }
 .studio-home .project-creator .studio-card-icon {
   background: #dce8ff;
 }
 .studio-home .dashboard-card h2 {
-  font-size: 21px;
+  font-size: 24px;
   color: #080b26;
   letter-spacing: -0.55px;
   margin: 2px 0 6px;
@@ -2786,9 +2786,9 @@ small {
 .studio-card-intro p {
   font-size: 13px;
   color: #35415e;
-  line-height: 1.4;
+  line-height: 1.5;
   margin: 0;
-  max-width: 425px;
+  max-width: 560px;
 }
 .studio-home .project-creator label {
   display: block;
@@ -2838,8 +2838,8 @@ small {
   margin-top: 21px;
 }
 .studio-outline-button svg {
-  width: 20px;
-  height: 20px;
+  width: 25px;
+  height: 25px;
   color: #002677;
 }
 .studio-workflow {
@@ -2866,12 +2866,14 @@ small {
   display: flex;
   align-items: center;
   gap: 12px;
-  font-size: 18px;
+  font-size: 22px;
   color: #0a1024;
   letter-spacing: -0.4px;
   margin: 0;
 }
 .studio-home .project-count {
+  font-size: 14px;
+  padding: 6px 12px;
   border-color: #cedfff;
   background: #edf4ff;
   color: #0038a7;
@@ -2885,13 +2887,14 @@ small {
 }
 .studio-home .workflow-steps li {
   position: relative;
-  grid-template-columns: 27px 1fr;
+  grid-template-columns: 34px minmax(0, 1fr);
   gap: 14px;
   padding-right: 15px;
 }
 .studio-home .workflow-steps .step-number {
-  width: 27px;
-  height: 27px;
+  width: 34px;
+  height: 34px;
+  font-size: 18px;
   border: 0;
   border-radius: 50%;
   background: #d5e4ff;
@@ -2950,12 +2953,15 @@ small {
   background: none;
   color: #0044c5;
   padding: 0;
-  font-size: 12px;
+  font-size: 16px;
+  min-height: 44px;
+  white-space: nowrap;
+  flex-shrink: 0;
   box-shadow: none;
 }
 .studio-view-all svg {
-  width: 16px;
-  height: 16px;
+  width: 22px;
+  height: 22px;
 }
 .studio-home .project-list {
   display: grid;
@@ -2977,14 +2983,14 @@ small {
 }
 .studio-home .project-open {
   display: grid;
-  grid-template-columns: 46px minmax(0, 1fr);
+  grid-template-columns: 56px minmax(0, 1fr);
   column-gap: 14px;
 }
 .studio-home .project-file-icon {
   grid-column: 1;
   grid-row: 1 / 4;
-  width: 44px;
-  height: 44px;
+  width: 54px;
+  height: 54px;
   margin: 0;
   border-radius: 11px;
   background: #eaf2ff;
@@ -3017,8 +3023,8 @@ small {
   color: #344462;
 }
 .studio-home .project-meta > svg {
-  width: 15px;
-  height: 15px;
+  width: 20px;
+  height: 20px;
 }
 .studio-home .project-meta b {
   font-weight: 400;
@@ -3031,9 +3037,13 @@ small {
   border: 1px solid #c6d3ef;
   border-radius: 10px;
   color: #003caf;
-  padding: 6px 12px;
-  font-size: 12px;
-  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  min-height: 46px;
+  padding: 10px 18px;
+  font-size: 16px;
+  font-weight: 600;
+  background: #edf3ff;
 }
 .merge-ready-check {
   display: inline-grid;
@@ -3051,7 +3061,7 @@ small {
   color: #495c83;
 }
 .studio-home .feedback {
-  font-size: 12px;
+  font-size: 16px;
   margin-bottom: 0;
 }
 @media (min-width: 1440px) {
@@ -3116,11 +3126,12 @@ small {
     gap: 12px;
   }
   .studio-card-icon {
-    width: 44px;
-    height: 44px;
+    width: 52px;
+    height: 52px;
   }
+  .studio-card-icon svg { width: 32px; height: 32px; }
   .studio-home .dashboard-card h2 {
-    font-size: 18px;
+    font-size: 22px;
   }
   .project-create-row {
     flex-direction: column;
@@ -3263,12 +3274,13 @@ small {
   margin: 0;
 }
 .project-studio .grid {
-  grid-template-columns: 1.3fr 1fr;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
   gap: 18px;
   align-items: stretch;
   margin: 0;
 }
 .project-studio .panel {
+  min-width: 0;
   position: relative;
   background: #fdfdff;
   color: #101336;
@@ -3507,13 +3519,16 @@ small {
   align-items: center;
   gap: 13px;
   background: #f1f3ff;
-  padding: 10px 14px;
+  padding: 16px 20px;
+  flex-wrap: wrap;
 }
 .version-document-heading svg {
   color: #003dff;
 }
 .project-studio .version-document-heading strong {
-  font-size: 13px;
+  font-size: 18px;
+  line-height: 1.5;
+  min-width: 0;
   color: #131a3a;
   overflow-wrap: anywhere;
   flex: 1;
@@ -3521,11 +3536,11 @@ small {
 .project-studio .version-history-count {
   text-decoration: none;
   margin: 0;
-  font-size: 11px;
+  font-size: 14px;
   background: #e0e6ff;
   color: #0033bb;
   border-radius: 15px;
-  padding: 4px 10px;
+  padding: 7px 12px;
   white-space: nowrap;
 }
 .project-studio .generated-document > a {
@@ -3536,7 +3551,7 @@ small {
 }
 .project-studio .generated-document ul {
   list-style: none;
-  padding: 0 12px 0 48px;
+  padding: 0 20px 0 56px;
   margin: 0;
 }
 .project-studio .generated-document li {
@@ -3547,15 +3562,18 @@ small {
   gap: 14px;
   border: 0;
   border-top: 1px solid #e9ecf8;
-  padding: 10px 0;
+  padding: 18px 0;
+  flex-wrap: wrap;
+  min-height: 88px;
 }
+.project-studio .generated-document li > span { min-width: 0; flex: 1 1 180px; }
 .project-studio .generated-document li::before {
   content: "";
   position: absolute;
   width: 12px;
   height: 12px;
   left: -35px;
-  top: 16px;
+  top: 26px;
   border: 1px solid #c5d2ff;
   border-radius: 50%;
   background: #fff;
@@ -3566,8 +3584,8 @@ small {
   position: absolute;
   width: 1px;
   background: #ccd8ff;
-  top: 28px;
-  bottom: -16px;
+  top: 38px;
+  bottom: -26px;
   left: -29px;
 }
 .project-studio .generated-document li.latest-version::before {
@@ -3575,22 +3593,26 @@ small {
   border-color: #003cff;
 }
 .project-studio .generated-document li strong {
-  font-size: 13px;
+  font-size: 18px;
   color: #111737;
   display: flex;
   align-items: center;
   gap: 14px;
+  flex-wrap: wrap;
+  line-height: 1.5;
 }
 .project-studio .generated-document li small {
   display: block;
-  font-size: 11px;
+  font-size: 15px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
   color: #3e5387;
   margin-top: 4px;
 }
 .latest-version-badge {
   background: #e2e9ff;
   color: #003fe7;
-  font-size: 10px;
+  font-size: 13px;
   border-radius: 6px;
   padding: 3px 8px;
 }
@@ -3598,10 +3620,12 @@ small {
   display: flex;
   gap: 18px;
   align-items: center;
+  flex-wrap: wrap;
 }
 .project-studio .generated-document .editor-controls a {
   color: #003bea;
-  font-size: 11px;
+  font-size: 16px;
+  min-height: 46px;
   font-weight: 600;
   text-decoration: none;
   display: inline-flex;
@@ -3611,15 +3635,16 @@ small {
 .project-studio .generated-document .editor-controls a:last-child {
   border: 1px solid #ccd6ff;
   border-radius: 7px;
-  padding: 8px 10px;
+  padding: 11px 16px;
+  background: #f3f6ff;
 }
 .project-studio .generated-document .editor-controls svg {
-  width: 17px;
-  height: 17px;
+  width: 23px;
+  height: 23px;
 }
 @media (max-width: 1100px) {
   .project-studio .grid {
-    grid-template-columns: 1.2fr 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .project-studio .documents li {
     flex-wrap: wrap;
@@ -3830,7 +3855,7 @@ small {
 .compose-sidebar {
   min-width: 0;
   display: grid;
-  gap: 12px;
+  gap: 20px;
   align-self: start;
 }
 .compose-studio .source-pane,
@@ -3846,6 +3871,8 @@ small {
 .compose-studio .master-pane {
   display: block;
 }
+/* These panels share one column; independent sticky positions overlap on scroll. */
+.compose-studio .source-pane { position: static; top: auto; }
 .compose-studio .pane-heading {
   align-items: flex-start;
   gap: 10px;
@@ -4164,14 +4191,15 @@ small {
   align-items: center;
   gap: 8px;
   color: #142039;
-  font-size: 13px;
+  font-size: 20px;
   margin: 0 0 3px;
 }
 .compose-studio .merge-metadata h3 svg {
   color: #0066ff;
 }
 .compose-studio .merge-metadata .muted {
-  font-size: 11px;
+  font-size: 15px;
+  line-height: 1.5;
   margin: 0 0 0 28px;
   color: #4a648b;
 }
@@ -4326,13 +4354,20 @@ small {
 .compose-studio .compose-saved-results {
   order: 4;
   grid-column: auto;
-  padding: 12px;
+  padding: 22px;
+  border-color: #c9e5dc;
+  border-radius: 14px;
+  background: #f5fbf8;
 }
+.compose-studio .compose-saved-results > .eyebrow { font-size: 14px; margin: 0 0 16px; }
 .compose-studio .merge-metadata {
   order: 4;
   grid-column: auto;
   margin: 0;
   gap: 10px;
+  align-content: start;
+  padding: 22px;
+  border-radius: 14px;
 }
 .compose-studio .master-pane:not(:has(.compose-saved-results)) .merge-metadata {
   grid-column: 1 / -1;
@@ -4340,38 +4375,68 @@ small {
 .compose-studio .compose-saved-results .merged-document-result {
   padding: 0;
   margin: 0;
-  font-size: 11px;
+  font-size: 16px;
+  gap: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.compose-studio .compose-saved-results .merged-document-result + .merged-document-result {
+  margin-top: 24px;
+  padding-top: 24px;
 }
 .compose-studio .merged-document-result > strong {
-  font-size: 12px;
+  font-size: 23px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #153e32;
 }
 .compose-studio .editor-link {
-  display: inline-block;
-  font-size: 11px;
-  margin: 10px 0;
-  color: #0051e7;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.5;
+  min-height: 50px;
+  margin: 2px 0;
+  padding: 12px 16px;
+  border-radius: 9px;
+  text-decoration: none;
+  color: #fff;
+  background: #0051d6;
 }
+.compose-studio .editor-link:hover { background: #003fa8; }
 .compose-studio .saved-insertions {
-  padding: 7px;
+  padding: 12px 14px;
   border: 1px solid #dce9e5;
   border-radius: 6px;
   margin: 5px 0;
 }
 .compose-studio .saved-insertions summary {
   cursor: pointer;
-  font-size: 11px;
+  font-size: 16px;
+  line-height: 1.5;
+  padding: 4px 0;
   color: #28624f;
 }
 .compose-studio .merged-document-result > small {
   display: block;
-  font-size: 10px;
-  line-height: 1.4;
-  margin: 7px 0;
+  font-size: 15px;
+  line-height: 1.6;
+  margin: 0;
   color: #4a6f64;
 }
 .compose-studio .merged-document-result button {
-  font-size: 10px;
-  padding: 6px 8px;
+  font-size: 15px;
+  padding: 10px 14px;
+  min-height: 44px;
+}
+.compose-studio .saved-insertions li small { font-size: 14px; }
+.compose-studio .saved-insertions .section-hierarchy-title { font-size: 16px; }
+@media (max-width: 1200px) {
+  .compose-studio .compose-saved-results,
+  .compose-studio .merge-metadata { grid-column: 1 / -1; }
 }
 .compose-studio .merge-metadata label {
   align-self: start;
@@ -4833,25 +4898,28 @@ small {
 }
 
 /* Readable controls and comfortable touch targets across the studio. */
-.studio-home .dashboard-brand,
 .project-studio .brand,
 .two-document-topbar a,
 .compose-topbar > a { font-size: 16px; }
+.studio-home .dashboard-brand { font-size: 18px; }
 .studio-home .dashboard-welcome p:not(.eyebrow),
-.studio-card-intro p { font-size: 16px; }
+.studio-card-intro p { font-size: 18px; }
 .studio-home .project-creator label,
 .studio-home .project-creator input,
 .studio-home .project-creator button,
-.studio-outline-button { font-size: 15px; }
-.studio-home .project-creator input { height: 48px; }
-.studio-home .workflow-steps strong { font-size: 16px; }
-.studio-home .workflow-steps p { font-size: 14px; line-height: 1.45; }
+.studio-outline-button { font-size: 17px; }
+.studio-home .project-creator input { height: 52px; }
+.studio-home .project-creator button,
+.studio-outline-button { min-height: 50px; }
+.studio-home .workflow-steps strong { font-size: 18px; line-height: 1.4; }
+.studio-home .workflow-steps p { font-size: 16px; line-height: 1.5; }
 .studio-home .workflow-steps li > div > svg,
-.studio-home .workflow-steps .step-arrow { width: 28px; height: 28px; }
-.studio-home .project strong { font-size: 16px; }
+.studio-home .workflow-steps .step-arrow { width: 34px; height: 34px; }
+.studio-home .project strong { font-size: 20px; }
 .studio-home .project p,
-.studio-home .project-meta { font-size: 13px; }
-.studio-home .project { min-height: 116px; }
+.studio-home .project-meta { font-size: 16px; }
+.studio-home .project { min-height: 144px; }
+.studio-home .project-menu { font-size: 22px; min-width: 40px; min-height: 40px; }
 
 .project-document-search,
 .compose-topbar > label,
@@ -4872,33 +4940,36 @@ small {
 .project-panel-icon svg { width: 27px; height: 27px; }
 .project-studio .panel h2 { font-size: 22px; }
 .project-panel-heading p { font-size: 14px; }
+.project-studio .generated-versions h2 { font-size: 26px; }
+.project-studio .generated-versions .project-panel-heading p { font-size: 16px; line-height: 1.5; }
+.project-studio .version-document-heading svg { width: 26px; height: 26px; flex-shrink: 0; }
 .project-studio .grid > .panel:first-child .project-panel-heading { padding-right: 240px; }
 .project-upload-button { right: 24px; top: 24px; font-size: 14px; padding: 13px 16px; }
 .project-upload-button svg { width: 20px; height: 20px; }
 .project-studio .documents li { padding: 18px 0; gap: 16px; }
 .project-studio .word-file-icon { width: 46px; height: 46px; font-size: 17px; }
 .project-studio .documents strong,
-.project-studio .master-document strong { font-size: 15px; }
+.project-studio .master-document strong { font-size: 17px; }
 .project-studio .documents small,
-.project-studio .master-document small { font-size: 13px; white-space: normal; }
+.project-studio .master-document small { font-size: 15px; white-space: normal; }
 .project-studio .documents .role-tag { font-size: 11px; }
-.project-studio .document-actions .secondary { min-height: 40px; padding: 9px 12px; font-size: 13px; }
+.project-studio .document-actions .secondary { min-height: 44px; padding: 10px 12px; font-size: 15px; }
 .project-studio .master-document { padding-top: 18px; }
 .project-studio .merge-workspace-cta { min-height: 72px; padding: 14px 18px; }
-.project-studio .merge-workspace-cta > span { font-size: 16px; }
+.project-studio .merge-workspace-cta > span { font-size: 18px; }
 .project-studio .merge-workspace-cta small { font-size: 12px; }
 
 .compose-studio .merge-header h1 { font-size: clamp(30px, 2.2vw, 38px); }
-.compose-studio .pane-heading h2 { font-size: 19px; }
+.compose-studio .pane-heading h2 { font-size: 21px; }
 .compose-studio .pane-heading p,
 .compose-studio .master-heading p:not(.compose-map-label) { font-size: 14px; line-height: 1.5; }
 .compose-panel-icon { width: 40px; height: 40px; }
 .compose-studio svg { width: 24px; height: 24px; }
 .compose-studio .source-card > button { padding: 15px; align-items: center; }
 .compose-studio .source-card strong,
-.compose-studio .source-node strong { font-size: 14px; }
+.compose-studio .source-node strong { font-size: 16px; }
 .compose-studio .source-card small,
-.compose-studio .source-node small { font-size: 12px; }
+.compose-studio .source-node small { font-size: 14px; }
 .compose-studio .source-card .word-file-icon { width: 38px; height: 40px; font-size: 15px; }
 .compose-studio .source-node { padding-top: 13px; padding-bottom: 13px; }
 .compose-studio .source-node input[type="checkbox"] { width: 19px; height: 19px; }
@@ -4917,6 +4988,11 @@ small {
 .compose-studio .merge-metadata input,
 .compose-studio .merge-metadata textarea,
 .compose-studio .merge-actions button { font-size: 14px; }
+.compose-studio .merge-metadata label,
+.compose-studio .merge-metadata input,
+.compose-studio .merge-metadata textarea { font-size: 16px; line-height: 1.5; }
+.compose-studio .merge-metadata input,
+.compose-studio .merge-metadata textarea { padding: 12px; }
 .compose-studio .merge-metadata input { min-height: 46px; }
 .compose-studio .merge-actions button { min-height: 46px; }
 
@@ -4928,6 +5004,10 @@ small {
 .two-document-drop > span:last-of-type { font-size: 15px; }
 .two-document-drop { min-height: 230px; }
 
+@media (min-width: 801px) and (max-width: 1100px) {
+  .studio-home .workflow-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+  .studio-home .workflow-steps .step-arrow { display: none; }
+}
 @media (max-width: 760px) {
   .project-studio .grid > .panel:first-child .project-panel-heading { padding-right: 0; }
   .project-upload-button { position: static; margin-bottom: 16px; }
@@ -4937,6 +5017,8 @@ small {
   .compose-topbar input { width: 100%; }
   .project-studio .documents li { flex-wrap: wrap; }
   .project-studio .document-actions { width: 100%; }
+  .project-studio .version-document-heading { display: grid; grid-template-columns: 26px minmax(0, 1fr); }
+  .project-studio .version-history-count { grid-column: 2; justify-self: start; }
   .compose-studio .merge-actions p { font-size: 12px; }
 }
 

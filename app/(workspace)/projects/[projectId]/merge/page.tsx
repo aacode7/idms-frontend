@@ -1224,6 +1224,7 @@ export default function MergePage() {
                 >
                   {result.generated_version_number != null && (
                     <strong>
+                      <DashboardIcon name="layers" />
                       Saved merge · Version {result.generated_version_number}
                     </strong>
                   )}
@@ -1231,6 +1232,7 @@ export default function MergePage() {
                     className="editor-link"
                     href={`/documents/${result.generated_document_id}/versions/${result.generated_version_id}/edit?mode=edit&anchor=${encodeURIComponent(result.editor_anchor_ids[0] ?? "")}&anchors=${encodeURIComponent(result.editor_anchor_ids.join(","))}&initialMerge=1&returnTo=${encodeURIComponent(`/projects/${projectId}/merge`)}`}
                   >
+                    <DashboardIcon name="edit" />
                     Open saved merge in document editor →
                   </a>
                   <details className="saved-insertions">

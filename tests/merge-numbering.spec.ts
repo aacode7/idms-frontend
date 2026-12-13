@@ -262,9 +262,11 @@ test("each saved merge shows its own selected insertions after reload", async ({
     const older = page
       .locator(".merged-document-result")
       .filter({ hasText: "Saved merge · Version 1" });
-    await expect(
-      newer.getByRole("heading", { name: "Selected insertions" }),
-    ).toBeVisible();
+    for (const result of [newer, older]) {
+      const summary = result.locator(".saved-insertions > summary");
+      await expect(summary).toBeVisible();
+      await summary.click();
+    }
     await expect(newer.locator("li")).toHaveCount(2);
     await expect(newer).toContainText("Project Specific Documents");
     await expect(newer).toContainText(
@@ -353,6 +355,9 @@ test("saved summaries retain their version's parent-child trees after reload", a
     const older = page
       .locator(".merged-document-result")
       .filter({ hasText: "Saved merge · Version 1" });
+    for (const result of [newer, older]) {
+      await result.locator(".saved-insertions > summary").click();
+    }
     const tree = newer.getByRole("list", {
       name: "Included section hierarchy",
       exact: true,
