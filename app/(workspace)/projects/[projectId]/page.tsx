@@ -1,5 +1,9 @@
 "use client";
 
+import { ActivityProgress } from "../../../../components/activity-progress";
+import { DocumentFileIcon } from "../../../../components/document-file-icon";
+import { DashboardIcon } from "../../../../components/dashboard-icon";
+
 import { useUploadGuard } from "../../../../lib/use-upload-guard";
 
 import { ChangeEvent, useEffect, useRef, useState } from "react";
@@ -28,6 +32,7 @@ const maxDocumentBytes = 25 * 1024 * 1024;
 
 export default function ProjectWorkspacePage() {
   const { projectId } = useParams<{ projectId: string }>();
+  const [search, setSearch] = useState("");
   const [project, setProject] = useState<Project | null>(null);
   const [documents, setDocuments] = useState<Document[]>([]);
   const [generatedVersions, setGeneratedVersions] = useState<
@@ -35,11 +40,14 @@ export default function ProjectWorkspacePage() {
   >({});
   const [error, setError] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [uploadName, setUploadName] = useState("");
   const [convertingDocumentId, setConvertingDocumentId] = useState<
     string | null
   >(null);
   const [actionError, setActionError] = useState("");
-  const [retryingDocumentId, setRetryingDocumentId] = useState<string | null>(null);
+  const [retryingDocumentId, setRetryingDocumentId] = useState<string | null>(
+    null,
+  );
   const [documentToDelete, setDocumentToDelete] = useState<Document | null>(
     null,
   );
@@ -107,7 +115,11 @@ export default function ProjectWorkspacePage() {
       await extractionApi.retry(latest.analysisRevisionId);
       setDocuments(await listDocuments(projectId));
     } catch (error) {
-      setActionError(error instanceof Error ? `Could not retry extraction: ${error.message}` : "Could not retry extraction. Please try again.");
+      setActionError(
+        error instanceof Error
+          ? `Could not retry extraction: ${error.message}`
+          : "Could not retry extraction. Please try again.",
+      );
     } finally {
       setRetryingDocumentId(null);
     }
@@ -132,6 +144,7 @@ export default function ProjectWorkspacePage() {
     setActionError("");
     try {
       for (const file of files) {
+        setUploadName(file.name);
         const intent = await createUploadIntent(
           projectId,
           file,
@@ -153,6 +166,7 @@ export default function ProjectWorkspacePage() {
       );
     } finally {
       setUploading(false);
+      setUploadName("");
     }
   }
 
@@ -339,19 +353,37 @@ export default function ProjectWorkspacePage() {
         : "Source document";
   };
   return (
-    <main className="shell">
+    <main className="shell project-studio">
       <header className="topbar">
         <a className="brand" href="/dashboard">
-          IDMS
+          Document Intelligence Workspace
         </a>
-        <span>Document workspace</span>
+        <div className="project-topbar-tools">
+          <label className="project-document-search">
+            <DashboardIcon name="search" />
+            <input
+              aria-label="Search workspace documents"
+              placeholder="Search workspace documents…"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          </label>
+          <span className="project-avatar" aria-label="IDMS workspace">
+            ID
+          </span>
+        </div>
       </header>
       <section className="hero compact">
         <a className="back" href="/dashboard">
           <span aria-hidden="true">←</span> Back to all projects
         </a>
         <p className="eyebrow">DOCUMENT WORKSPACE</p>
-        <h1>{project.name}</h1>
+        <h1>
+          <span className="project-title-icon">
+            <DashboardIcon name="folder" />
+          </span>
+          {project.name}
+        </h1>
         <p>
           Original files remain immutable. Every merge and edit will create a
           new version.
@@ -359,10 +391,19 @@ export default function ProjectWorkspacePage() {
       </section>
       <section className="grid">
         <section className="panel">
-          <p className="eyebrow">DOCUMENTS</p>
-          <h2>
-            {sourceDocuments.length ? "Uploaded documents" : "Add documents"}
-          </h2>
+          <div className="project-panel-heading">
+            <span className="project-panel-icon">
+              <DashboardIcon name="file" />
+            </span>
+            <div>
+              <h2>
+                {sourceDocuments.length
+                  ? "Uploaded documents"
+                  : "Add documents"}
+              </h2>
+              <p>Every completed upload is analyzed automatically.</p>
+            </div>
+          </div>
           <input
             className="visually-hidden"
             ref={uploadInputRef}
@@ -373,15 +414,14 @@ export default function ProjectWorkspacePage() {
           />
           <button
             type="button"
-            className="secondary"
+            className="project-upload-button"
             onClick={() => uploadInputRef.current?.click()}
             disabled={workflowBusy}
           >
+            <DashboardIcon name="upload" />
             {uploading ? "Uploading…" : "Upload DOCX or PDF files"}
           </button>
-          <p className="upload-assurance">
-            Every completed upload is analyzed automatically.
-          </p>
+          {uploading && <ActivityProgress label={`Uploading ${uploadName || "document"}…`} />}
           {analyzingDocuments.length > 0 && (
             <p className="analysis-indicator" role="status" aria-live="polite">
               <span className="analysis-spinner" aria-hidden="true" />
@@ -396,94 +436,113 @@ export default function ProjectWorkspacePage() {
           )}
           {sourceDocuments.length ? (
             <ul className="documents">
-              {sourceDocuments.map((document) => (
-                <li key={document.id}>
-                  <span>
-                    <strong>{document.filename}</strong>
-                    <small className="role-tag">SOURCE DOCUMENT</small>
-                    <small>
-                      {document.role === "master_candidate"
-                        ? "Role not selected"
-                        : "Source document"}{" "}
-                      · {analysisLabel(document)}
-                    </small>
-                  </span>
-                  {[
-                    "upload_pending",
-                    "upload_failed",
-                    "upload_expired",
-                  ].includes(document.status) && (
-                    <span className="document-actions">
-                      <button
-                        type="button"
-                        className="secondary"
-                        disabled={uploading}
-                        onClick={() => uploadInputRef.current?.click()}
-                      >
-                        Retry upload
-                      </button>
-                      <button
-                        type="button"
-                        className="secondary"
-                        disabled={
-                          uploading || deletingDocumentId === document.id
-                        }
-                        onClick={() => setDocumentToDelete(document)}
-                      >
-                        Delete
-                      </button>
+              {sourceDocuments
+                .filter((document) =>
+                  document.filename
+                    .toLowerCase()
+                    .includes(search.toLowerCase()),
+                )
+                .map((document) => (
+                  <li key={document.id}>
+                    <span className="word-file-icon" aria-hidden="true">
+                      <DocumentFileIcon filename={document.filename} />
                     </span>
-                  )}
-                  {document.status === "uploaded" && (
-                    <span className="document-actions">
-                      {document.extraction_status === "failed" && (
-                        <button type="button" className="secondary" disabled={retryingDocumentId === document.id} onClick={() => retryExtraction(document)}>
-                          {retryingDocumentId === document.id ? "Retrying…" : "Retry extraction"}
-                        </button>
+                    <span className="uploaded-document-info">
+                      <strong>{document.filename}</strong>
+                      <small className="role-tag">SOURCE DOCUMENT</small>
+                      <small>
+                        {document.role === "master_candidate"
+                          ? "Role not selected"
+                          : "Source document"}{" "}
+                        · {analysisLabel(document)}
+                      </small>
+                      {analyzingDocuments.some((item) => item.id === document.id) && (
+                        <ActivityProgress compact label={analysisLabel(document)} />
                       )}
-                      {!document.filename.toLowerCase().endsWith(".pdf") && (
-                        <a
-                          className="button secondary"
-                          href={`/documents/${document.id}/extraction?version=${document.version_id}`}
-                        >
-                          Inspect extraction
-                        </a>
-                      )}
-                      {document.filename.toLowerCase().endsWith(".pdf") && (
+                    </span>
+                    {[
+                      "upload_pending",
+                      "upload_failed",
+                      "upload_expired",
+                    ].includes(document.status) && (
+                      <span className="document-actions">
                         <button
                           type="button"
                           className="secondary"
-                          disabled={convertingDocumentId === document.id}
-                          onClick={() => convertPdfDocument(document)}
+                          disabled={uploading}
+                          onClick={() => uploadInputRef.current?.click()}
                         >
-                          {convertingDocumentId === document.id
-                            ? "Converting…"
-                            : "Convert and replace PDF"}
+                          Retry upload
                         </button>
-                      )}
-                      {!document.filename.toLowerCase().endsWith(".pdf") && (
                         <button
                           type="button"
                           className="secondary"
-                          onClick={() => chooseMaster(document.id)}
+                          disabled={
+                            uploading || deletingDocumentId === document.id
+                          }
+                          onClick={() => setDocumentToDelete(document)}
                         >
-                          Set as master
+                          Delete
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        className="secondary delete-document"
-                        disabled={deletingDocumentId === document.id}
-                        onClick={() => setDocumentToDelete(document)}
-                      >
-                        {deletingDocumentId === document.id
-                          ? "Deleting…"
-                          : "Delete"}
-                      </button>
-                    </span>
-                  )}
-                </li>
-              ))}
+                      </span>
+                    )}
+                    {document.status === "uploaded" && (
+                      <span className="document-actions">
+                        {document.extraction_status === "failed" && (
+                          <button
+                            type="button"
+                            className="secondary"
+                            disabled={retryingDocumentId === document.id}
+                            onClick={() => retryExtraction(document)}
+                          >
+                            {retryingDocumentId === document.id
+                              ? "Retrying…"
+                              : "Retry extraction"}
+                          </button>
+                        )}
+                        {!document.filename.toLowerCase().endsWith(".pdf") && (
+                          <a
+                            className="button secondary"
+                            href={`/documents/${document.id}/extraction?version=${document.version_id}`}
+                          >
+                            Inspect extraction
+                          </a>
+                        )}
+                        {document.filename.toLowerCase().endsWith(".pdf") && (
+                          <button
+                            type="button"
+                            className="secondary"
+                            disabled={convertingDocumentId === document.id}
+                            onClick={() => convertPdfDocument(document)}
+                          >
+                            {convertingDocumentId === document.id
+                              ? "Converting…"
+                              : "Convert and replace PDF"}
+                          </button>
+                        )}
+                        {!document.filename.toLowerCase().endsWith(".pdf") && (
+                          <button
+                            type="button"
+                            className="secondary"
+                            onClick={() => chooseMaster(document.id)}
+                          >
+                            Set as master
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="secondary delete-document"
+                          disabled={deletingDocumentId === document.id}
+                          onClick={() => setDocumentToDelete(document)}
+                        >
+                          {deletingDocumentId === document.id
+                            ? "Deleting…"
+                            : "Delete"}
+                        </button>
+                      </span>
+                    )}
+                  </li>
+                ))}
             </ul>
           ) : (
             <p className="muted">
@@ -492,25 +551,48 @@ export default function ProjectWorkspacePage() {
             </p>
           )}
         </section>
-        <section className="panel">
-          <p className="eyebrow">MASTER DOCUMENT</p>
-          <h2>{master ? "Master selected" : "Choose one master"}</h2>
-          <p className="muted">
-            {master
-              ? allDocumentsReady
-                ? "All documents are fully processed and ready to compose."
-                : "Finish uploading and processing all documents to open the merge workspace."
-              : "Upload your documents first, then select any one as the master."}
-          </p>
+        <section className="panel project-master-panel">
+          <div className="project-panel-heading">
+            <span className="project-panel-icon master-crown">
+              <DashboardIcon name="crown" />
+            </span>
+            <div>
+              <h2>{master ? "Master document" : "Choose one master"}</h2>
+              <p className="muted">
+                {master
+                  ? allDocumentsReady
+                    ? "All documents are fully processed and ready to compose."
+                    : "Finish uploading and processing all documents to open the merge workspace."
+                  : "Upload your documents first, then select any one as the master."}
+              </p>
+            </div>
+          </div>
           {master && (
             <div className="master-document">
-              <strong>{master.filename}</strong>
-              <small>{analysisLabel(master)}</small>
+              <div className="master-file-summary">
+                <span className="word-file-icon" aria-hidden="true">
+                  <DocumentFileIcon filename={master.filename} />
+                </span>
+                <div>
+                  <strong>{master.filename}</strong>
+                  <small>{analysisLabel(master)}</small>
+                  {analyzingDocuments.some((item) => item.id === master.id) && (
+                    <ActivityProgress compact label={analysisLabel(master)} />
+                  )}
+                </div>
+              </div>
               {master.status === "uploaded" && (
                 <span className="document-actions">
                   {master.extraction_status === "failed" && (
-                    <button type="button" className="secondary" disabled={retryingDocumentId === master.id} onClick={() => retryExtraction(master)}>
-                      {retryingDocumentId === master.id ? "Retrying…" : "Retry extraction"}
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={retryingDocumentId === master.id}
+                      onClick={() => retryExtraction(master)}
+                    >
+                      {retryingDocumentId === master.id
+                        ? "Retrying…"
+                        : "Retry extraction"}
                     </button>
                   )}
                   <a
@@ -543,6 +625,7 @@ export default function ProjectWorkspacePage() {
               className="merge-workspace-cta"
               href={`/projects/${projectId}/merge`}
             >
+              <DashboardIcon name="layers" />
               <span>
                 <small>READY TO COMPOSE</small>
                 Open merge workspace
@@ -562,51 +645,71 @@ export default function ProjectWorkspacePage() {
       </section>
       {generatedDocuments.length > 0 && (
         <section className="generated-versions panel">
-          <p className="eyebrow">MERGED DOCUMENT</p>
-          <h2>Version history</h2>
-          <p className="muted">
-            Each merge and editor save is retained as an immutable version.
-            Originals above are unchanged.
-          </p>
-          {generatedDocuments.map((document) => (
-            <article className="generated-document" key={document.id}>
-              <div>
-                <strong>{document.filename}</strong>
-                <small>
-                  {generatedVersions[document.id]?.length ?? 0} version(s)
-                </small>
-              </div>
-              <a
-                className="secondary"
-                href={`/documents/${document.id}/versions`}
-              >
-                Full version history →
-              </a>
-              <ul>
-                {(generatedVersions[document.id] ?? []).map((version) => (
-                  <li key={version.id}>
-                    <span>
-                      <strong>Version {version.version_number}</strong>
-                      <small>
-                        {version.description || version.created_by}
-                        {version.is_latest ? " · Latest" : ""}
-                      </small>
-                    </span>
-                    <div className="editor-controls">
-                      <a href={`/documents/${document.id}/versions/${version.id}/view`}>
-                        View
-                      </a>
-                      <a
-                        href={`/documents/${document.id}/versions/${version.id}/edit?mode=edit&returnTo=${encodeURIComponent(`/projects/${projectId}/merge`)}`}
-                      >
-                        Open in editor →
-                      </a>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </article>
-          ))}
+          <div className="project-panel-heading">
+            <span className="project-panel-icon">
+              <DashboardIcon name="layers" />
+            </span>
+            <div>
+              <h2>Version history</h2>
+              <p>
+                Each merge and editor save is retained as an immutable version.
+                Originals above are unchanged.
+              </p>
+            </div>
+          </div>
+          {generatedDocuments
+            .filter((document) =>
+              document.filename.toLowerCase().includes(search.toLowerCase()),
+            )
+            .map((document) => (
+              <article className="generated-document" key={document.id}>
+                <div className="version-document-heading">
+                  <DashboardIcon name="merge" />
+                  <strong>{document.filename}</strong>
+                  <a
+                    className="version-history-count"
+                    href={`/documents/${document.id}/versions`}
+                    aria-label={`Full version history for ${document.filename}`}
+                  >
+                    {generatedVersions[document.id]?.length ?? 0} version(s)
+                  </a>
+                </div>
+                <ul>
+                  {(generatedVersions[document.id] ?? []).map((version) => (
+                    <li
+                      key={version.id}
+                      className={version.is_latest ? "latest-version" : ""}
+                    >
+                      <span>
+                        <strong>
+                          Version {version.version_number}
+                          {version.is_latest && (
+                            <span className="latest-version-badge">Latest</span>
+                          )}
+                        </strong>
+                        <small>
+                          {version.description || version.created_by}
+                          {version.is_latest ? " · Latest" : ""}
+                        </small>
+                      </span>
+                      <div className="editor-controls">
+                        <a
+                          href={`/documents/${document.id}/versions/${version.id}/view`}
+                        >
+                          <DashboardIcon name="eye" />
+                          View
+                        </a>
+                        <a
+                          href={`/documents/${document.id}/versions/${version.id}/edit?mode=edit&returnTo=${encodeURIComponent(`/projects/${projectId}/merge`)}`}
+                        >
+                          Open in editor →
+                        </a>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </article>
+            ))}
         </section>
       )}
       {documentToDelete && (

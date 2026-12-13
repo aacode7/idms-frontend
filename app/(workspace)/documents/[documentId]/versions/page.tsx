@@ -1,5 +1,6 @@
 "use client";
 
+import { DocumentFileIcon } from "../../../../../components/document-file-icon";
 import { FormEvent, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import {
@@ -204,7 +205,7 @@ export default function VersionsPage() {
           <div className="document-canvas">
             {focused ? (
               <>
-                <div className="canvas-icon">DOCX</div>
+                <div className="canvas-icon"><DocumentFileIcon /></div>
                 <h3>
                   {focused.is_latest
                     ? "Master document"

@@ -6,6 +6,8 @@ import {
   listDocumentMerges,
   mergeStageLabel,
 } from "../lib/api/document-merges";
+import { DocumentFileIcon } from "./document-file-icon";
+import { DashboardIcon } from "./dashboard-icon";
 import type { DocumentMerge } from "../types/document-merges";
 
 export function DocumentMergesList() {
@@ -88,8 +90,10 @@ export function DocumentMergesList() {
     >
       <div className="recent-heading">
         <div>
-          <p className="eyebrow">WHOLE DOCUMENT MERGES</p>
-          <h2 id="document-merges-title">Merged documents</h2>
+          <h2 id="document-merges-title">
+            <DashboardIcon name="merge" />
+            Merged documents
+          </h2>
         </div>
         <span className="project-count">
           {merges.filter((m) => m.status === "completed").length} completed
@@ -117,7 +121,7 @@ export function DocumentMergesList() {
           <article className="project" key={merge.id}>
             <a className="project-open" href={`/document-merges/${merge.id}`}>
               <span className="project-file-icon" aria-hidden="true">
-                ▤
+                <DocumentFileIcon />
               </span>
               <strong>{merge.name}</strong>
               <p>
@@ -125,7 +129,14 @@ export function DocumentMergesList() {
                   "Upload two documents to get started"}
               </p>
               <span className="project-meta">
-                <b>{mergeStageLabel(merge.status, merge.stage)}</b>
+                <b>
+                  {merge.status === "completed" && (
+                    <span className="merge-ready-check" aria-hidden="true">
+                      ✓
+                    </span>
+                  )}
+                  {mergeStageLabel(merge.status, merge.stage)}
+                </b>
                 <em>Open merge →</em>
               </span>
             </a>

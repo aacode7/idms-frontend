@@ -15,7 +15,7 @@ const draft = {
   error_message: null,
 };
 
-test("homepage keeps merged documents below ordinary projects", async ({
+test("homepage shows merged documents alongside ordinary workspaces", async ({
   page,
 }) => {
   await page.route("**/api/v1/projects", (route) =>
@@ -47,10 +47,10 @@ test("homepage keeps merged documents below ordinary projects", async ({
   );
   await page.goto("/dashboard");
   await expect(
-    page.getByRole("link", { name: "Merge documents", exact: true }),
+    page.getByRole("link", { name: "Merge documents", exact: true }).first(),
   ).toHaveAttribute("href", "/document-merges/new");
   const projects = page.locator("section").filter({
-    has: page.getByRole("heading", { name: "Your projects", exact: true }),
+    has: page.getByRole("heading", { name: "Recent workspaces", exact: true }),
   });
   await expect(projects.getByText("Ordinary project")).toBeVisible();
   await expect(projects.getByText("Combined design")).toHaveCount(0);
@@ -150,10 +150,8 @@ test("create, upload, reorder, merge and reopen view/download choices", async ({
     page.getByText("Combine two complete DOCX files", { exact: false }),
   ).toHaveCount(0);
   await page.getByLabel("Merged document name").fill("Combined design");
-  await page.getByRole("button", { name: "Continue to documents" }).click();
-  await expect(page).toHaveURL(/document-merges\/merge-test$/);
   for (const filename of ["first.docx", "second.docx"]) {
-    await page.locator('input[type="file"]').setInputFiles({
+    await page.getByLabel(filename === "first.docx" ? "First DOCX document" : "Second DOCX document").setInputFiles({
       name: filename,
       mimeType:
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -161,6 +159,7 @@ test("create, upload, reorder, merge and reopen view/download choices", async ({
     });
     await expect(page.getByText(filename, { exact: true })).toBeVisible();
   }
+  await expect(page).toHaveURL(/document-merges\/merge-test$/);
   await page.getByRole("button", { name: "Swap document order" }).click();
   const logos = page.getByRole("checkbox", { name: /Use the first document’s complete cover header table/ });
   await expect(logos).not.toBeChecked();
@@ -179,11 +178,11 @@ test("create, upload, reorder, merge and reopen view/download choices", async ({
     }),
   ).toBeVisible();
   await expect(
-    page.getByRole("link", { name: "Download DOCX" }),
+    page.getByRole("link", { name: "Download clean DOCX" }),
   ).toHaveAttribute("href", /document-merges\/merge-test\/download$/);
   await expect(
     page.getByRole("link", { name: "View document", exact: true }),
-  ).toHaveAttribute("href", /mode=view&returnTo=/);
+  ).toHaveAttribute("href", /\/view\?returnTo=/);
   await page.reload();
   await expect(
     page.getByRole("link", { name: "View document", exact: true }),
@@ -214,7 +213,7 @@ test("failed merges offer retry and keep the failure explanation", async ({
     "A TOC selector could not be resolved.",
   );
   await expect(page.getByRole("button", { name: "Retry merge" })).toBeEnabled();
-  await expect(page.getByRole("link", { name: "Download DOCX" })).toHaveCount(
+  await expect(page.getByRole("link", { name: "Download clean DOCX" })).toHaveCount(
     0,
   );
 });
@@ -384,5 +383,5 @@ test("progress follows saved worker stages and survives reloading", async ({
   await expect(progress).toHaveAttribute("value", "75");
   status = stage = "completed";
   await expect(progress).toHaveAttribute("value", "100", { timeout: 5000 });
-  await expect(page.getByRole("link", { name: "Download DOCX" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Download clean DOCX" })).toBeVisible();
 });

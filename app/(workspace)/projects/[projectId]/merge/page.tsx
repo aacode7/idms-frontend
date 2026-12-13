@@ -21,6 +21,9 @@ import type {
 import { SourceSectionRow } from "../../../../../components/merge/source-section-row";
 import { SectionHierarchy } from "../../../../../components/merge/section-hierarchy";
 import { insertedHeadingDepth } from "../../../../../lib/heading-depth";
+import { ActivityProgress } from "../../../../../components/activity-progress";
+import { DocumentFileIcon } from "../../../../../components/document-file-icon";
+import { DashboardIcon } from "../../../../../components/dashboard-icon";
 import { warmDocumentEditor } from "../../../../../lib/warm-document-editor";
 import {
   branchNodes,
@@ -80,6 +83,7 @@ function outlineTitle(node: OutlineNode): string {
 
 export default function MergePage() {
   const { projectId } = useParams<{ projectId: string }>();
+  const [sectionSearch, setSectionSearch] = useState("");
   const [docs, setDocs] = useState<Document[]>([]),
     [outlines, setOutlines] = useState<Record<string, OutlineNode[]>>({}),
     [selected, setSelected] = useState<Selection[]>([]),
@@ -105,11 +109,14 @@ export default function MergePage() {
   const deletingMergeRef = useRef<string | null>(null);
   const mergePollTimerRef = useRef<number | null>(null);
   const mergePollGenerationRef = useRef(0);
-  useEffect(() => () => {
-    mergePollGenerationRef.current += 1;
-    if (mergePollTimerRef.current !== null)
-      window.clearInterval(mergePollTimerRef.current);
-  }, [projectId]);
+  useEffect(
+    () => () => {
+      mergePollGenerationRef.current += 1;
+      if (mergePollTimerRef.current !== null)
+        window.clearInterval(mergePollTimerRef.current);
+    },
+    [projectId],
+  );
   const master = useMemo(() => docs.find((d) => d.role === "master"), [docs]);
   const sources = docs.filter(
     (d) => d.role === "source" || d.role === "master_candidate",
@@ -645,7 +652,9 @@ export default function MergePage() {
           const status = await getJob(job.id);
           if (generation !== mergePollGenerationRef.current) return;
           if (reconnecting) {
-            setMessage("Connection restored. Waiting for the generated document…");
+            setMessage(
+              "Connection restored. Waiting for the generated document…",
+            );
             reconnecting = false;
           }
           if (status.status === "queued")
@@ -758,14 +767,28 @@ export default function MergePage() {
     setMessage("Select headings to create another merged document.");
   }
   return (
-    <main className="merge-shell">
+    <main className="merge-shell compose-studio">
+      <nav className="compose-topbar" aria-label="Workspace navigation">
+        <a href="/dashboard">Document Composition Workspace</a>
+        <label>
+          <DashboardIcon name="search" />
+          <input
+            aria-label="Search sections"
+            placeholder="Search sections…"
+            value={sectionSearch}
+            onChange={(event) => setSectionSearch(event.target.value)}
+          />
+        </label>
+        <span className="project-avatar" aria-label="IDMS workspace">
+          ID
+        </span>
+      </nav>
       <header className="merge-header">
         <a className="back" href={`/projects/${projectId}`}>
           <span>←</span> Back to workspace
         </a>
         <div className="merge-title-row">
           <div>
-            <p className="eyebrow">STEP 3 OF 3 · MERGE WORKSPACE</p>
             <h1>Compose your final document</h1>
             <p className="merge-intro">
               Add reviewed source sections to the master without changing the
@@ -789,88 +812,147 @@ export default function MergePage() {
         </div>
       </header>
       <div className="merge-layout">
-        <aside className="source-pane">
-          <div className="pane-heading">
-            <div>
-              <p className="eyebrow">SOURCE DOCUMENTS</p>
-              <h2>Parsed sections</h2>
+        <aside className="compose-sidebar">
+          <section className="source-pane compose-source-files">
+            <div className="pane-heading">
+              <span className="compose-panel-icon">
+                <DashboardIcon name="file" />
+              </span>
+              <div>
+                <h2>Source documents</h2>
+                <p>Parsed and available for section selection.</p>
+              </div>
+              <span className="pane-count">{sources.length}</span>
             </div>
-            <span className="pane-count">{sources.length}</span>
-          </div>
-          <p className="pane-hint">
-            Selected sections include their headings and content. Child sections
-            are included by default; uncheck unwanted branches or choose no
-            child sections. Then place the selection in the master.
-          </p>
-          {placementCandidate && (
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => {
-                setPlacementCandidate(null);
-                setDragged(null);
-                setPreview(null);
-              }}
-            >
-              Cancel pending placement
-            </button>
-          )}
-          {!sources.length && (
-            <p className="merge-empty">
-              No source documents are available. Return to the workspace to add
-              one.
-            </p>
-          )}
-          {sources.map((doc) => (
-            <section className="source-card" key={doc.id}>
-              <button type="button" onClick={() => load(doc)}>
-                <strong>{doc.filename}</strong>
-                <small>
-                  {outlines[doc.id]?.length ?? 0} sections ·{" "}
-                  {open === doc.id ? "Hide" : "Show"}
-                </small>
+            {!sources.length && (
+              <p className="merge-empty">
+                No source documents are available. Return to the workspace to
+                add one.
+              </p>
+            )}
+            {sources.map((doc) => (
+              <section
+                className={`source-card ${open === doc.id ? "source-card-active" : ""}`}
+                key={doc.id}
+              >
+                <button
+                  type="button"
+                  onClick={() => load(doc)}
+                  aria-expanded={open === doc.id}
+                >
+                  <span className="word-file-icon" aria-hidden="true">
+                    <DocumentFileIcon filename={doc.filename} />
+                  </span>
+                  <span>
+                    <strong>{doc.filename}</strong>
+                    <small>
+                      {outlines[doc.id]?.length ?? 0} sections ·{" "}
+                      {open === doc.id ? "Hide" : "View"}
+                    </small>
+                  </span>
+                </button>
+              </section>
+            ))}
+          </section>
+          <section className="source-pane compose-parsed">
+            <div className="pane-heading">
+              <span className="compose-panel-icon">
+                <DashboardIcon name="layers" />
+              </span>
+              <div>
+                <h2>Parsed sections</h2>
+                <p>Select sections to include in the master document.</p>
+              </div>
+            </div>
+            <label className="compose-section-search">
+              <DashboardIcon name="search" />
+              <input
+                aria-label="Filter parsed sections"
+                placeholder="Search sections…"
+                value={sectionSearch}
+                onChange={(event) => setSectionSearch(event.target.value)}
+              />
+            </label>
+            {placementCandidate && (
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => {
+                  setPlacementCandidate(null);
+                  setDragged(null);
+                  setPreview(null);
+                }}
+              >
+                Cancel pending placement
               </button>
-              {open === doc.id &&
-                outlines[doc.id]?.map((node) => (
-                  <SourceSectionRow
-                    key={node.node_key}
-                    node={node}
-                    nodes={outlines[doc.id] ?? []}
-                    choices={visibleChoices(doc)}
-                    title={outlineTitle(node)}
-                    active={
-                      placementCandidate?.document.id === doc.id &&
-                      placementCandidate.includedSections.some(
-                        (choice) => choice.node_key === node.node_key,
-                      )
-                    }
-                    disabled={merging}
-                    onToggle={(checked) => toggle(doc, node, checked)}
-                    onScope={(scope) => setSourceScope(doc, node, scope)}
-                    onChoose={() => chooseForPlacement(doc, node)}
-                    onDragStart={(event) => startDrag(event, doc, node)}
-                    onDragEnd={() => {
-                      setDragged(null);
-                      setDropTarget(null);
-                    }}
-                  />
-                ))}
-            </section>
-          ))}
+            )}
+            {!open && (
+              <p className="merge-empty">
+                Choose a source document to view its sections.
+              </p>
+            )}
+            {sources
+              .filter((doc) => doc.id === open)
+              .map((doc) => (
+                <div className="parsed-section-list" key={doc.id}>
+                  {outlines[doc.id]
+                    ?.filter(
+                      (node) =>
+                        !sectionSearch ||
+                        branchNodes(outlines[doc.id] ?? [], node).some(
+                          (child) =>
+                            outlineTitle(child)
+                              .toLowerCase()
+                              .includes(sectionSearch.toLowerCase()),
+                        ),
+                    )
+                    .map((node) => (
+                      <SourceSectionRow
+                        key={node.node_key}
+                        node={node}
+                        nodes={outlines[doc.id] ?? []}
+                        choices={visibleChoices(doc)}
+                        title={outlineTitle(node)}
+                        active={
+                          placementCandidate?.document.id === doc.id &&
+                          placementCandidate.includedSections.some(
+                            (choice) => choice.node_key === node.node_key,
+                          )
+                        }
+                        disabled={merging}
+                        onToggle={(checked) => toggle(doc, node, checked)}
+                        onScope={(scope) => setSourceScope(doc, node, scope)}
+                        onChoose={() => chooseForPlacement(doc, node)}
+                        onDragStart={(event) => startDrag(event, doc, node)}
+                        onDragEnd={() => {
+                          setDragged(null);
+                          setDropTarget(null);
+                        }}
+                      />
+                    ))}
+                </div>
+              ))}
+          </section>
         </aside>
         <section className="master-pane">
           <div className="master-heading">
             <div>
-              <p className="eyebrow">MASTER DOCUMENT MAP</p>
+              <p className="compose-map-label">
+                <DashboardIcon name="file" />
+                Master document map
+              </p>
               <h2>{master?.filename ?? "No master selected"}</h2>
               <p>
                 Drop a source section onto a heading to insert after it, or use
-                a labelled gap to choose the insertion point. Select master
-                headings to allow editing within those sections in the generated
-                document.
+                a labelled gap to choose the insertion point. Choose any
+                editable master section after opening the merged document in the
+                editor.
               </p>
             </div>
-            <span>{masterOutline.length} sections</span>
+            <span className="compose-map-count">
+              <DashboardIcon name="layers" />
+              {masterOutline.length} sections
+            </span>
           </div>
           <section className={`master-paper ${dragged ? "is-dragging" : ""}`}>
             {!master && (
@@ -943,19 +1025,7 @@ export default function MergePage() {
                 className="merge-operation-progress master-merge-progress"
                 aria-label={`Merge progress: ${mergeProgress}%`}
               >
-                <div className="merge-operation-progress-heading">
-                  <span>{mergeStage}</span>
-                  <strong>{mergeProgress}%</strong>
-                </div>
-                <div
-                  className="merge-operation-progress-track"
-                  role="progressbar"
-                  aria-valuemin={1}
-                  aria-valuemax={100}
-                  aria-valuenow={mergeProgress}
-                >
-                  <span style={{ width: `${mergeProgress}%` }} />
-                </div>
+                <ActivityProgress label={mergeStage || "Merge progress"} value={mergeProgress} />
               </div>
             )}
           </section>
@@ -1145,7 +1215,7 @@ export default function MergePage() {
             </section>
           )}
           {results.length > 0 && (
-            <section className="merge-diagnostics">
+            <section className="merge-diagnostics compose-saved-results">
               <p className="eyebrow">MERGED DOCUMENT</p>
               {results.map((result) => (
                 <div
@@ -1163,8 +1233,8 @@ export default function MergePage() {
                   >
                     Open saved merge in document editor →
                   </a>
-                  <div className="saved-insertions">
-                    <h3>Selected insertions</h3>
+                  <details className="saved-insertions">
+                    <summary>Selected insertions</summary>
                     {result.insertions?.length ? (
                       <ol>
                         {result.insertions.map((insertion, index) => (
@@ -1221,7 +1291,7 @@ export default function MergePage() {
                         Insertion details are unavailable for this older merge.
                       </small>
                     )}
-                  </div>
+                  </details>
                   <small>
                     {result.editor_anchor_ids.length} inserted section
                     {result.editor_anchor_ids.length === 1 ? "" : "s"}; use the
@@ -1390,13 +1460,11 @@ export default function MergePage() {
               aria-label="Initial merged version details"
             >
               <div>
-                <p className="eyebrow">INITIAL MERGED VERSION</p>
-                <h3>Name and describe version 1</h3>
-                <p className="muted">
-                  Creating a merge saves the first immutable version
-                  immediately. Later editor saves create version 2, version 3,
-                  and so on.
-                </p>
+                <h3>
+                  <DashboardIcon name="file" />
+                  Version details
+                </h3>
+                <p className="muted">Name and describe version 1.</p>
               </div>
               <label>
                 Merged document name
