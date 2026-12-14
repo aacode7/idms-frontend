@@ -1,5 +1,31 @@
 import { test, expect } from "@playwright/test";
 
+test("editor startup refreshes the running ONLYOFFICE navigation version", async ({ page }) => {
+  const hash = "1638ce5311e8338b6a7e686395d277ce";
+  const requested: string[] = [];
+  await page.route("**/api/v1/**", route => {
+    if (route.request().url().endsWith("/editor-session")) return route.fulfill({json:{
+      session_id:"navigation-test", documentServerUrl:"/onlyoffice", edit_policy:"placeholders",
+      document:{title:"Merged.docx"}, editorConfig:{mode:"edit", plugins:{autostart:[]}},
+      placeholder_fields:0, placeholder_items:[], placeholders_skipped:[],
+    }});
+    return route.fulfill({json:[]});
+  });
+  await page.route("**/onlyoffice/**", route => {
+    const path = new URL(route.request().url()).pathname;
+    requested.push(path);
+    if (path.endsWith("/api/documents/api.js")) return route.fulfill({contentType:"application/javascript", body:`
+      const ver = '/10.0.0-${hash}';
+      window.DocsAPI={DocEditor:function(){window.navigationAtConstruction=${JSON.stringify(`/onlyoffice/10.0.0-${hash}/web-apps/apps/documenteditor/main/app/controller/Navigation.js`)};this.destroyEditor=function(){}}};
+    `});
+    return route.fulfill({contentType:"application/javascript", body:"// navigation"});
+  });
+  await page.goto("/documents/doc/versions/version/edit?mode=edit&initialMerge=1");
+  const path = `/onlyoffice/10.0.0-${hash}/web-apps/apps/documenteditor/main/app/controller/Navigation.js`;
+  await expect.poll(() => requested.includes(path)).toBe(true);
+  await expect.poll(() => page.evaluate(() => (window as Window & {navigationAtConstruction?: string}).navigationAtConstruction)).toBe(path);
+});
+
 test("a late field plugin never turns a ready document into a retry error", async ({ page }) => {
   let sectionRequests = 0;
   let sessionRequests = 0;

@@ -2,22 +2,26 @@
 // to be retried. A preload fetches bytes without constructing an editor.
 const apiLoads = new Map<string, Promise<void>>();
 const apiPath = (base: string) => `${base.replace(/\/$/, "")}/web-apps/apps/api/documents/api.js`;
-const navigationVersion = '10.0.0-ca581dca1f0373a312b01f551583bf51';
 let navigationRefresh: Promise<void> | undefined;
 
 // Older ONLYOFFICE releases served this versioned asset as immutable. Refresh
-// that exact cache entry before constructing the editor so existing browser
-// caches receive the gateway's corrected version. Other deployments keep
-// their normal startup path, and a failed refresh never prevents editing.
+// the exact version advertised by the running API before constructing the
+// editor. The build hash changes after an ONLYOFFICE container is recreated.
+// Other deployments keep their normal path; a failed refresh permits editing.
 export function refreshPinnedNavigation(base: string): Promise<void> {
   const server = new URL(base, window.location.href);
   if (server.origin !== window.location.origin || server.pathname.replace(/\/$/, '') !== '/onlyoffice') return Promise.resolve();
   if (!navigationRefresh) {
-    const path = `/onlyoffice/${navigationVersion}/web-apps/apps/documenteditor/main/app/controller/Navigation.js`;
-    navigationRefresh = fetch(path, {cache: 'reload', signal: AbortSignal.timeout(4000)})
+    navigationRefresh = fetch(apiPath(base), {cache: 'reload', signal: AbortSignal.timeout(4000)})
       .then(async response => {
-        if (!response.ok) throw new Error('Navigation refresh failed');
-        await response.arrayBuffer();
+        if (!response.ok) throw new Error('ONLYOFFICE API refresh failed');
+        const script = await response.text();
+        const match = script.match(/\bconst\s+ver\s*=\s*['"]\/(10\.0\.0-[0-9a-f]{32})['"]/);
+        if (!match) throw new Error('Unsupported ONLYOFFICE API version');
+        const path = `/onlyoffice/${match[1]}/web-apps/apps/documenteditor/main/app/controller/Navigation.js`;
+        const navigation = await fetch(path, {cache: 'reload', signal: AbortSignal.timeout(4000)});
+        if (!navigation.ok) throw new Error('Navigation refresh failed');
+        await navigation.arrayBuffer();
       })
       .catch(() => { navigationRefresh = undefined; });
   }
