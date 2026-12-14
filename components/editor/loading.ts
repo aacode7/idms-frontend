@@ -2,6 +2,27 @@
 // to be retried. A preload fetches bytes without constructing an editor.
 const apiLoads = new Map<string, Promise<void>>();
 const apiPath = (base: string) => `${base.replace(/\/$/, "")}/web-apps/apps/api/documents/api.js`;
+const navigationVersion = '10.0.0-ca581dca1f0373a312b01f551583bf51';
+let navigationRefresh: Promise<void> | undefined;
+
+// Older ONLYOFFICE releases served this versioned asset as immutable. Refresh
+// that exact cache entry before constructing the editor so existing browser
+// caches receive the gateway's corrected version. Other deployments keep
+// their normal startup path, and a failed refresh never prevents editing.
+export function refreshPinnedNavigation(base: string): Promise<void> {
+  const server = new URL(base, window.location.href);
+  if (server.origin !== window.location.origin || server.pathname.replace(/\/$/, '') !== '/onlyoffice') return Promise.resolve();
+  if (!navigationRefresh) {
+    const path = `/onlyoffice/${navigationVersion}/web-apps/apps/documenteditor/main/app/controller/Navigation.js`;
+    navigationRefresh = fetch(path, {cache: 'reload', signal: AbortSignal.timeout(4000)})
+      .then(async response => {
+        if (!response.ok) throw new Error('Navigation refresh failed');
+        await response.arrayBuffer();
+      })
+      .catch(() => { navigationRefresh = undefined; });
+  }
+  return navigationRefresh;
+}
 
 export function preloadEditorApi(base: string) {
   const url = new URL(apiPath(base), window.location.href);

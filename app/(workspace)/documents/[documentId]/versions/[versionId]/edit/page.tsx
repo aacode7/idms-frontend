@@ -14,7 +14,7 @@ import {
 import { SectionHeadingEditor, type SectionHeadingReview } from "../../../../../../../components/SectionHeadingEditor";
 import { SearchReplaceDialog } from "../../../../../../../components/SearchReplaceDialog";
 import { draftRequest, useEditorDraft } from "../../../../../../../components/editor/useEditorDraft";
-import { loadEditorApi, preloadEditorApi, requestEditorTools } from "../../../../../../../components/editor/loading";
+import { loadEditorApi, preloadEditorApi, refreshPinnedNavigation, requestEditorTools } from "../../../../../../../components/editor/loading";
 
 const api =
   process.env.NEXT_PUBLIC_IDMS_API_URL ?? "http://localhost:8000/api/v1";
@@ -533,7 +533,7 @@ export default function EditorPage() {
         setRibbonReady(true);
         editorReadinessRef.current.tools = true;
       }
-      loadEditorApi(config.documentServerUrl)
+      Promise.all([loadEditorApi(config.documentServerUrl), refreshPinnedNavigation(config.documentServerUrl)])
         .then(() => {
           if (!disposed && window.DocsAPI && holder.current) {
             const mount = document.createElement("div");
