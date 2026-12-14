@@ -112,3 +112,14 @@ ranges to include the added depth. It preserves custom TOC scopes and chapter
 breaks. Ambiguous parents, skipped heading levels, new headings inside tables or
 nested controls, or changes to unrelated heading numbers reject publication.
 Generated documents refresh their TOC once after the revision-history update.
+
+The gateway batches synchronous heading-navigation refreshes in the pinned
+ONLYOFFICE 10.0.0 UI, retaining the original renderer and all outline entries.
+The exact versioned asset override is in `deploy/nginx.conf`. Before upgrading
+ONLYOFFICE, check the upstream module and run
+`IDMS_ONLYOFFICE_NAVIGATION_SOURCE=/path/to/served-Navigation.js node --test tests/onlyoffice-navigation.cjs`
+against the script actually served by the gateway. The tests check complete
+navigation, renames/insertion/deletion, and cancellation of stale rendering chunks.
+After deploying this override, existing browser caches need one hard refresh.
+Measurements and end-to-end checks are in the backend's
+[`editor-startup-20261214.json`](../idms-backend/docs/performance/editor-startup-20261214.json).
