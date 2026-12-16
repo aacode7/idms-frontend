@@ -1,0 +1,560 @@
+"use client";
+
+import { FormEvent, useEffect, useMemo, useState } from "react";
+import {
+  ApiError,
+  createUser,
+  listUsers,
+  resendInvite,
+  sendPasswordReset,
+  unlockUser,
+  updateUser,
+} from "../../lib/auth/api";
+import { useAuth } from "../../lib/auth/session";
+import {
+  roleLabels,
+  userRoles,
+  type ManagedUser,
+  type UserRole,
+  type UserStatus,
+} from "../../types/auth";
+import {
+  ConfirmDialog,
+  errorText,
+  formatDateTime,
+  PageFrame,
+} from "./page-frame";
+
+const statusLabels: Record<UserStatus, string> = {
+  active: "Active",
+  invited: "Invited",
+  locked: "Locked",
+  inactive: "Deactivated",
+};
+
+type Editing = {
+  user: ManagedUser | null;
+  name: string;
+  email: string;
+  role: UserRole;
+};
+type Pending = {
+  kind: "deactivate" | "activate" | "reset" | "invite";
+  user: ManagedUser;
+} | null;
+
+export function UsersAdmin() {
+  const { mode, user: me, can } = useAuth();
+  const [users, setUsers] = useState<ManagedUser[]>([]);
+  const [state, setState] = useState<
+    "loading" | "ready" | "forbidden" | "unavailable" | "error"
+  >("loading");
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<UserStatus | "all">("all");
+  const [menuUserId, setMenuUserId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState("");
+  const [pending, setPending] = useState<Pending>(null);
+  const [pendingBusy, setPendingBusy] = useState(false);
+  const [pendingError, setPendingError] = useState("");
+
+  useEffect(() => {
+    if (mode !== "enabled") {
+      setState("unavailable");
+      return;
+    }
+    if (!can("users.manage")) {
+      setState("forbidden");
+      return;
+    }
+    let cancelled = false;
+    listUsers()
+      .then((values) => {
+        if (cancelled) return;
+        setUsers(values);
+        setState("ready");
+      })
+      .catch((failure) => {
+        if (cancelled) return;
+        if (failure instanceof ApiError && failure.status === 403) {
+          setState("forbidden");
+          return;
+        }
+        setState("error");
+        setError(errorText(failure, "Users could not be loaded."));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, can]);
+
+  const visible = useMemo(() => {
+    const text = search.trim().toLowerCase();
+    return users
+      .filter((user) => statusFilter === "all" || user.status === statusFilter)
+      .filter(
+        (user) =>
+          !text ||
+          user.name.toLowerCase().includes(text) ||
+          user.email.toLowerCase().includes(text),
+      )
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [users, search, statusFilter]);
+
+  const counts = useMemo(() => {
+    const result: Record<UserStatus, number> = {
+      active: 0,
+      invited: 0,
+      locked: 0,
+      inactive: 0,
+    };
+    for (const user of users) result[user.status] += 1;
+    return result;
+  }, [users]);
+
+  const replace = (saved: ManagedUser) =>
+    setUsers((current) => {
+      const exists = current.some((user) => user.id === saved.id);
+      return exists
+        ? current.map((user) => (user.id === saved.id ? saved : user))
+        : [...current, saved];
+    });
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editing) return;
+    setSaving(true);
+    setFormError("");
+    try {
+      if (editing.user) {
+        const saved = await updateUser(editing.user.id, {
+          name: editing.name.trim(),
+          role: editing.role,
+        });
+        replace(saved);
+        setNotice(`${saved.name} was updated.`);
+      } else {
+        const saved = await createUser({
+          name: editing.name.trim(),
+          email: editing.email.trim(),
+          role: editing.role,
+        });
+        replace(saved);
+        setNotice(
+          `${saved.name} was invited. They will get an email at ${saved.email} to set their password.`,
+        );
+      }
+      setEditing(null);
+    } catch (failure) {
+      setFormError(
+        failure instanceof ApiError && failure.status === 409
+          ? "A user with this email already exists."
+          : errorText(failure, "The user could not be saved."),
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function unlock(user: ManagedUser) {
+    setMenuUserId(null);
+    setError("");
+    try {
+      replace(await unlockUser(user.id));
+      setNotice(`${user.name} can sign in again.`);
+    } catch (failure) {
+      setError(errorText(failure, "The account could not be unlocked."));
+    }
+  }
+
+  async function runPending() {
+    if (!pending) return;
+    setPendingBusy(true);
+    setPendingError("");
+    const { kind, user } = pending;
+    try {
+      if (kind === "deactivate" || kind === "activate") {
+        replace(await updateUser(user.id, { is_active: kind === "activate" }));
+        setNotice(
+          kind === "activate"
+            ? `${user.name} was reactivated.`
+            : `${user.name} was deactivated and signed out everywhere.`,
+        );
+      } else if (kind === "reset") {
+        await sendPasswordReset(user.id);
+        setNotice(`A password reset link was sent to ${user.email}.`);
+      } else {
+        await resendInvite(user.id);
+        setNotice(`A new invitation was sent to ${user.email}.`);
+      }
+      setPending(null);
+    } catch (failure) {
+      setPendingError(errorText(failure, "That did not work. Try again."));
+    } finally {
+      setPendingBusy(false);
+    }
+  }
+
+  const openEditor = (user: ManagedUser | null) => {
+    setMenuUserId(null);
+    setFormError("");
+    setEditing(
+      user
+        ? { user, name: user.name, email: user.email, role: user.role }
+        : { user: null, name: "", email: "", role: "editor" },
+    );
+  };
+
+  const pendingCopy =
+    pending &&
+    {
+      deactivate: {
+        title: `Deactivate ${pending.user.name}?`,
+        body: "They are signed out at once and can no longer sign in. Their projects, documents and history stay. You can reactivate them later.",
+        confirm: "Deactivate",
+        busy: "Deactivating…",
+        danger: true,
+      },
+      activate: {
+        title: `Reactivate ${pending.user.name}?`,
+        body: "They can sign in again with their existing password and see the projects they belong to.",
+        confirm: "Reactivate",
+        busy: "Reactivating…",
+        danger: false,
+      },
+      reset: {
+        title: `Send a password reset to ${pending.user.name}?`,
+        body: `An email with a one-time link goes to ${pending.user.email}. Their current password keeps working until they set a new one.`,
+        confirm: "Send reset link",
+        busy: "Sending…",
+        danger: false,
+      },
+      invite: {
+        title: `Resend the invitation to ${pending.user.name}?`,
+        body: `A new invitation goes to ${pending.user.email}. Earlier invitation links stop working.`,
+        confirm: "Resend invitation",
+        busy: "Sending…",
+        danger: false,
+      },
+    }[pending.kind];
+
+  return (
+    <PageFrame
+      back={{ href: "/dashboard", label: "Dashboard" }}
+      eyebrow="ADMIN"
+      title="Users"
+      lead="Invite people, set their main role, and control who can sign in. Project roles are set on each project's Team page."
+      actions={
+        state === "ready" ? (
+          <button
+            type="button"
+            className="admin-primary"
+            onClick={() => openEditor(null)}
+          >
+            ＋ Invite user
+          </button>
+        ) : undefined
+      }
+    >
+      {state === "loading" && <p className="admin-muted">Loading users…</p>}
+      {state === "unavailable" && (
+        <p className="admin-notice">
+          User management becomes available when sign-in is switched on for this
+          server.
+        </p>
+      )}
+      {state === "forbidden" && (
+        <p className="admin-notice admin-notice-error" role="alert">
+          Only Admins can manage users.
+        </p>
+      )}
+      {notice && (
+        <p className="admin-notice admin-notice-ok" role="status">
+          {notice}
+        </p>
+      )}
+      {error && (
+        <p className="admin-notice admin-notice-error" role="alert">
+          {error}
+        </p>
+      )}
+
+      {state === "ready" && (
+        <section className="admin-card" aria-label="All users">
+          <div className="admin-toolbar">
+            <input
+              type="search"
+              aria-label="Search users"
+              placeholder="Search by name or email"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+            <div className="admin-filters" role="group" aria-label="Status">
+              {(
+                ["all", "active", "invited", "locked", "inactive"] as const
+              ).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={statusFilter === value}
+                  onClick={() => setStatusFilter(value)}
+                >
+                  {value === "all" ? "All" : statusLabels[value]}
+                  <span>{value === "all" ? users.length : counts[value]}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {visible.length === 0 ? (
+            <p className="admin-muted">No users match.</p>
+          ) : (
+            <table className="admin-table">
+              <thead>
+                <tr>
+                  <th scope="col">Name</th>
+                  <th scope="col">Main role</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Last sign-in</th>
+                  <th scope="col">
+                    <span className="sr-only">Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {visible.map((user) => {
+                  const self = user.id === me?.id;
+                  return (
+                    <tr key={user.id}>
+                      <td>
+                        <strong>{user.name}</strong>
+                        {self && <span className="admin-you">You</span>}
+                        <small>{user.email}</small>
+                      </td>
+                      <td>
+                        <span className="admin-role">
+                          {roleLabels[user.role] ?? user.role}
+                        </span>
+                      </td>
+                      <td>
+                        <span
+                          className={`admin-status admin-status-${user.status}`}
+                        >
+                          {statusLabels[user.status] ?? user.status}
+                        </span>
+                      </td>
+                      <td className="admin-date">
+                        {user.status === "invited"
+                          ? "Not yet"
+                          : formatDateTime(user.last_login_at)}
+                      </td>
+                      <td className="admin-actions-cell">
+                        <button
+                          type="button"
+                          className="admin-menu-button"
+                          aria-label={`Actions for ${user.name}`}
+                          aria-expanded={menuUserId === user.id}
+                          onClick={() =>
+                            setMenuUserId((current) =>
+                              current === user.id ? null : user.id,
+                            )
+                          }
+                        >
+                          •••
+                        </button>
+                        {menuUserId === user.id && (
+                          <div className="admin-menu" role="menu">
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => openEditor(user)}
+                            >
+                              Edit name and role
+                            </button>
+                            {user.status === "locked" && (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => void unlock(user)}
+                              >
+                                Unlock account
+                              </button>
+                            )}
+                            {user.status === "invited" ? (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setMenuUserId(null);
+                                  setPendingError("");
+                                  setPending({ kind: "invite", user });
+                                }}
+                              >
+                                Resend invitation
+                              </button>
+                            ) : (
+                              user.status !== "inactive" && (
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={() => {
+                                    setMenuUserId(null);
+                                    setPendingError("");
+                                    setPending({ kind: "reset", user });
+                                  }}
+                                >
+                                  Send password reset
+                                </button>
+                              )
+                            )}
+                            {!self && (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className={
+                                  user.status === "inactive"
+                                    ? ""
+                                    : "admin-menu-danger"
+                                }
+                                onClick={() => {
+                                  setMenuUserId(null);
+                                  setPendingError("");
+                                  setPending({
+                                    kind:
+                                      user.status === "inactive"
+                                        ? "activate"
+                                        : "deactivate",
+                                    user,
+                                  });
+                                }}
+                              >
+                                {user.status === "inactive"
+                                  ? "Reactivate"
+                                  : "Deactivate"}
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </section>
+      )}
+
+      {editing && (
+        <div className="delete-backdrop" role="presentation">
+          <form
+            className="delete-dialog admin-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="user-form-title"
+            onSubmit={save}
+          >
+            <h2 id="user-form-title">
+              {editing.user ? `Edit ${editing.user.name}` : "Invite a user"}
+            </h2>
+            {!editing.user && (
+              <p>
+                They get an email with a link to set their own password. You
+                never see or choose it.
+              </p>
+            )}
+            <div className="admin-form">
+              <label htmlFor="user-name">Full name</label>
+              <input
+                id="user-name"
+                value={editing.name}
+                onChange={(event) =>
+                  setEditing({ ...editing, name: event.target.value })
+                }
+                maxLength={120}
+                required
+                autoFocus
+              />
+              <label htmlFor="user-email">Work email</label>
+              <input
+                id="user-email"
+                type="email"
+                value={editing.email}
+                onChange={(event) =>
+                  setEditing({ ...editing, email: event.target.value })
+                }
+                disabled={Boolean(editing.user)}
+                required
+              />
+              <label htmlFor="user-role">Main role</label>
+              <select
+                id="user-role"
+                value={editing.role}
+                disabled={editing.user?.id === me?.id}
+                onChange={(event) =>
+                  setEditing({
+                    ...editing,
+                    role: event.target.value as UserRole,
+                  })
+                }
+              >
+                {userRoles.map((role) => (
+                  <option key={role} value={role}>
+                    {roleLabels[role]}
+                  </option>
+                ))}
+              </select>
+              <p className="admin-field-hint">
+                {editing.user?.id === me?.id
+                  ? "You cannot change your own role."
+                  : editing.role === "admin"
+                    ? "Admins manage users, projects and teams across IDMS."
+                    : "The default role. Each project can still give them a different role."}
+              </p>
+            </div>
+            {formError && (
+              <p className="delete-error" role="alert">
+                {formError}
+              </p>
+            )}
+            <div>
+              <button
+                className="secondary"
+                type="button"
+                disabled={saving}
+                onClick={() => setEditing(null)}
+              >
+                Cancel
+              </button>
+              <button className="admin-primary" disabled={saving}>
+                {saving
+                  ? "Saving…"
+                  : editing.user
+                    ? "Save changes"
+                    : "Send invitation"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {pending && pendingCopy && (
+        <ConfirmDialog
+          title={pendingCopy.title}
+          confirmLabel={pendingCopy.confirm}
+          busyLabel={pendingCopy.busy}
+          danger={pendingCopy.danger}
+          busy={pendingBusy}
+          error={pendingError}
+          onCancel={() => setPending(null)}
+          onConfirm={() => void runPending()}
+        >
+          <p>{pendingCopy.body}</p>
+        </ConfirmDialog>
+      )}
+    </PageFrame>
+  );
+}

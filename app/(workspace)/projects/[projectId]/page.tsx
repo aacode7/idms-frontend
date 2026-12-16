@@ -27,10 +27,14 @@ import type {
   DocumentVersion,
   Project,
 } from "../../../../types/contracts";
+import { useAuth } from "../../../../lib/auth/session";
+import { roleLabels } from "../../../../types/auth";
+import { AppBar } from "../../../../components/app-bar";
 
 const maxDocumentBytes = 25 * 1024 * 1024;
 
 export default function ProjectWorkspacePage() {
+  const { mode } = useAuth();
   const { projectId } = useParams<{ projectId: string }>();
   const [search, setSearch] = useState("");
   const [project, setProject] = useState<Project | null>(null);
@@ -354,11 +358,7 @@ export default function ProjectWorkspacePage() {
   };
   return (
     <main className="shell project-studio">
-      <header className="topbar">
-        <a className="brand" href="/dashboard">
-          Document Intelligence Workspace
-        </a>
-        <div className="project-topbar-tools">
+      <AppBar>
           <label className="project-document-search">
             <DashboardIcon name="search" />
             <input
@@ -368,11 +368,7 @@ export default function ProjectWorkspacePage() {
               onChange={(event) => setSearch(event.target.value)}
             />
           </label>
-          <span className="project-avatar" aria-label="IDMS workspace">
-            ID
-          </span>
-        </div>
-      </header>
+        </AppBar>
       <section className="hero compact">
         <a className="back" href="/dashboard">
           <span aria-hidden="true">←</span> Back to all projects
@@ -388,6 +384,15 @@ export default function ProjectWorkspacePage() {
           Original files remain immutable. Every merge and edit will create a
           new version.
         </p>
+        {mode === "enabled" && (
+          <a
+            className="project-team-link"
+            href={`/projects/${project.id}/team`}
+          >
+            Team and roles
+            {project.my_role ? ` · You are ${roleLabels[project.my_role]}` : ""}
+          </a>
+        )}
       </section>
       <section className="grid">
         <section className="panel">
@@ -421,7 +426,11 @@ export default function ProjectWorkspacePage() {
             <DashboardIcon name="upload" />
             {uploading ? "Uploading…" : "Upload DOCX or PDF files"}
           </button>
-          {uploading && <ActivityProgress label={`Uploading ${uploadName || "document"}…`} />}
+          {uploading && (
+            <ActivityProgress
+              label={`Uploading ${uploadName || "document"}…`}
+            />
+          )}
           {analyzingDocuments.length > 0 && (
             <p className="analysis-indicator" role="status" aria-live="polite">
               <span className="analysis-spinner" aria-hidden="true" />
@@ -456,8 +465,13 @@ export default function ProjectWorkspacePage() {
                           : "Source document"}{" "}
                         · {analysisLabel(document)}
                       </small>
-                      {analyzingDocuments.some((item) => item.id === document.id) && (
-                        <ActivityProgress compact label={analysisLabel(document)} />
+                      {analyzingDocuments.some(
+                        (item) => item.id === document.id,
+                      ) && (
+                        <ActivityProgress
+                          compact
+                          label={analysisLabel(document)}
+                        />
                       )}
                     </span>
                     {[

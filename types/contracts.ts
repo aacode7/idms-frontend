@@ -5,7 +5,18 @@ export type Project = {
   created_at: string;
   updated_at: string;
   document_count: number;
+  /** With sign-in: the caller's role in this project (null for an Admin who
+   * is not a member) and what the server lets them do here. */
+  my_role?: import("./auth").ProjectRole | null;
+  permissions?: string[];
 };
+
+/** Without sign-in on the server there are no permissions: show everything
+ * and let the server decide. */
+export const projectCan = (
+  project: Pick<Project, "permissions"> | null | undefined,
+  permission: string,
+) => !project?.permissions || project.permissions.includes(permission);
 
 export type ProjectCreate = Pick<Project, "name"> & { description?: string };
 

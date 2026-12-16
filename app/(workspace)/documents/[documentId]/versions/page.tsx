@@ -14,6 +14,7 @@ import type {
   DocumentVersion,
   VersionComparison,
 } from "../../../../../types/contracts";
+import { AppBar } from "../../../../../components/app-bar";
 
 export default function VersionsPage() {
   const { documentId } = useParams<{ documentId: string }>();
@@ -135,6 +136,7 @@ export default function VersionsPage() {
 
   return (
     <main className="workspace-shell">
+      <AppBar />
       <header className="workspace-header">
         <div>
           <a href="/dashboard" className="workspace-back">

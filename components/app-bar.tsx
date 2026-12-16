@@ -1,0 +1,57 @@
+"use client";
+
+import type { ReactNode } from "react";
+import { usePathname } from "next/navigation";
+import { useAuth } from "../lib/auth/session";
+import { UserMenu } from "./auth/user-menu";
+
+/** The one top bar used by every workspace page except the editor. */
+export function AppBar({ children }: { children?: ReactNode }) {
+  const path = usePathname() ?? "";
+  const { can, mode } = useAuth();
+  const links = [
+    { href: "/dashboard", label: "Home", active: path === "/dashboard" },
+    {
+      href: "/document-merges/new",
+      label: "Merge documents",
+      active: path.startsWith("/document-merges"),
+    },
+    ...(mode === "enabled" && can("users.manage")
+      ? [
+          {
+            href: "/admin/users",
+            label: "Users",
+            active: path.startsWith("/admin"),
+          },
+        ]
+      : []),
+  ];
+  return (
+    <header className="app-bar">
+      <a className="app-bar-brand" href="/dashboard" aria-label="IDMS home">
+        <span className="app-bar-mark" aria-hidden="true">
+          I
+        </span>
+        <span className="app-bar-name">
+          <strong>IDMS</strong>
+          <small>Document Composition</small>
+        </span>
+      </a>
+      <nav className="app-bar-nav" aria-label="Main">
+        {links.map((link) => (
+          <a
+            key={link.href}
+            href={link.href}
+            aria-current={link.active ? "page" : undefined}
+          >
+            {link.label}
+          </a>
+        ))}
+      </nav>
+      <div className="app-bar-tools">
+        {children}
+        <UserMenu avatarClassName="app-bar-avatar" />
+      </div>
+    </header>
+  );
+}

@@ -13,6 +13,7 @@ import {
   type ProfileSnapshot,
 } from "../../types/extractions";
 import { JsonEvidence, NodeDetail, RecordBrowser } from "./records";
+import { AppBar } from "../app-bar";
 
 type View =
   | "outline"
@@ -124,6 +125,7 @@ export default function ExtractionInspector() {
 
   return (
     <main className="workspace-shell ex-shell">
+      <AppBar />
       <header className="workspace-header ex-header">
         <div>
           <a

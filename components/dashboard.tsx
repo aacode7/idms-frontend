@@ -7,11 +7,38 @@ import {
   deleteProject,
   listProjects,
 } from "../lib/api/projects";
-import type { Project } from "../types/contracts";
+import { projectCan, type Project } from "../types/contracts";
+import { useAuth } from "../lib/auth/session";
 import { DocumentMergesList } from "./document-merges-list";
 import { DashboardIcon } from "./dashboard-icon";
+import { AppBar } from "./app-bar";
+
+const steps = [
+  {
+    icon: "upload",
+    title: "Upload DOCX files",
+    text: "Add the master document and the source files.",
+  },
+  {
+    icon: "crown",
+    title: "Choose the master",
+    text: "Its layout and style stay as the baseline.",
+  },
+  {
+    icon: "layers",
+    title: "Pick sections to merge",
+    text: "Place source sections and preview the result.",
+  },
+  {
+    icon: "edit",
+    title: "Edit and export",
+    text: "Review the new version, then download it.",
+  },
+] as const;
 
 export function Dashboard() {
+  const { user, can } = useAuth();
+  const canCreate = can("projects.create");
   const [projects, setProjects] = useState<Project[]>([]);
   const [showAll, setShowAll] = useState(false);
   const [name, setName] = useState("");
@@ -24,6 +51,7 @@ export function Dashboard() {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
   const deleteInFlight = useRef(false);
+  const nameInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -118,227 +146,268 @@ export function Dashboard() {
     }
   }
 
+  const isNewUser = state === "ready" && projects.length === 0;
+  const emptyText = canCreate
+    ? "Your projects will appear here. Create one above to begin composing a document."
+    : "You are not a member of any project yet. When someone adds you to a project, it appears here.";
+  const totalDocuments = projects.reduce(
+    (sum, project) => sum + (project.document_count ?? 0),
+    0,
+  );
+
   return (
-    <main className="dashboard-shell studio-home">
-      <header className="dashboard-topbar">
-        <a className="dashboard-brand" href="/dashboard">
-          Document Composition Workspace
+    <main className="home">
+      <AppBar>
+        <a className="app-bar-link" href="#how-idms-works">
+          How it works
         </a>
-        <div className="dashboard-topbar-actions">
-          <a className="topbar-icon" href="#how-idms-works" aria-label="Help">
-            ?
-          </a>
-          <span className="dashboard-avatar" aria-label="IDMS workspace">
-            ID
-          </span>
-        </div>
-      </header>
-      <section className="dashboard-welcome">
-        <p className="eyebrow">YOUR DOCUMENT STUDIO</p>
-        <h1>Welcome to IDMS</h1>
-        <p>
-          Bring your source documents together, keep the original files safe,
-          and
-          <br className="welcome-break" /> create polished versions with
-          confidence.
-        </p>
-      </section>
-      <section
-        className="dashboard-grid"
-        aria-label="Create or merge documents"
-      >
-        <form className="dashboard-card project-creator" onSubmit={submit}>
-          <div className="studio-card-intro">
-            <span className="studio-card-icon">
-              <DashboardIcon name="create" />
-            </span>
-            <div>
-              <h2>Create a document workspace</h2>
-              <p>
-                Compose original DOCX files into a new, immutable document
-                version with section-level control.
-              </p>
-            </div>
-          </div>
-          <label htmlFor="project-name">
-            Project name <span aria-hidden="true">*</span>
-          </label>
-          <div className="project-create-row">
-            <input
-              id="project-name"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              placeholder="e.g. Campus expansion proposal"
-              maxLength={160}
-              required
-            />
-            <button disabled={state === "submitting"}>
-              <span aria-hidden="true">＋</span>
-              {state === "submitting" ? "Creating…" : "Create project"}
-            </button>
-          </div>
-          {message && (
-            <p
-              className={state === "error" ? "feedback error" : "feedback"}
-              role="status"
-            >
-              {message}
-            </p>
+      </AppBar>
+
+      <section className="home-hero" aria-labelledby="home-title">
+        <div className="home-hero-inner">
+          <h1 id="home-title">
+            {user ? `Welcome, ${user.name.split(" ")[0]}` : "Welcome to IDMS"}
+          </h1>
+          <p className="home-lead">
+            Build one polished document from several DOCX files. Your original
+            files are never changed — every merge and edit is saved as a new
+            version.
+          </p>
+          {state === "ready" && projects.length > 0 && (
+            <dl className="home-stats">
+              <div>
+                <dt>Projects</dt>
+                <dd>{projects.length}</dd>
+              </div>
+              <div>
+                <dt>Documents</dt>
+                <dd>{totalDocuments}</dd>
+              </div>
+            </dl>
           )}
-        </form>
-        <section className="dashboard-card studio-merge-card">
-          <div className="studio-card-intro">
-            <span className="studio-card-icon">
-              <DashboardIcon name="merge" />
-            </span>
-            <div>
-              <h2>Merge documents</h2>
-              <p>
-                Combine a master document with selected source files and export
-                the resulting version.
+        </div>
+      </section>
+
+      <div className="home-body">
+        <section className="home-paths" aria-label="Create or merge documents">
+          <p className="home-section-label">
+            {isNewUser
+              ? "Start here — choose what you want to do"
+              : "What would you like to do?"}
+          </p>
+          <div className="home-path-grid">
+            <form className="home-path home-path-primary" onSubmit={submit}>
+              <div className="home-path-head">
+                <span className="home-path-icon">
+                  <DashboardIcon name="create" />
+                </span>
+                <div>
+                  <span className="home-tag">Recommended</span>
+                  <h2>Create a project</h2>
+                </div>
+              </div>
+              <p className="home-path-text">
+                A workspace for one deliverable. Upload a master and its source
+                documents, choose sections, and keep every version in one place.
               </p>
-              <a className="studio-outline-button" href="/document-merges/new">
+              {canCreate ? (
+                <>
+                  <label htmlFor="project-name">Project name</label>
+                  <div className="home-create-row">
+                    <input
+                      id="project-name"
+                      ref={nameInput}
+                      value={name}
+                      onChange={(event) => setName(event.target.value)}
+                      placeholder="e.g. Campus expansion proposal"
+                      maxLength={160}
+                      required
+                    />
+                    <button
+                      className="home-btn home-btn-primary"
+                      disabled={state === "submitting"}
+                    >
+                      <span aria-hidden="true">＋</span>
+                      {state === "submitting" ? "Creating…" : "Create project"}
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <p className="home-note home-note-info" role="note">
+                  Projects are created by Project Managers and Admins. Ask one
+                  of them to add you to a project; it will appear below.
+                </p>
+              )}
+              {message && (
+                <p
+                  className={
+                    state === "error"
+                      ? "home-note home-note-error"
+                      : "home-note"
+                  }
+                  role="status"
+                >
+                  {message}
+                </p>
+              )}
+              <ul className="home-assurances">
+                <li>Original files stay unchanged</li>
+                <li>Every save becomes a version</li>
+                <li>Export as DOCX or PDF</li>
+              </ul>
+            </form>
+
+            <section className="home-path">
+              <div className="home-path-head">
+                <span className="home-path-icon">
+                  <DashboardIcon name="merge" />
+                </span>
+                <div>
+                  <span className="home-tag home-tag-muted">Quick task</span>
+                  <h2>Merge documents</h2>
+                </div>
+              </div>
+              <p className="home-path-text">
+                No project needed. Combine a master document with selected
+                source files in one go and download the result.
+              </p>
+              <ul className="home-path-points">
+                <li>Upload two or more DOCX files</li>
+                <li>Set the order and merge</li>
+                <li>View or download the merged file</li>
+              </ul>
+              <a
+                className="home-btn home-btn-outline"
+                href="/document-merges/new"
+              >
                 <DashboardIcon name="merge" />
                 Merge documents
                 <DashboardIcon name="arrow" />
               </a>
-            </div>
+            </section>
           </div>
         </section>
-      </section>
-      <section
-        className="studio-workflow"
-        id="how-idms-works"
-        aria-labelledby="workflow-title"
-      >
-        <div className="studio-workflow-heading">
-          <h2 id="workflow-title">
-            <DashboardIcon name="layers" />
-            How IDMS works
-          </h2>
-          <span className="project-count">4 quick steps</span>
-        </div>
-        <ol className="workflow-steps">
-          {(
-            [
-              [
-                "upload",
-                "Upload original DOCX documents",
-                "Add the master document and source files to your workspace.",
-              ],
-              [
-                "file",
-                "Choose the master document",
-                "Keep its layout and style as the authoritative baseline.",
-              ],
-              [
-                "layers",
-                "Select position & merge sections",
-                "Preview compatibility before creating a new version.",
-              ],
-              [
-                "edit",
-                "Edit and export the resulting version",
-                "Review the composed document and export when ready.",
-              ],
-            ] as const
-          ).map(([icon, title, description], index) => (
-            <li key={title}>
-              <span className="step-number">{index + 1}</span>
-              <div>
-                <DashboardIcon name={icon} />
-                <strong>{title}</strong>
-                <p>{description}</p>
-              </div>
-              {index < 3 && (
-                <span className="step-arrow">
-                  <DashboardIcon name="arrow" />
-                </span>
-              )}
-            </li>
-          ))}
-        </ol>
-      </section>
-      <div className="studio-recent-grid">
-        <section className="dashboard-recent">
-          <div className="recent-heading">
-            <div>
-              <h2>
-                <DashboardIcon name="folder" />
-                Recent workspaces
-              </h2>
-            </div>
-            <button
-              className="studio-view-all"
-              type="button"
-              onClick={() => setShowAll(!showAll)}
-            >
-              {showAll ? "Show recent" : "View all"}
-              <DashboardIcon name="arrow" />
-            </button>
+
+        <section
+          className="home-steps"
+          id="how-idms-works"
+          aria-labelledby="workflow-title"
+        >
+          <div className="home-steps-head">
+            <h2 id="workflow-title">How a project works</h2>
+            <span>4 steps</span>
           </div>
-          {state === "loading" && <p className="muted">Loading projects…</p>}
-          {state === "ready" && projects.length === 0 && (
-            <p className="empty">
-              No projects yet. Create one to begin composing a document.
-            </p>
-          )}
-          <div className="project-list">
-            {(showAll ? projects : projects.slice(0, 3)).map((project) => (
-              <article className="project" key={project.id}>
-                <a className="project-open" href={`/projects/${project.id}`}>
-                  <span className="project-file-icon" aria-hidden="true">
-                    <DashboardIcon name="folder" />
-                  </span>
-                  <strong>{project.name}</strong>
-                  <p>
-                    {project.description || "Document composition workspace"}
-                  </p>
-                  <span className="project-meta">
-                    <DashboardIcon name="file" />
-                    <b>{project.document_count}</b>{" "}
-                    {project.document_count === 1 ? "document" : "documents"}
-                    <em>Open workspace →</em>
-                  </span>
-                </a>
-                <button
-                  className="project-menu"
-                  type="button"
-                  aria-label={`Actions for ${project.name}`}
-                  aria-expanded={menuProjectId === project.id}
-                  onClick={() =>
-                    setMenuProjectId((current) =>
-                      current === project.id ? null : project.id,
-                    )
-                  }
-                >
-                  •••
-                </button>
-                {menuProjectId === project.id && (
-                  <div className="project-actions" role="menu">
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setMenuProjectId(null);
-                        setDeleteError("");
-                        // Do not show a prior deletion failure behind a new
-                        // confirmation dialog for a different project.
-                        setMessage("");
-                        setState("ready");
-                        setProjectToDelete(project);
-                      }}
-                    >
-                      Delete project
-                    </button>
-                  </div>
-                )}
-              </article>
+          <ol>
+            {steps.map((step, index) => (
+              <li key={step.title}>
+                <span className="home-step-num">{index + 1}</span>
+                <div>
+                  <strong>{step.title}</strong>
+                  <p>{step.text}</p>
+                </div>
+              </li>
             ))}
-          </div>
+          </ol>
         </section>
-        <DocumentMergesList />
+
+        <div className="home-lists">
+          <section className="dashboard-recent">
+            <div className="recent-heading">
+              <div>
+                <h2>
+                  <DashboardIcon name="folder" />
+                  Recent workspaces
+                </h2>
+              </div>
+              {projects.length > 3 && (
+                <button
+                  className="studio-view-all"
+                  type="button"
+                  onClick={() => setShowAll(!showAll)}
+                >
+                  {showAll ? "Show recent" : `View all ${projects.length}`}
+                  <DashboardIcon name="arrow" />
+                </button>
+              )}
+            </div>
+            {state === "loading" && <p className="muted">Loading projects…</p>}
+            {isNewUser && (
+              <div className="home-empty">
+                <span className="home-empty-icon">
+                  <DashboardIcon name="folder" />
+                </span>
+                <strong>No projects yet</strong>
+                <p>{emptyText}</p>
+                {canCreate && (
+                  <button
+                    type="button"
+                    className="home-btn home-btn-soft"
+                    onClick={() => nameInput.current?.focus()}
+                  >
+                    Name your first project
+                  </button>
+                )}
+              </div>
+            )}
+            <div className="project-list">
+              {(showAll ? projects : projects.slice(0, 3)).map((project) => (
+                <article className="project" key={project.id}>
+                  <a className="project-open" href={`/projects/${project.id}`}>
+                    <span className="project-file-icon" aria-hidden="true">
+                      <DashboardIcon name="folder" />
+                    </span>
+                    <strong>{project.name}</strong>
+                    <p>
+                      {project.description || "Document composition workspace"}
+                    </p>
+                    <span className="project-meta">
+                      <b>{project.document_count}</b>{" "}
+                      {project.document_count === 1 ? "document" : "documents"}
+                      <em>Open workspace →</em>
+                    </span>
+                  </a>
+                  {projectCan(project, "project.delete") && (
+                    <button
+                      className="project-menu"
+                      type="button"
+                      aria-label={`Actions for ${project.name}`}
+                      aria-expanded={menuProjectId === project.id}
+                      onClick={() =>
+                        setMenuProjectId((current) =>
+                          current === project.id ? null : project.id,
+                        )
+                      }
+                    >
+                      •••
+                    </button>
+                  )}
+                  {menuProjectId === project.id && (
+                    <div className="project-actions" role="menu">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setMenuProjectId(null);
+                          setDeleteError("");
+                          // Do not show a prior deletion failure behind a new
+                          // confirmation dialog for a different project.
+                          setMessage("");
+                          setState("ready");
+                          setProjectToDelete(project);
+                        }}
+                      >
+                        Delete project
+                      </button>
+                    </div>
+                  )}
+                </article>
+              ))}
+            </div>
+          </section>
+          <DocumentMergesList />
+        </div>
       </div>
+
       {projectToDelete && (
         <div className="delete-backdrop" role="presentation">
           <section

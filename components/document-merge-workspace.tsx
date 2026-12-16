@@ -16,6 +16,7 @@ import {
 import { createUploadIntent, uploadDocx } from "../lib/api/projects";
 import { fileSha256 } from "../lib/file-checksum";
 import type { DocumentMerge } from "../types/document-merges";
+import { AppBar } from "./app-bar";
 
 // Progress follows completed worker phases, rather than elapsed time.
 function mergePercentage(merge: DocumentMerge) {
@@ -169,12 +170,7 @@ export function DocumentMergeWorkspace({
 
   return (
     <main className="dashboard-shell document-merge-shell two-document-studio">
-      <nav className="two-document-topbar" aria-label="Workspace navigation">
-        <a href="/dashboard">Document Intelligence Workspace</a>
-        <span className="project-avatar" aria-label="IDMS workspace">
-          ID
-        </span>
-      </nav>
+      <AppBar />
       <div className="document-merge-nav">
         <a className="merge-back-link" href="/dashboard">
           ← Your document studio

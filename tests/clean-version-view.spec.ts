@@ -63,6 +63,9 @@ test("clean viewer loads a view session without editing tools", async ({
 }) => {
   const requests: string[] = [];
   await page.route("**/api/v1/**", (route) => {
+    // The sign-in check is answered as by a server without sign-in.
+    if (new URL(route.request().url()).pathname.startsWith("/api/v1/auth/"))
+      return route.fulfill({ status: 404, json: { detail: "Not Found" } });
     requests.push(new URL(route.request().url()).pathname);
     return route.fulfill({
       json: {
@@ -118,6 +121,9 @@ test("clean viewer loads a view session without editing tools", async ({
 test("clean viewer can retry a failed session request", async ({ page }) => {
   let requests = 0;
   await page.route("**/api/v1/**", (route) => {
+    // The sign-in check is answered as by a server without sign-in.
+    if (new URL(route.request().url()).pathname.startsWith("/api/v1/auth/"))
+      return route.fulfill({ status: 404, json: { detail: "Not Found" } });
     requests++;
     return requests === 1
       ? route.fulfill({ status: 503, json: { detail: "Unavailable" } })

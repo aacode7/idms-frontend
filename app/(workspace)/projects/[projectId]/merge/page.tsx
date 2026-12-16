@@ -33,6 +33,7 @@ import {
   splitSelection,
   type ContentScope,
 } from "../../../../../lib/source-selection";
+import { AppBar } from "../../../../../components/app-bar";
 type Selection = {
   document: Document;
   node: OutlineNode;
@@ -768,9 +769,8 @@ export default function MergePage() {
   }
   return (
     <main className="merge-shell compose-studio">
-      <nav className="compose-topbar" aria-label="Workspace navigation">
-        <a href="/dashboard">Document Composition Workspace</a>
-        <label>
+      <AppBar>
+        <label className="compose-search">
           <DashboardIcon name="search" />
           <input
             aria-label="Search sections"
@@ -779,10 +779,7 @@ export default function MergePage() {
             onChange={(event) => setSectionSearch(event.target.value)}
           />
         </label>
-        <span className="project-avatar" aria-label="IDMS workspace">
-          ID
-        </span>
-      </nav>
+      </AppBar>
       <header className="merge-header">
         <a className="back" href={`/projects/${projectId}`}>
           <span>←</span> Back to workspace
