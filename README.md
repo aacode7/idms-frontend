@@ -9,7 +9,7 @@ previous findings, including responses that arrive after the edit.
 
 The Next.js workspace includes projects, uploads, legacy analysis/merge/editor workflows and the read-only DOCX extraction inspector. Read [the inspection guide](docs/EXTRACTION_INSPECTION.md), [E9 checkpoint](../idms-backend/IDMS_EXTRACTION_E9_CHECKPOINT.md) and [support matrix](../idms-backend/docs/EXTRACTION_SUPPORT_MATRIX.md). The supported-profile gate passes; broad Word/enterprise fidelity limits remain explicit. Existing editor/merge contracts stay separate.
 
-Copy `.env.example` to `.env.local`, run `npm install`, then `npm run dev`.
+Run `npm install`, then `npm run dev`, and open http://localhost:3000. The committed `.env` already points the app at the shared IDMS dev backend; sign in with the account your IDMS admin invites you to. The dev server always uses port 3000, because the backend only accepts requests from that address: if the port is busy, stop the other program first. Put passwords and personal overrides only in `.env.local` (git-ignored, never committed); Docker deployments also need `IDMS_LOCAL_DATABASE_URL` there, see `.env.example`.
 
 Checkboxes reflect each section's actual inclusion, including its heading and own
 body. Checking a parent includes its children by default; unchecking a section
