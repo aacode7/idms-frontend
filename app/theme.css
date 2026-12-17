@@ -1,16 +1,16 @@
 /* IDMS theme: one font, one palette and one set of controls for every
    page. Loaded last, so it settles the older page styles in one place. */
 :root {
-  --ink: #0f172a;
-  --muted: #5b6478;
-  --paper: #f5f7fb;
-  --line: #e3e8f2;
-  --blue: #0049c7;
-  --navy: #0b1430;
-  --t-blue-dark: #003ca5;
-  --t-tint: #eef3fd;
+  --ink: #1c0f2a;
+  --muted: #696370;
+  --paper: #f8f5fb;
+  --line: #eae3f2;
+  --blue: #5c16b1;
+  --navy: #1e0d2e;
+  --t-blue-dark: #4d1392;
+  --t-tint: #f5effc;
   --t-radius: 10px;
-  --t-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 16px rgba(15, 23, 42, 0.05);
+  --t-shadow: 0 1px 2px rgba(28, 15, 42, 0.04), 0 4px 16px rgba(28, 15, 42, 0.05);
 }
 
 /* Type */
@@ -95,16 +95,16 @@ a:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-  outline: 2px solid rgba(0, 73, 199, 0.45);
+  outline: 2px solid rgba(92, 22, 177, 0.45);
   outline-offset: 2px;
 }
 .secondary {
-  border: 1px solid #cdd5e3;
+  border: 1px solid #d8d3dd;
   background: #fff;
   color: var(--ink);
 }
 .secondary:hover:not(:disabled) {
-  border-color: #9aa8c2;
+  border-color: #ada5b7;
   background: var(--paper);
 }
 .danger {
@@ -117,20 +117,20 @@ textarea:focus-visible {
 input,
 select,
 textarea {
-  border-color: #cdd5e3;
+  border-color: #d8d3dd;
   border-radius: 8px;
   color: var(--ink);
   font-weight: 400;
 }
 input::placeholder,
 textarea::placeholder {
-  color: #8a93a8;
+  color: #9992a0;
 }
 input:focus,
 select:focus,
 textarea:focus {
   border-color: var(--blue);
-  box-shadow: 0 0 0 3px rgba(0, 73, 199, 0.14);
+  box-shadow: 0 0 0 3px rgba(92, 22, 177, 0.14);
   outline: none;
 }
 a {
@@ -190,7 +190,7 @@ body {
 }
 .app-bar-name small {
   display: block;
-  color: #a9b4cc;
+  color: #bab3c2;
   font-size: 11.5px;
 }
 .app-bar-nav {
@@ -205,7 +205,7 @@ body {
   height: 100%;
   padding: 0 12px;
   border-bottom: 2px solid transparent;
-  color: #c8d1e4;
+  color: #d5c8e4;
   font-size: 14px;
   font-weight: 500;
   text-decoration: none;
@@ -214,7 +214,7 @@ body {
   color: #fff;
 }
 .app-bar-nav a[aria-current="page"] {
-  border-bottom-color: #6f98ec;
+  border-bottom-color: #d4b25a;
   color: #fff;
 }
 .app-bar-tools {
@@ -224,7 +224,7 @@ body {
   margin-left: auto;
 }
 .app-bar-link {
-  color: #d5dcea;
+  color: #dfd5ea;
   font-size: 14px;
   font-weight: 500;
   text-decoration: none;
@@ -238,13 +238,13 @@ body {
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  background: #24345f;
+  background: #41245f;
   color: #fff;
   font-size: 12.5px;
   font-weight: 700;
 }
 .app-bar .user-menu-trigger.app-bar-avatar {
-  background: #24345f;
+  background: #41245f;
 }
 /* Page search boxes that live in the bar */
 .app-bar label {
@@ -258,11 +258,11 @@ body {
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.06);
-  color: #a9b4cc;
+  color: #bab3c2;
   font-weight: 400;
 }
 .app-bar label:focus-within {
-  border-color: #6f98ec;
+  border-color: #aa79e2;
   background: rgba(255, 255, 255, 0.1);
 }
 .app-bar label svg {
@@ -283,7 +283,7 @@ body {
   box-shadow: none;
 }
 .app-bar label input::placeholder {
-  color: #8f9bb8;
+  color: #a39aad;
 }
 .app-bar label input:focus {
   box-shadow: none;
@@ -336,7 +336,7 @@ body {
 
 /* Waiting state of the "Open merge workspace" card: keep the label legible. */
 .project-studio .merge-workspace-cta:disabled small {
-  color: #5b6478;
+  color: #696370;
 }
 
 /* Action list on the document library page */
@@ -349,7 +349,7 @@ body {
 }
 .action-stack .secondary,
 .action-stack .button.secondary {
-  border: 1px solid #cdd5e3;
+  border: 1px solid #d8d3dd;
   background: #fff;
   color: var(--ink);
 }
