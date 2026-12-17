@@ -336,3 +336,5 @@ the parameters stored with the hash. Compare in constant time
 - `app/(auth)/…`: login, forgot password, reset/set password
 - `app/(workspace)/admin/users`, `…/projects/[id]/team`, `…/account`
 - `tests/auth.spec.ts`: the expected behaviour against a mocked API
+
+test
