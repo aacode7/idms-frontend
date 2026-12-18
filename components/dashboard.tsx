@@ -12,6 +12,7 @@ import { useAuth } from "../lib/auth/session";
 import { DocumentMergesList } from "./document-merges-list";
 import { DashboardIcon } from "./dashboard-icon";
 import { AppBar } from "./app-bar";
+import { WaitingForYou } from "./workflow/waiting-for-you";
 
 const steps = [
   {
@@ -189,6 +190,7 @@ export function Dashboard() {
       </section>
 
       <div className="home-body">
+        <WaitingForYou />
         <section className="home-paths" aria-label="Create or merge documents">
           <p className="home-section-label">
             {isNewUser

@@ -4,6 +4,7 @@ import "./styles.css";
 import "./extraction.css";
 import "./home.css";
 import "./auth.css";
+import "./workflow.css";
 import "./theme.css";
 
 // Served from this app at build time: no request to Google at runtime.

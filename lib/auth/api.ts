@@ -52,7 +52,8 @@ async function toApiError(response: Response): Promise<ApiError> {
   return new ApiError(message, response.status, code, data);
 }
 
-async function send<T>(path: string, init: RequestInit = {}): Promise<T> {
+/** JSON request to the IDMS API; failures become an ApiError. Shared by every API client. */
+export async function send<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(`${apiUrl}${path}`, {
     cache: "no-store",
     credentials: "same-origin",
