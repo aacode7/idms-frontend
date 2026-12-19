@@ -76,7 +76,10 @@ export function DocumentPage() {
     : state?.latest_version_id
       ? { id: state.latest_version_id, number: state.latest_version_number }
       : null;
-  const canEdit = state?.stage === "editing" && projectCan(project, "content.write") && state.latest_version_id;
+  // The server decides (stage, role and who holds the document, FRS 5); older APIs without can_edit fall back.
+  const canEdit =
+    state?.latest_version_id &&
+    (state.can_edit ?? (state.stage === "editing" && projectCan(project, "content.write")));
   const canAudit = projectCan(project, "audit.read") && project?.permissions !== undefined;
 
   return (

@@ -132,6 +132,25 @@ async function mockApi(page: Page, role: Role, handlers: Record<string, Handler>
   return calls;
 }
 
+test("only the Editor holding the document gets Open in editor (FRS 5)", async ({ page }) => {
+  const editing = { stage: "editing", assignee_id: "someone-else", assignee_name: "Other Editor", submitted_version_id: null };
+  let canEdit = false;
+  await mockApi(page, "editor", {
+    "GET /documents/doc/workflow": () => workflowState({ ...editing, can_edit: canEdit }),
+  });
+  await page.goto("/documents/doc");
+  await expect(page.getByRole("heading", { name: "Manual.docx" })).toBeVisible();
+  // Another Editor holds it: the server says no, although this Editor has content.write.
+  await expect(page.getByRole("link", { name: "Open in editor" })).toHaveCount(0);
+
+  canEdit = true;
+  await page.reload();
+  await expect(page.getByRole("link", { name: "Open in editor" })).toHaveAttribute(
+    "href",
+    "/documents/doc/versions/v3/edit?mode=edit&returnTo=%2Fdocuments%2Fdoc",
+  );
+});
+
 test("a Reviewer forwards a document to the project's Approver", async ({ page }) => {
   let state = workflowState({ allowed_actions: ["return_to_editor", "forward"] });
   const calls = await mockApi(page, "reviewer", {

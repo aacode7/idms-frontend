@@ -47,6 +47,9 @@ export type WorkflowState = {
   closed_comments: number;
   /** What the signed-in user can do now. Only on the single-document read. */
   allowed_actions: WorkflowAction[] | null;
+  /** Whether the signed-in user may edit the content now: Editing, content.write and holding the
+   * document (Project Managers and Admins always). Only on the single-document read. */
+  can_edit?: boolean | null;
 };
 
 export type WorkflowPage = {
