@@ -88,6 +88,20 @@ export const changeCommentStatus = (commentId: string, action: CommentStatusActi
 export const getOutline = (documentId: string) =>
   send<OutlineNode[]>(`/documents/${documentId}/outline`);
 
+type EditableSection = { key: string; title: string; level: number; block_index: number };
+
+/** Sections of a merged (generated) version, as the editor lists them. Merged documents
+ * have no basic analysis, so /outline answers 409 for them. Other documents: 422. */
+export const getVersionSections = async (versionId: string): Promise<OutlineNode[]> =>
+  (await send<EditableSection[]>(`/versions/${versionId}/editable-sections`)).map((section) => ({
+    node_key: section.key,
+    title: section.title,
+    level: section.level,
+    parent_node_key: null,
+    block_index: section.block_index,
+    end_block_index: section.block_index,
+  }));
+
 // --- audit --------------------------------------------------------------------
 
 export const listAudit = (params: AuditQuery = {}) => send<AuditPage>(`/audit${query(params)}`);

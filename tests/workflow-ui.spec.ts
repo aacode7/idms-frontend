@@ -264,10 +264,42 @@ test("a Reviewer comments on a section", async ({ page }) => {
   await expect(added).toContainText("1.1 Pumps");
   await expect(page.getByRole("tab", { name: "Unresolved (1)" })).toBeVisible();
   const sent = calls.find((call) => call.method === "POST");
-  expect(sent?.body).toEqual({ body: "Add the pump curve.", severity: "minor", section_key: "n2", section_title: "1.1 Pumps" });
+  // Recorded on the version shown (the latest), with the section chosen.
+  expect(sent?.body).toEqual({
+    body: "Add the pump curve.", severity: "minor", version_id: "v3", section_key: "n2", section_title: "1.1 Pumps",
+  });
   // Reviewers close threads; they do not address them.
   await expect(added.getByRole("button", { name: "Close" })).toBeVisible();
   await expect(added.getByRole("button", { name: "Mark addressed" })).toHaveCount(0);
+});
+
+test("comments on a merged document offer the editor's sections (FRS 3.8)", async ({ page }) => {
+  // Merged documents have no basic analysis: /outline answers 409, the version's sections do not.
+  const calls = await mockApi(page, "reviewer", {
+    "GET /documents/doc/workflow": () => workflowState({ allowed_actions: ["return_to_editor", "forward"] }),
+    "GET /documents/doc/outline": () => new Reply(409, { detail: "Document analysis is not complete." }),
+    "GET /versions/v3/editable-sections": () => [
+      { key: "heading-7", title: "1 Introduction", authored_title: "1 Introduction", level: 1, block_index: 6 },
+      { key: "heading-11", title: "3 Design Basis", authored_title: "3 Design Basis", level: 1, block_index: 10 },
+      { key: "heading-14", title: "3.1 Ambient", authored_title: "3.1 Ambient", level: 2, block_index: 12 },
+    ],
+    "POST /documents/doc/comments": (call) => {
+      const body = call.body as Record<string, string>;
+      return thread({ id: "c9", body: body.body, section_key: body.section_key, section_title: body.section_title });
+    },
+  });
+
+  await page.goto("/documents/doc");
+  const section = page.getByLabel("Section");
+  await expect(section.locator("option")).toHaveText(["Whole document", "1 Introduction", "3 Design Basis", "3.1 Ambient"].map(
+    (title) => new RegExp(title.replace(/\./g, "\\.")),
+  ));
+  await page.getByLabel("New comment").fill("Cite the ambient source.");
+  await section.selectOption("heading-14");
+  await page.getByRole("button", { name: "Add comment" }).click();
+  await expect(page.locator(".wf-thread")).toContainText("3.1 Ambient");
+  const sent = calls.find((call) => call.method === "POST");
+  expect(sent?.body).toMatchObject({ version_id: "v3", section_key: "heading-14", section_title: "3.1 Ambient" });
 });
 
 test("an Editor marks a comment addressed with a note", async ({ page }) => {

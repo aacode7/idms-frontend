@@ -5,6 +5,7 @@ import {
   changeCommentStatus,
   createComment,
   getOutline,
+  getVersionSections,
   listComments,
   replyToComment,
 } from "../../lib/api/workflow";
@@ -62,11 +63,13 @@ export function CommentsPanel({
 
   useEffect(() => {
     void load();
-    // Headings for anchoring; the document may not be analyzed yet (409).
-    getOutline(documentId)
+    // Headings for anchoring (FRS 3.8). Merged documents list the editor's sections for the
+    // version being read; others use the analysis outline, which may not be ready yet (409).
+    const outline = () => getOutline(documentId);
+    (versionId ? getVersionSections(versionId).catch(outline) : outline())
       .then(setSections)
       .catch(() => setSections([]));
-  }, [documentId, load]);
+  }, [documentId, versionId, load]);
 
   const unresolved = threads.filter((thread) => thread.status !== "closed").length;
   useEffect(() => {
