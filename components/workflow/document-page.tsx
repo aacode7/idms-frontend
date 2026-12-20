@@ -13,6 +13,7 @@ import { errorText, PageFrame } from "../admin/page-frame";
 import { AuditList } from "../audit/audit-list";
 import { CommentsPanel } from "../comments/comments-panel";
 import { DocumentNumbersDialog } from "../documents/document-numbers-dialog";
+import { CoverSheetExport } from "../documents/cover-sheet-export";
 import { DocumentOptionsDialog } from "../documents/document-options-dialog";
 import { WorkflowCard } from "./workflow-card";
 import { WorkflowHistory } from "./workflow-history";
@@ -33,6 +34,7 @@ export function DocumentPage() {
   const [record, setRecord] = useState<Document | null>(null);
   const [editingNumbers, setEditingNumbers] = useState(false);
   const [editingOptions, setEditingOptions] = useState(false);
+  const [coverExport, setCoverExport] = useState(false);
 
   const refreshHistory = useCallback(
     () =>
@@ -119,6 +121,11 @@ export function DocumentPage() {
                 Open in editor
               </a>
             )}
+            {readVersion && (
+              <button type="button" className="button secondary" onClick={() => setCoverExport(true)}>
+                With cover sheet
+              </button>
+            )}
             <a className="button secondary" href={`${here}/versions`}>
               All versions
             </a>
@@ -155,6 +162,14 @@ export function DocumentPage() {
             Options
           </button>
         </p>
+      )}
+      {state && readVersion && coverExport && (
+        <CoverSheetExport
+          documentId={documentId}
+          projectId={state.project_id}
+          version={readVersion}
+          onClose={() => setCoverExport(false)}
+        />
       )}
       {record && editingOptions && (
         <DocumentOptionsDialog

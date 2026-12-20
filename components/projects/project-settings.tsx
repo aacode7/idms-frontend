@@ -10,6 +10,7 @@ import {
   restoreProject,
   updateProject,
 } from "../../lib/api/project-settings";
+import { getProjectCoverSheet } from "../../lib/api/cover-sheets";
 import { useAuth } from "../../lib/auth/session";
 import { formatDateTime } from "../../lib/dates";
 import type { ListEntry } from "../../types/auth";
@@ -17,6 +18,7 @@ import {
   projectCan,
   projectStatusLabels,
   type Project,
+  type ProjectCoverSheet,
   type ProjectDetails,
   type ProjectStatus,
   type ProjectStatusChange,
@@ -80,6 +82,7 @@ export function ProjectSettings() {
   const [archiving, setArchiving] = useState(false);
   const [dialogError, setDialogError] = useState("");
   const [cloning, setCloning] = useState(false);
+  const [coverInfo, setCoverInfo] = useState<ProjectCoverSheet | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -88,9 +91,11 @@ export function ProjectSettings() {
       projectStatusHistory(projectId).catch(() => []),
       listEntries("customer-types").catch(() => []),
       listEntries("revision-patterns").catch(() => []),
+      getProjectCoverSheet(projectId).catch(() => null),
     ])
-      .then(([loaded, changes, types, revisionPatterns]) => {
+      .then(([loaded, changes, types, revisionPatterns, cover]) => {
         if (cancelled) return;
+        setCoverInfo(cover);
         setProject(loaded);
         setForm(formOf(loaded));
         setHistory(changes);
@@ -311,7 +316,7 @@ export function ProjectSettings() {
                     checked={form.cover_sheet === "generic"}
                     onChange={() => set("cover_sheet", "generic")}
                   />
-                  Use the generic cover sheet
+                  Use a cover sheet
                 </label>
                 <label className="project-choice">
                   <input
@@ -322,7 +327,10 @@ export function ProjectSettings() {
                   />
                   Skip the cover sheet
                 </label>
-                <p className="admin-muted">Applied when exporting, once cover sheets are available.</p>
+                <p className="admin-muted">
+                  {coverSheetNote(form.cover_sheet, coverInfo)} It is added only to downloads and PDFs “with cover
+                  sheet”; the document itself is not changed.
+                </p>
               </fieldset>
               <fieldset className="project-options" disabled={!editable || busy}>
                 <legend>Replacement</legend>
@@ -496,4 +504,13 @@ export function ProjectSettings() {
       )}
     </PageFrame>
   );
+}
+
+/** Which cover sheet "with cover sheet" exports use (FRS 3.4); the Admin uploads them. */
+function coverSheetNote(option: string, info: ProjectCoverSheet | null): string {
+  if (option === "skip") return "Exports of this project have no cover sheet.";
+  if (!info) return "The project's own cover sheet, otherwise the generic one.";
+  if (info.own) return `This project's own cover sheet: ${info.own.filename}.`;
+  if (info.generic) return `The generic cover sheet: ${info.generic.filename}.`;
+  return "No cover sheet has been uploaded yet (Admin → Cover sheets).";
 }

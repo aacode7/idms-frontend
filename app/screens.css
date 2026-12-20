@@ -932,3 +932,74 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Cover sheets (FRS 3.4) */
+.cover-sheets {
+  display: grid;
+  gap: 18px;
+}
+.cover-summary p {
+  margin: 4px 0;
+}
+.cover-none {
+  color: var(--muted);
+  margin: 8px 0;
+}
+.cover-unknown {
+  color: #8a5a00;
+  margin: 4px 0;
+}
+.cover-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+.cover-actions select {
+  min-width: 220px;
+  width: auto;
+}
+.cover-actions label {
+  margin: 0;
+}
+.cover-project-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.cover-project-list li {
+  border-top: 1px solid var(--line);
+  padding: 10px 0;
+}
+.cover-fields {
+  border-collapse: collapse;
+  margin-top: 8px;
+  width: 100%;
+}
+.cover-fields th,
+.cover-fields td {
+  border-bottom: 1px solid var(--line);
+  padding: 6px 8px;
+  text-align: left;
+}
+.cover-fields th {
+  color: var(--muted);
+  font-weight: 600;
+}
+.cover-export-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 14px 0;
+}
+.delete-dialog.cover-export-wide {
+  width: min(960px, 100%);
+}
+.cover-preview {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  height: min(70dvh, 760px);
+  margin-top: 12px;
+  width: 100%;
+}

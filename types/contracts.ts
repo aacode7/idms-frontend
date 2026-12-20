@@ -225,3 +225,28 @@ export type VersionComparison = {
     context: { operation: string };
   };
 };
+
+/** Cover sheets (FRS 3.4). */
+export type CoverSheetFile = {
+  id: string;
+  project_id: string | null;
+  filename: string;
+  size_bytes: number;
+  fields: string[];
+  /** Fields that are not filled (they stay as typed). */
+  unknown_fields: string[];
+  uploaded_by_name: string;
+  created_at: string;
+};
+export type CoverSheetsOverview = {
+  generic: CoverSheetFile | null;
+  projects: { project_id: string; project_name: string; sheet: CoverSheetFile }[];
+  supported_fields: { name: string; source: "project" | "document" | "export" }[];
+};
+export type ProjectCoverSheet = {
+  option: CoverSheet;
+  /** Which sheet a "with cover sheet" export uses. */
+  applies: "skip" | "project" | "generic" | "none";
+  own: CoverSheetFile | null;
+  generic: CoverSheetFile | null;
+};

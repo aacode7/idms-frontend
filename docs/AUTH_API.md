@@ -406,6 +406,24 @@ On Hold, Completed and archived projects drop every change permission from
 Existing projects have no members when this goes live, so only Admins see them
 at first. An Admin adds the teams.
 
+### Cover sheets (FRS 3.4)
+
+The Admin uploads Word files with `{{Field Name}}` placeholders: a generic sheet and
+optionally one per project (Admin → Cover sheets, `/admin/cover-sheets`). The sheet is
+never stored in a document: "With cover sheet" on the document page downloads the Word
+file or makes a PDF (download or in-page preview) with the sheet in front, filled from the
+project's current details. Projects with `cover_sheet: "skip"` use none.
+
+| Endpoint | Does |
+| --- | --- |
+| `GET /cover-sheets` | Admin. `{generic, projects: [{project_id, project_name, sheet}], supported_fields: [{name, source}]}`. |
+| `PUT`, `DELETE /cover-sheets/generic` | Admin. PUT body: the DOCX file, `?filename=`. Answers the sheet `{id, filename, fields, unknown_fields, uploaded_by_name, created_at, …}`. |
+| `PUT`, `DELETE /projects/{id}/cover-sheet` | Admin. The project's own sheet. |
+| `GET /projects/{id}/cover-sheet` | Members. `{option, applies: "skip" \| "project" \| "generic" \| "none", own, generic}`. |
+| `GET /cover-sheets/{id}/file` | Admin. The uploaded template (logged, then redirected). |
+| `GET /documents/{id}/versions/{vid}/download-with-cover` | Clean DOCX with the cover sheet; `409 no_cover_sheet` when skipped, none uploaded or not a merged document. |
+| `POST /versions/{vid}/exports` `{cover_sheet: true}` | PDF job with the cover sheet; then `GET /jobs/{id}/download` (or `?inline=true` to show it in the page, not logged as a download). |
+
 ## Audit (FRS 3.2: "logged with user and time")
 
 Write an `auth_events` row for: successful and failed logins, logouts,
