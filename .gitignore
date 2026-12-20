@@ -4,7 +4,7 @@ node_modules/
 *.tsbuildinfo
 test-results/
 playwright-report/
-
+.env
 # Local agent guides, plans, checkpoints and handoff notes
 AGENTS.md
 AGENT*.md
