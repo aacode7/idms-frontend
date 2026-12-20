@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useState } from "react";
-import { ApiError, changePassword } from "../../lib/auth/api";
+import { ApiError, changePassword, updateMe } from "../../lib/auth/api";
 import { useAuth } from "../../lib/auth/session";
 import { minPasswordLength, roleLabels } from "../../types/auth";
 import { PasswordInput } from "../auth/password-input";
@@ -123,8 +123,66 @@ export function AccountSettings() {
               {saving ? "Saving…" : "Change password"}
             </button>
           </form>
+          <EmailNotifications />
         </div>
       )}
     </PageFrame>
+  );
+}
+
+/** FRS 3.2: switch notification emails on or off. Saved as soon as it changes. */
+function EmailNotifications() {
+  const { user, updateUser } = useAuth();
+  // The switch moves at once; it goes back if saving fails.
+  const [pending, setPending] = useState<boolean | null>(null);
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState("");
+  // Servers without notifications don't send the field: nothing to switch.
+  if (!user || user.email_notifications === undefined) return null;
+  const on = pending ?? user.email_notifications;
+
+  async function change(next: boolean) {
+    setPending(next);
+    setError("");
+    setSaved("");
+    try {
+      updateUser(await updateMe({ email_notifications: next }));
+      setSaved(next ? "Notification emails are on." : "Notification emails are off.");
+    } catch (failure) {
+      setError(errorText(failure, "Your setting could not be saved."));
+    } finally {
+      setPending(null);
+    }
+  }
+
+  return (
+    <section className="admin-card" aria-labelledby="notifications-title">
+      <h2 id="notifications-title">Email notifications</h2>
+      <label className="account-switch">
+        <input
+          type="checkbox"
+          checked={on}
+          disabled={pending !== null}
+          onChange={(event) => void change(event.target.checked)}
+        />
+        <span>Email me about my documents</span>
+      </label>
+      <p className="admin-muted">
+        When a document is sent or returned to you, when a document you work on
+        changes stage, when someone comments in a thread you wrote in, and when
+        someone mentions you with @. Emails link to the document; they never
+        include comment text.
+      </p>
+      {saved && (
+        <p className="admin-notice admin-notice-ok" role="status">
+          {saved}
+        </p>
+      )}
+      {error && (
+        <p className="admin-notice admin-notice-error" role="alert">
+          {error}
+        </p>
+      )}
+    </section>
   );
 }

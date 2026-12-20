@@ -78,11 +78,18 @@ export const getCommentSummary = (documentId: string) =>
 export const createComment = (documentId: string, comment: CommentCreate) =>
   post<CommentThread>(`/documents/${documentId}/comments`, comment);
 
-export const replyToComment = (commentId: string, body: string) =>
-  post<CommentThread>(`/comments/${commentId}/replies`, { body });
+const mentioning = (mentionIds?: string[]) => (mentionIds?.length ? { mention_ids: mentionIds } : {});
 
-export const changeCommentStatus = (commentId: string, action: CommentStatusAction, reply?: string) =>
-  post<CommentThread>(`/comments/${commentId}/${action}`, reply ? { reply } : {});
+export const replyToComment = (commentId: string, body: string, mentionIds?: string[]) =>
+  post<CommentThread>(`/comments/${commentId}/replies`, { body, ...mentioning(mentionIds) });
+
+/** Mentions count only with a reply. */
+export const changeCommentStatus = (
+  commentId: string,
+  action: CommentStatusAction,
+  reply?: string,
+  mentionIds?: string[],
+) => post<CommentThread>(`/comments/${commentId}/${action}`, reply ? { reply, ...mentioning(mentionIds) } : {});
 
 /** Headings of the latest version, for anchoring a comment. 409 until analysis finished. */
 export const getOutline = (documentId: string) =>

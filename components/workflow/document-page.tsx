@@ -173,6 +173,7 @@ export function DocumentPage() {
             {tab === "comments" && (
               <CommentsPanel
                 documentId={documentId}
+                members={members}
                 versionId={state?.latest_version_id ?? undefined}
                 permissions={permissions}
                 onCountsChanged={(unresolved) =>

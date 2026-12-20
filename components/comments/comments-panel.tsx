@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { listMembers } from "../../lib/auth/api";
 import {
   changeCommentStatus,
   createComment,
@@ -9,6 +10,8 @@ import {
   listComments,
   replyToComment,
 } from "../../lib/api/workflow";
+import { useAuth } from "../../lib/auth/session";
+import type { ProjectMember } from "../../types/auth";
 import type { OutlineNode } from "../../types/contracts";
 import {
   commentStatusLabels,
@@ -18,6 +21,7 @@ import {
   type Severity,
 } from "../../types/workflow";
 import { actionError, formatWhen } from "../workflow/common";
+import { mentionedIds, MentionTextarea, type Mentionable } from "./mention-textarea";
 
 type Filter = "unresolved" | "all" | "closed";
 
@@ -27,15 +31,22 @@ const WHOLE_DOCUMENT = "";
  * Comment threads of one document (FRS 3.7-3.9). What the person may do comes
  * from their project permissions: comment.create (start or reply),
  * comment.address (Editor), comment.close (Reviewer / Approver close and reopen).
+ * Typing "@" in any comment box offers the project's members; the server emails
+ * the people picked (FRS 3.2).
  */
 export function CommentsPanel({
   documentId,
+  projectId,
+  members,
   versionId,
   permissions,
   compact = false,
   onCountsChanged,
 }: {
   documentId: string;
+  /** Loads the project's members for @mentions when `members` is not given. */
+  projectId?: string;
+  members?: ProjectMember[];
   /** The version being read; new comments are recorded on it. Defaults to the latest. */
   versionId?: string;
   permissions: string[];
@@ -48,8 +59,27 @@ export function CommentsPanel({
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<Filter>("unresolved");
   const [sections, setSections] = useState<OutlineNode[]>([]);
+  const [loadedMembers, setLoadedMembers] = useState<ProjectMember[]>([]);
+  const { user } = useAuth();
 
   const can = (permission: string) => permissions.includes(permission);
+
+  useEffect(() => {
+    if (members || !projectId || !permissions.includes("comment.create")) return;
+    let cancelled = false;
+    listMembers(projectId)
+      .then((found) => !cancelled && setLoadedMembers(found))
+      .catch(() => undefined); // No list: comments still work, without the @ picker.
+    return () => {
+      cancelled = true;
+    };
+  }, [members, projectId, permissions]);
+
+  // Everyone on the team but the person writing.
+  const people = useMemo<Mentionable[]>(
+    () => (members ?? loadedMembers).map((member) => member.user).filter((person) => person.id !== user?.id),
+    [members, loadedMembers, user?.id],
+  );
 
   const load = useCallback(async () => {
     try {
@@ -93,7 +123,13 @@ export function CommentsPanel({
   return (
     <section className={`wf-comments${compact ? " wf-comments-compact" : ""}`} aria-label="Comments">
       {can("comment.create") && (
-        <NewComment documentId={documentId} versionId={versionId} sections={sections} onCreated={replace} />
+        <NewComment
+          documentId={documentId}
+          versionId={versionId}
+          sections={sections}
+          people={people}
+          onCreated={replace}
+        />
       )}
 
       <div className="wf-filter" role="tablist" aria-label="Show comments">
@@ -131,7 +167,7 @@ export function CommentsPanel({
       <ul className="wf-threads">
         {shown.map((thread) => (
           <li key={thread.id}>
-            <Thread thread={thread} can={can} onChanged={replace} />
+            <Thread thread={thread} can={can} people={people} onChanged={replace} />
           </li>
         ))}
       </ul>
@@ -143,14 +179,17 @@ function NewComment({
   documentId,
   versionId,
   sections,
+  people,
   onCreated,
 }: {
   documentId: string;
   versionId?: string;
   sections: OutlineNode[];
+  people: Mentionable[];
   onCreated: (thread: CommentThread) => void;
 }) {
   const [body, setBody] = useState("");
+  const [picked, setPicked] = useState<Mentionable[]>([]);
   const [severity, setSeverity] = useState<Severity>("info");
   const [sectionKey, setSectionKey] = useState(WHOLE_DOCUMENT);
   const [busy, setBusy] = useState(false);
@@ -160,6 +199,7 @@ function NewComment({
     event.preventDefault();
     if (!body.trim()) return;
     const section = sections.find((node) => node.node_key === sectionKey);
+    const mentionIds = mentionedIds(body, picked);
     setBusy(true);
     setError("");
     try {
@@ -169,9 +209,11 @@ function NewComment({
           severity,
           ...(versionId ? { version_id: versionId } : {}),
           ...(section ? { section_key: section.node_key, section_title: sectionTitle(section) } : {}),
+          ...(mentionIds.length ? { mention_ids: mentionIds } : {}),
         }),
       );
       setBody("");
+      setPicked([]);
       setSeverity("info");
     } catch (failure) {
       setError(actionError(failure, "The comment could not be saved."));
@@ -184,12 +226,13 @@ function NewComment({
     <form className="wf-new-comment" onSubmit={submit}>
       <label className="wf-field">
         <span>New comment</span>
-        <textarea
+        <MentionTextarea
           value={body}
-          onChange={(event) => setBody(event.target.value)}
-          maxLength={5000}
+          onChange={setBody}
+          people={people}
+          onPick={(person) => setPicked((current) => [...current, person])}
           rows={3}
-          placeholder="What should change?"
+          placeholder={people.length ? "What should change? Type @ to mention someone." : "What should change?"}
         />
       </label>
       <div className="wf-new-comment-row">
@@ -234,14 +277,17 @@ const sectionTitle = (node: OutlineNode) =>
 function Thread({
   thread,
   can,
+  people,
   onChanged,
 }: {
   thread: CommentThread;
   can: (permission: string) => boolean;
+  people: Mentionable[];
   onChanged: (thread: CommentThread) => void;
 }) {
   const [mode, setMode] = useState<"idle" | "reply" | CommentStatusAction>("idle");
   const [text, setText] = useState("");
+  const [picked, setPicked] = useState<Mentionable[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -255,16 +301,18 @@ function Thread({
     event.preventDefault();
     if (mode === "idle") return;
     if (mode === "reply" && !text.trim()) return;
+    const mentionIds = mentionedIds(text, picked);
     setBusy(true);
     setError("");
     try {
       onChanged(
         mode === "reply"
-          ? await replyToComment(thread.id, text.trim())
-          : await changeCommentStatus(thread.id, mode, text.trim() || undefined),
+          ? await replyToComment(thread.id, text.trim(), mentionIds)
+          : await changeCommentStatus(thread.id, mode, text.trim() || undefined, mentionIds),
       );
       setMode("idle");
       setText("");
+      setPicked([]);
     } catch (failure) {
       setError(actionError(failure, "The change could not be saved."));
     } finally {
@@ -323,10 +371,11 @@ function Thread({
                     ? "Closing note (optional)"
                     : "Why reopen? (optional)"}
             </span>
-            <textarea
+            <MentionTextarea
               value={text}
-              onChange={(event) => setText(event.target.value)}
-              maxLength={5000}
+              onChange={setText}
+              people={people}
+              onPick={(person) => setPicked((current) => [...current, person])}
               rows={2}
               autoFocus
             />
@@ -344,6 +393,7 @@ function Thread({
               onClick={() => {
                 setMode("idle");
                 setText("");
+                setPicked([]);
                 setError("");
               }}
             >

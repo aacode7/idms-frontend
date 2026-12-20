@@ -16,6 +16,8 @@ export type CurrentUser = {
   /** Global permissions computed by the server, e.g. "users.manage". */
   permissions: string[];
   session_expires_at?: string | null;
+  /** FRS 3.2: notification emails on or off (Account page). Older servers omit it. */
+  email_notifications?: boolean;
 };
 
 export type UserStatus = "active" | "invited" | "locked" | "inactive";

@@ -160,6 +160,13 @@ export const changePassword = (
   new_password: string,
 ) => post<void>("/auth/change-password", { current_password, new_password });
 
+/** The signed-in person's own settings; answers with the updated user. */
+export const updateMe = (changes: { email_notifications: boolean }) =>
+  send<CurrentUser>("/auth/me", {
+    method: "PATCH",
+    body: JSON.stringify(changes),
+  });
+
 /** Full URL that starts Microsoft sign-in in the browser. */
 export const microsoftStartUrl = (next: string) =>
   `${apiUrl}/auth/microsoft/start?next=${encodeURIComponent(next)}`;

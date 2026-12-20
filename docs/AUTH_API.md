@@ -178,9 +178,19 @@ Revokes the current session and clears the cookie (`Max-Age=0`). Returns
   "name": "Asha Rao",
   "role": "admin",
   "permissions": ["users.manage", "projects.create"],
-  "session_expires_at": "2026-12-16T10:30:00Z"
+  "session_expires_at": "2026-12-16T10:30:00Z",
+  "email_notifications": true
 }
 ```
+
+`email_notifications` (FRS 3.2): whether this person gets notification emails.
+The Account page shows the switch only when the field is present.
+
+### `PATCH /auth/me`
+
+Request: `{ "email_notifications": false }`. Changes the signed-in person's own
+setting and returns the same body as `GET /auth/me`. `401` without a session,
+`422` without the field. See the backend README "Email notifications".
 
 ### `POST /auth/forgot-password` (public)
 

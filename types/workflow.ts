@@ -104,6 +104,8 @@ export type CommentEntry = {
   status: CommentStatus | null;
   body: string;
   mentions: string[];
+  /** Project members picked with @; the server emailed them. Older servers omit it. */
+  mention_ids?: string[];
   author_id: string | null;
   author_name: string;
   created_at: string;
@@ -128,6 +130,8 @@ export type CommentCreate = {
   version_id?: string;
   section_key?: string;
   section_title?: string;
+  /** Project members picked with @ (FRS 3.2); the server emails them. */
+  mention_ids?: string[];
 };
 
 export type CommentStatusAction = "address" | "close" | "reopen";

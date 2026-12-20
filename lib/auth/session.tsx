@@ -23,6 +23,8 @@ type AuthState = {
    * the server every check passes and the server decides. */
   can: (permission: string) => boolean;
   signOut: () => Promise<void>;
+  /** Replace the signed-in user after they change their own settings. */
+  updateUser: (user: CurrentUser) => void;
 };
 
 const AuthContext = createContext<AuthState>({
@@ -30,6 +32,7 @@ const AuthContext = createContext<AuthState>({
   user: null,
   can: () => true,
   signOut: async () => {},
+  updateUser: () => {},
 });
 
 export const useAuth = () => useContext(AuthContext);
@@ -152,6 +155,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         window.location.assign("/login?reason=signed-out");
       },
+      updateUser: setUser,
     }),
     [status, user],
   );

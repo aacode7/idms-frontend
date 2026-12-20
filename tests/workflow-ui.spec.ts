@@ -453,3 +453,114 @@ test("the viewer records that the Reviewer opened the document and shows comment
   await expect(side).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Comments (1)" })).toHaveAttribute("aria-expanded", "false");
 });
+
+test("typing @ in a comment offers the project's members and sends the picked ones (FRS 3.2)", async ({ page }) => {
+  const calls = await mockApi(page, "reviewer", {
+    "GET /documents/doc/workflow": () => workflowState({ allowed_actions: ["return_to_editor", "forward"] }),
+    "POST /documents/doc/comments": (call) => {
+      const body = call.body as Record<string, unknown>;
+      return thread({ id: "c9", body: body.body, mentions: ["Asha Rao"], mention_ids: body.mention_ids });
+    },
+  });
+
+  await page.goto("/documents/doc");
+  const box = page.getByLabel("New comment");
+  await box.click();
+  await box.pressSequentially("Please check @");
+  const list = page.getByRole("listbox", { name: "Mention a project member" });
+  // Everyone on the team but the person writing.
+  await expect(list.getByRole("option")).toHaveText([/Eve Editor/, /Asha Rao/, /Priya PM/]);
+  await box.pressSequentially("as");
+  await expect(list.getByRole("option")).toHaveText([/Asha Rao/]);
+  await box.press("Enter");
+  await expect(list).toHaveCount(0);
+  await expect(box).toHaveValue("Please check @Asha Rao ");
+
+  // A second person picked with the mouse, then removed from the text: not sent.
+  await box.pressSequentially("and @ev");
+  await page.getByRole("option", { name: /Eve Editor/ }).click();
+  await expect(box).toHaveValue("Please check @Asha Rao and @Eve Editor ");
+  await box.fill("Please check @Asha Rao and Eve");
+  await page.getByRole("button", { name: "Add comment" }).click();
+
+  await expect(page.locator(".wf-thread")).toContainText("Please check @Asha Rao and Eve");
+  const sent = calls.find((call) => call.method === "POST");
+  expect(sent?.body).toEqual({
+    body: "Please check @Asha Rao and Eve", severity: "info", version_id: "v3", mention_ids: [people.approver.id],
+  });
+});
+
+test("Escape closes the @ list and a reply sends its mentions", async ({ page }) => {
+  const calls = await mockApi(page, "editor", {
+    "GET /documents/doc/workflow": () =>
+      workflowState({ stage: "editing", assignee_id: people.editor.id, assignee_name: people.editor.name }),
+    "GET /documents/doc/comments": () => [thread()],
+    "POST /comments/c1/replies": () =>
+      thread({ replies: [{ ...thread(), id: "r1", parent_id: "c1", severity: null, status: null, body: "Done, @Ravi Reviewer", author_name: people.editor.name }] }),
+  });
+
+  await page.goto("/documents/doc");
+  const item = page.locator(".wf-thread");
+  await item.getByRole("button", { name: "Reply" }).click();
+  const box = item.getByLabel("Reply");
+  const list = page.getByRole("listbox", { name: "Mention a project member" });
+  await box.pressSequentially("Done, @r");
+  // Any word of the name: Ravi Reviewer and Asha Rao.
+  await expect(list.getByRole("option")).toHaveText([/Ravi Reviewer/, /Asha Rao/]);
+  await box.press("Escape");
+  await expect(list).toHaveCount(0);
+  await box.press("Backspace");
+  await box.pressSequentially("rav");
+  await expect(list.getByRole("option")).toHaveText([/Ravi Reviewer/]);
+  await box.press("ArrowDown"); // one match: stays on Ravi
+  await box.press("Tab");
+  await expect(box).toHaveValue("Done, @Ravi Reviewer ");
+  await item.getByRole("button", { name: "Send reply" }).click();
+  await expect(item).toContainText("Done, @Ravi Reviewer");
+  expect(calls.find((call) => call.method === "POST")?.body).toEqual({
+    body: "Done, @Ravi Reviewer", mention_ids: [people.reviewer.id],
+  });
+});
+
+test("the Account page switches notification emails off and on", async ({ page }) => {
+  let on = true;
+  const calls = await mockApi(page, "editor", {
+    "GET /auth/me": () => ({ ...people.editor, role: "editor", permissions: [], email_notifications: on }),
+    "PATCH /auth/me": (call) => {
+      on = (call.body as { email_notifications: boolean }).email_notifications;
+      return { ...people.editor, role: "editor", permissions: [], email_notifications: on };
+    },
+  });
+
+  await page.goto("/account");
+  const toggle = page.getByLabel("Email me about my documents");
+  await expect(toggle).toBeChecked();
+  await toggle.uncheck();
+  await expect(page.getByRole("status")).toHaveText("Notification emails are off.");
+  await expect(toggle).not.toBeChecked();
+  await toggle.check();
+  await expect(page.getByRole("status")).toHaveText("Notification emails are on.");
+  expect(calls.filter((call) => call.method === "PATCH").map((call) => call.body)).toEqual([
+    { email_notifications: false },
+    { email_notifications: true },
+  ]);
+});
+
+test("the Account page hides the switch on a server without notifications", async ({ page }) => {
+  await mockApi(page, "editor"); // /auth/me without email_notifications
+  await page.goto("/account");
+  await expect(page.getByRole("heading", { name: "Change password" })).toBeVisible();
+  await expect(page.getByText("Email notifications")).toHaveCount(0);
+});
+
+test("the email switch goes back when saving fails", async ({ page }) => {
+  await mockApi(page, "editor", {
+    "GET /auth/me": () => ({ ...people.editor, role: "editor", permissions: [], email_notifications: true }),
+    "PATCH /auth/me": () => new Reply(503, { detail: "The database is not available." }),
+  });
+  await page.goto("/account");
+  const toggle = page.getByLabel("Email me about my documents");
+  await toggle.click();
+  await expect(page.getByText("Your setting could not be saved.")).toBeVisible();
+  await expect(toggle).toBeChecked();
+});
