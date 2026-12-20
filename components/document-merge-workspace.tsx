@@ -18,6 +18,7 @@ import { createUploadIntent, uploadDocx } from "../lib/api/projects";
 import { fileSha256 } from "../lib/file-checksum";
 import type { DocumentMerge } from "../types/document-merges";
 import { AppBar } from "./app-bar";
+import { useAuth } from "../lib/auth/session";
 
 // Progress follows completed worker phases, rather than elapsed time.
 function mergePercentage(merge: DocumentMerge) {
@@ -38,6 +39,8 @@ export function DocumentMergeWorkspace({
 }: {
   initialMergeId?: string;
 }) {
+  // Reviewers and Approvers cannot merge (FRS 5); their earlier merges stay view-only.
+  const canMerge = useAuth().can("merges.create");
   const [mergeId, setMergeId] = useState(initialMergeId ?? "");
   const [name, setName] = useState("");
   const [dragOver, setDragOver] = useState<number | null>(null);
@@ -174,7 +177,7 @@ export function DocumentMergeWorkspace({
       <AppBar />
       <div className="document-merge-nav">
         <BackLink href="/dashboard">Your document studio</BackLink>
-        {mergeId && <a href="/document-merges/new">New merge</a>}
+        {mergeId && canMerge && <a href="/document-merges/new">New merge</a>}
       </div>
       <header className="two-document-heading">
         <span className="two-document-icon">
@@ -189,6 +192,21 @@ export function DocumentMergeWorkspace({
           </p>
         </div>
       </header>
+      {!canMerge && !ready && (
+        <section className="dashboard-card document-merge-card">
+          <p className="home-note home-note-info" role="note">
+            {mergeId
+              ? "This merge is view-only for you. Merging documents is available to Admins, Project Managers and Editors."
+              : "Merging documents is available to Admins, Project Managers and Editors. Ask one of them if you need a merged document."}
+          </p>
+          <div className="document-merge-actions">
+            <a className="two-document-cancel" href="/dashboard">
+              Back to dashboard
+            </a>
+          </div>
+        </section>
+      )}
+      {(canMerge || ready) && (
       <section
         className="dashboard-card document-merge-card"
         aria-busy={uploading || busy || processing}
@@ -402,6 +420,7 @@ export function DocumentMergeWorkspace({
           )}
         </>
       </section>
+      )}
     </main>
   );
 }

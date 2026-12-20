@@ -99,10 +99,18 @@ function thread(overrides: Record<string, unknown> = {}) {
 }
 
 /** Signs the browser in as `role` and answers API calls from `handlers` ("GET /path"). */
+/** What /auth/me sends for each main role (app/services/access.py menu_permissions);
+ * in these tests the person holds the same role in project p1. */
+const menuPermissions = (role: Role) => [
+  ...(role === "admin" ? ["users.manage"] : []),
+  ...(role === "admin" || role === "project_manager" ? ["projects.create", "audit.view"] : []),
+  ...(role === "reviewer" || role === "approver" ? [] : ["merges.create"]),
+];
+
 async function mockApi(page: Page, role: Role, handlers: Record<string, Handler> = {}) {
   const calls: Call[] = [];
   const defaults: Record<string, Handler> = {
-    "GET /auth/me": () => ({ ...people[role], role, permissions: role === "admin" ? ["users.manage", "projects.create"] : [] }),
+    "GET /auth/me": () => ({ ...people[role], role, permissions: menuPermissions(role) }),
     "GET /auth/providers": () => ({ password: true, microsoft: { enabled: false } }),
     "GET /projects": () => [{ id: "p1", name: "Plant manual", document_count: 2, my_role: role === "admin" ? null : role, permissions: projectPermissions[role] }],
     "GET /projects/p1": () => ({ id: "p1", name: "Plant manual", document_count: 2, my_role: role === "admin" ? null : role, permissions: projectPermissions[role] }),
@@ -363,6 +371,38 @@ test("My work lists the queues and links to each document", async ({ page }) => 
   const queued = calls.filter((call) => call.path === "/workflow/queue").at(-1);
   expect(queued?.query.getAll("stage")).toEqual(["review"]);
   expect(queued?.query.get("assigned_to_me")).toBeNull();
+});
+
+for (const role of ["reviewer", "approver"] as const) {
+  test(`a ${role} sees no Merge documents menu or card (FRS 5)`, async ({ page }) => {
+    await mockApi(page, role);
+    await page.goto("/dashboard");
+    const nav = page.getByRole("navigation", { name: "Main" });
+    await expect(nav.getByRole("link", { name: "My work" })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "Merge documents" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Merge documents" })).toHaveCount(0);
+    await expect(page.getByText("Merging is available to Admins, Project Managers and Editors.")).toBeVisible();
+
+    await page.goto("/document-merges/new");
+    await expect(page.getByRole("note")).toContainText("Merging documents is available to Admins, Project Managers and Editors.");
+    await expect(page.getByLabel("First DOCX document")).toHaveCount(0);
+  });
+}
+
+test("Editors and Project Managers keep the Merge documents menu", async ({ page }) => {
+  await mockApi(page, "editor");
+  await page.goto("/dashboard");
+  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Merge documents" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Merge documents" })).toBeVisible();
+});
+
+test("the Audit menu follows the server, so a PM in any project sees it", async ({ page }) => {
+  // Main role Editor, but Project Manager in a project: the server adds audit.view.
+  await mockApi(page, "editor", {
+    "GET /auth/me": () => ({ ...people.editor, role: "editor", permissions: ["merges.create", "audit.view"] }),
+  });
+  await page.goto("/dashboard");
+  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Audit" })).toBeVisible();
 });
 
 test("the audit page filters events for an Admin", async ({ page }) => {

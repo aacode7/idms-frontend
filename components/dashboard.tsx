@@ -39,6 +39,7 @@ const steps = [
 export function Dashboard() {
   const { user, can } = useAuth();
   const canCreate = can("projects.create");
+  const canMerge = can("merges.create");
   const [projects, setProjects] = useState<Project[]>([]);
   const [name, setName] = useState("");
   const [state, setState] = useState<
@@ -163,7 +164,11 @@ export function Dashboard() {
               ? "Start here — choose what you want to do"
               : "What would you like to do?"}
           </p>
-          <div className="home-path-grid">
+          <div
+            className={
+              canMerge ? "home-path-grid" : "home-path-grid home-path-grid-single"
+            }
+          >
             <form className="home-path home-path-primary" onSubmit={submit}>
               <div className="home-path-head">
                 <span className="home-path-icon">
@@ -225,6 +230,7 @@ export function Dashboard() {
               </ul>
             </form>
 
+            {canMerge && (
             <section className="home-path">
               <div className="home-path-head">
                 <span className="home-path-icon">
@@ -253,6 +259,7 @@ export function Dashboard() {
                 <DashboardIcon name="arrow" />
               </a>
             </section>
+            )}
           </div>
         </section>
 

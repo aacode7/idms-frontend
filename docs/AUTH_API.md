@@ -54,6 +54,8 @@ Strings the frontend reads today:
 | --- | --- | --- |
 | `users.manage` | `GET /auth/me` → `permissions` | "Manage users" menu and the Users page |
 | `projects.create` | `GET /auth/me` → `permissions` | The "Create a project" form |
+| `merges.create` | `GET /auth/me` → `permissions` | The "Merge documents" menu, dashboard card and merge page (main role Admin, Project Manager or Editor) |
+| `audit.view` | `GET /auth/me` → `permissions` | The "Audit" menu (Admin, or Project Manager in any project) |
 | `project.delete` | `ProjectResponse.permissions` | The project's "Delete project" menu |
 | `project.team.manage` | `ProjectResponse.permissions` | Adding, removing and re-roling team members |
 
@@ -63,6 +65,8 @@ Suggested defaults, from FRS table 5:
 | --- | --- | --- | --- | --- | --- |
 | `users.manage` | ✓ | | | | |
 | `projects.create` | ✓ | ✓ (by main role) | | | |
+| `merges.create` | ✓ | ✓ (by main role) | ✓ (by main role) | | |
+| `audit.view` | ✓ | ✓ (PM in any project) | | | |
 | See a project | all | member | member | member | member |
 | `project.delete` | ✓ | | | | |
 | `project.team.manage` | ✓ | ✓ (in that project) | | | |
@@ -75,7 +79,9 @@ client decides, a simple safe default is:
 - Project Manager and Editor in a project may do all of these.
 - Reviewer and Approver may only view and download.
 - A standalone merge is visible only to the person who created it, and to
-  Admins.
+  Admins. Only Admins, Project Managers and Editors (by main role) may start
+  one; a creator who later becomes a Reviewer or Approver keeps their merges
+  view-only.
 
 The frontend needs no change when this table changes. Endpoints answer `403`
 when something is not allowed, and the page shows the server's message.
@@ -194,7 +200,7 @@ call rotates expired tokens.
   "email": "asha.rao@company.com",
   "name": "Asha Rao",
   "role": "admin",
-  "permissions": ["users.manage", "projects.create"],
+  "permissions": ["users.manage", "projects.create", "merges.create", "audit.view"],
   "session_expires_at": "2026-12-16T10:30:00Z",
   "email_notifications": true
 }

@@ -9,8 +9,10 @@ import {
 import { DocumentFileIcon } from "./document-file-icon";
 import { DashboardIcon } from "./dashboard-icon";
 import type { DocumentMerge } from "../types/document-merges";
+import { useAuth } from "../lib/auth/session";
 
 export function DocumentMergesList() {
+  const canMerge = useAuth().can("merges.create");
   const [merges, setMerges] = useState<DocumentMerge[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -112,8 +114,9 @@ export function DocumentMergesList() {
       )}
       {!loading && !error && !merges.length && (
         <p className="empty">
-          No merged documents yet. Use “Merge documents” to combine two DOCX
-          files.
+          {canMerge
+            ? "No merged documents yet. Use “Merge documents” to combine two DOCX files."
+            : "No merged documents. Merging is available to Admins, Project Managers and Editors."}
         </p>
       )}
       <div className="project-list">

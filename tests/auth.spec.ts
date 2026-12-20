@@ -5,7 +5,7 @@ const user = {
   email: "pm@example.test",
   name: "Priya Menon",
   role: "project_manager",
-  permissions: ["projects.create"],
+  permissions: ["projects.create", "merges.create", "audit.view"],
 };
 
 type Options = {
