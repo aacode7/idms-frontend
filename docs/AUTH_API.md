@@ -82,19 +82,29 @@ when something is not allowed, and the page shows the server's message.
 
 ## Sessions
 
-- After a successful login, set one cookie:
-  `idms_session=<random 32+ bytes, base64url>; HttpOnly; SameSite=Lax; Path=/; Secure`.
+- After a successful login, set two cookies (random 32+ bytes, base64url):
+  - access token: `idms_session=…; HttpOnly; SameSite=Lax; Path=/; Secure; Max-Age=900`
+  - refresh token: `idms_refresh=…; HttpOnly; SameSite=Lax; Path=/api/v1; Secure; Max-Age=<until the session ends>`
+
   Make `Secure` configurable: it must be on behind HTTPS. If it is on over
-  plain `http://` on a LAN IP, the browser drops the cookie and nobody can log
+  plain `http://` on a LAN IP, the browser drops the cookies and nobody can log
   in.
-- Store only a **hash** of the token (SHA-256) in a `sessions` table:
-  `id, user_id, token_hash, created_at, last_seen_at, expires_at, ip, user_agent, revoked_at`.
-- **Session timeout (FRS 3.1):** 30 minutes idle (sliding: each authenticated
-  request extends it) and 12 hours maximum. Make both configurable. ONLYOFFICE
-  saves itself through its server callback, so the editor page also polls its
-  session from the browser. That keeps an open editor's session alive.
-- Revoke all of a user's sessions when their password changes, when they are
-  deactivated, and when their role changes.
+- Store only a **hash** of each token (SHA-256): the access token on the
+  session (`user_sessions`), the refresh tokens in `session_refresh_tokens`.
+- **Session timeout (FRS 3.1), rotating tokens:** the access token is valid for
+  15 minutes. When it has expired, any API request with the refresh token is
+  still signed in, and the server rotates both tokens: a new access token and a
+  new refresh token come back as `Set-Cookie` headers on that response, and the
+  used refresh token stops working. The session ends 7 days after login,
+  however active the person is (no idle timeout). Both are configurable
+  (`IDMS_ACCESS_TOKEN_MINUTES`, `IDMS_REFRESH_TOKEN_DAYS`). The frontend does
+  nothing special: the browser keeps the cookies, and a `401` still means
+  "signed out".
+- **Refresh token reuse:** a used refresh token still signs in requests for 30
+  seconds (requests a page sent in parallel). Any later use means it was
+  copied: the server revokes the whole session.
+- Revoke all of a user's sessions (and so their refresh tokens) when their
+  password changes, when they are deactivated, and when their role changes.
 - **CSRF:** for `POST`/`PUT`/`PATCH`/`DELETE` with a session cookie, reject
   the request when the `Origin` header is not in `IDMS_CORS_ORIGINS`. The
   proxy forwards `Origin` unchanged. Together with `SameSite=Lax`, this is
@@ -164,8 +174,15 @@ case-insensitive and trim it.
 
 ### `POST /auth/logout`
 
-Revokes the current session and clears the cookie (`Max-Age=0`). Returns
+Revokes the current session (found by either cookie) and clears both cookies (`Max-Age=0`). Returns
 `204`, also when there is no session.
+
+### `POST /auth/refresh`
+
+Rotates the tokens now and returns the same body as `GET /auth/me`. Needs the
+`idms_refresh` cookie and an allowed `Origin`. `401` (both cookies cleared)
+when there is no usable refresh token. The web app does not need it: any API
+call rotates expired tokens.
 
 ### `GET /auth/me`
 
@@ -182,6 +199,8 @@ Revokes the current session and clears the cookie (`Max-Age=0`). Returns
   "email_notifications": true
 }
 ```
+
+`session_expires_at`: when the session ends (7 days after login).
 
 `email_notifications` (FRS 3.2): whether this person gets notification emails.
 The Account page shows the switch only when the field is present.
