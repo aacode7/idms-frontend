@@ -4,6 +4,7 @@ import { useUploadGuard } from "../lib/use-upload-guard";
 
 import { useEffect, useRef, useState } from "react";
 import { ActivityProgress } from "./activity-progress";
+import { BackLink } from "./back-link";
 import { DocumentFileIcon } from "./document-file-icon";
 import { DashboardIcon } from "./dashboard-icon";
 import {
@@ -172,9 +173,7 @@ export function DocumentMergeWorkspace({
     <main className="dashboard-shell document-merge-shell two-document-studio">
       <AppBar />
       <div className="document-merge-nav">
-        <a className="merge-back-link" href="/dashboard">
-          ← Your document studio
-        </a>
+        <BackLink href="/dashboard">Your document studio</BackLink>
         {mergeId && <a href="/document-merges/new">New merge</a>}
       </div>
       <header className="two-document-heading">

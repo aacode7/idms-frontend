@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { ApiError } from "../../lib/auth/api";
 import { AppBar } from "../app-bar";
+import { BackLink } from "../back-link";
 
 /** Shared frame for the account, user and team screens. */
 export function PageFrame({
@@ -24,9 +25,7 @@ export function PageFrame({
     <main className="home admin-page">
       <AppBar />
       <div className="admin-body">
-        <a className="admin-back" href={back.href}>
-          ← {back.label}
-        </a>
+        <BackLink href={back.href}>{back.label}</BackLink>
         <div className="admin-head">
           <div>
             <p className="admin-eyebrow">{eyebrow}</p>

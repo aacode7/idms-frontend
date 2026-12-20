@@ -30,6 +30,7 @@ import type {
 import { useAuth } from "../../../../lib/auth/session";
 import { roleLabels } from "../../../../types/auth";
 import { AppBar } from "../../../../components/app-bar";
+import { BackLink } from "../../../../components/back-link";
 
 const maxDocumentBytes = 25 * 1024 * 1024;
 
@@ -243,7 +244,7 @@ export default function ProjectWorkspacePage() {
   if (error)
     return (
       <main className="shell">
-        <a href="/dashboard">← Dashboard</a>
+        <BackLink href="/dashboard">Dashboard</BackLink>
         <p className="empty">{error}</p>
       </main>
     );
@@ -370,9 +371,7 @@ export default function ProjectWorkspacePage() {
           </label>
         </AppBar>
       <section className="hero compact">
-        <a className="back" href="/dashboard">
-          <span aria-hidden="true">←</span> Back to all projects
-        </a>
+        <BackLink href="/dashboard">Back to all projects</BackLink>
         <p className="eyebrow">DOCUMENT WORKSPACE</p>
         <h1>
           <span className="project-title-icon">

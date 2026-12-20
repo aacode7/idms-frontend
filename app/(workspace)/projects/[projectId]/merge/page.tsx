@@ -19,6 +19,7 @@ import type {
   SourceSectionChoice,
 } from "../../../../../types/contracts";
 import { SourceSectionRow } from "../../../../../components/merge/source-section-row";
+import { BackLink } from "../../../../../components/back-link";
 import { SectionHierarchy } from "../../../../../components/merge/section-hierarchy";
 import { insertedHeadingDepth } from "../../../../../lib/heading-depth";
 import { ActivityProgress } from "../../../../../components/activity-progress";
@@ -781,9 +782,7 @@ export default function MergePage() {
         </label>
       </AppBar>
       <header className="merge-header">
-        <a className="back" href={`/projects/${projectId}`}>
-          <span>←</span> Back to workspace
-        </a>
+        <BackLink href={`/projects/${projectId}`}>Back to workspace</BackLink>
         <div className="merge-title-row">
           <div>
             <h1>Compose your final document</h1>

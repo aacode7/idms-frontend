@@ -232,8 +232,12 @@
   text-decoration: none;
 }
 .auth-label-row a:hover,
-.auth-foot a:hover {
+.auth-foot a:not(.back-link):hover {
   text-decoration: underline;
+}
+.auth-foot a.back-link {
+  color: #5c3292;
+  font-size: 0.86rem;
 }
 .auth-password {
   position: relative;
@@ -451,12 +455,6 @@
   max-width: 1080px;
   margin: 0 auto;
   padding: 28px clamp(18px, 4vw, 48px) 56px;
-}
-.admin-back {
-  color: var(--a-blue);
-  font-size: 14px;
-  font-weight: 600;
-  text-decoration: none;
 }
 .admin-head {
   display: flex;

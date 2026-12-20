@@ -14,6 +14,7 @@ import {
 } from "../../types/extractions";
 import { JsonEvidence, NodeDetail, RecordBrowser } from "./records";
 import { AppBar } from "../app-bar";
+import { BackLink } from "../back-link";
 
 type View =
   | "outline"
@@ -128,12 +129,9 @@ export default function ExtractionInspector() {
       <AppBar />
       <header className="workspace-header ex-header">
         <div>
-          <a
-            className="workspace-back"
-            href={`/documents/${encodeURIComponent(documentId)}/versions`}
-          >
-            ← Version history
-          </a>
+          <BackLink href={`/documents/${encodeURIComponent(documentId)}/versions`}>
+            Version history
+          </BackLink>
           <p className="eyebrow">DOCUMENT EVIDENCE</p>
           <h1>Extraction inspector</h1>
           <p className="ex-intro">
