@@ -1,12 +1,19 @@
 import type {
   AuthProviders,
   CurrentUser,
+  DateFormat,
   DirectoryUser,
+  ListEntry,
+  ListKind,
   ManagedUser,
   PasswordTokenInfo,
   ProjectMember,
   ProjectRole,
+  RoleCreate,
+  RoleDefinition,
+  RoleUpdate,
   UserCreate,
+  UserProject,
   UserUpdate,
 } from "../../types/auth";
 
@@ -160,6 +167,34 @@ export const changePassword = (
   new_password: string,
 ) => post<void>("/auth/change-password", { current_password, new_password });
 
+/** The signed-in person's own settings; answers with the updated user. */
+/** Own settings (FRS 3.2). Send only what changes; null time zone / format = default. */
+export const updateMe = (changes: {
+  email_notifications?: boolean;
+  name?: string;
+  time_zone?: string | null;
+  date_format?: DateFormat | null;
+}) =>
+  send<CurrentUser>("/auth/me", {
+    method: "PATCH",
+    body: JSON.stringify(changes),
+  });
+
+/** Own signature image: PNG or JPEG, up to 1 MB. */
+export const uploadSignature = (file: File) =>
+  send<CurrentUser>("/auth/me/signature", {
+    method: "PUT",
+    body: file,
+    headers: { "Content-Type": file.type },
+  });
+
+export const deleteSignature = () =>
+  send<CurrentUser>("/auth/me/signature", { method: "DELETE" });
+
+/** Image URL; `version` busts the browser cache after a new upload. */
+export const signatureUrl = (version: string) =>
+  `${apiUrl}/auth/me/signature?v=${encodeURIComponent(version)}`;
+
 /** Full URL that starts Microsoft sign-in in the browser. */
 export const microsoftStartUrl = (next: string) =>
   `${apiUrl}/auth/microsoft/start?next=${encodeURIComponent(next)}`;
@@ -177,6 +212,39 @@ export const unlockUser = (id: string) =>
 export const sendPasswordReset = (id: string) =>
   post<void>(`/users/${id}/password-reset`);
 export const resendInvite = (id: string) => post<void>(`/users/${id}/invite`);
+export const getUserProjects = (id: string) =>
+  send<UserProject[]>(`/users/${id}/projects`);
+/** Only the listed projects change; role null removes the person. */
+export const setUserProjects = (
+  id: string,
+  projects: { project_id: string; role: ProjectRole | null }[],
+) =>
+  send<UserProject[]>(`/users/${id}/projects`, {
+    method: "PUT",
+    body: JSON.stringify({ projects }),
+  });
+
+export const listRoles = () => send<RoleDefinition[]>("/roles");
+export const createRole = (role: RoleCreate) => post<RoleDefinition>("/roles", role);
+export const updateRole = (key: string, changes: RoleUpdate) =>
+  send<RoleDefinition>(`/roles/${encodeURIComponent(key)}`, {
+    method: "PATCH",
+    body: JSON.stringify(changes),
+  });
+
+export const listEntries = (kind: ListKind) => send<ListEntry[]>(`/${kind}`);
+export const createEntry = (kind: ListKind, name: string) =>
+  post<ListEntry>(`/${kind}`, { name });
+export const updateEntry = (
+  kind: ListKind,
+  id: string,
+  changes: Partial<{ name: string; is_active: boolean }>,
+) =>
+  send<ListEntry>(`/${kind}/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(changes),
+  });
+
 export const searchDirectory = (query: string) =>
   send<DirectoryUser[]>(`/users/directory?q=${encodeURIComponent(query)}`);
 

@@ -20,6 +20,7 @@ import {
 } from "../../../../../../../components/comments/document-side";
 import { draftRequest, useEditorDraft } from "../../../../../../../components/editor/useEditorDraft";
 import { loadEditorApi, preloadEditorApi, refreshPinnedNavigation, requestEditorTools } from "../../../../../../../components/editor/loading";
+import { BackLink } from "../../../../../../../components/back-link";
 
 const api =
   process.env.NEXT_PUBLIC_IDMS_API_URL ?? "http://localhost:8000/api/v1";
@@ -1655,13 +1656,7 @@ export default function EditorPage() {
     <main className="editor-shell">
       <header className="editor-page-header">
         <div className="editor-heading">
-          <button
-            className="back editor-back"
-            type="button"
-            onClick={() => setShowLeaveDialog(true)}
-          >
-            <span aria-hidden="true">←</span> Version history
-          </button>
+          <BackLink onClick={() => setShowLeaveDialog(true)}>Version history</BackLink>
           {draft.draft && <p className="muted editor-draft-status" role="status" aria-label="Draft status">
             {draft.syncStatus} · based on v{draft.draft.base_version_number}{draft.draft.has_changes ? " · not published" : ""}
           </p>}

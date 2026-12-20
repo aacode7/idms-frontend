@@ -110,6 +110,7 @@ export function CommentsSide({
       </div>
       <CommentsPanel
         documentId={review.workflow.document_id}
+        projectId={review.workflow.project_id}
         versionId={versionId}
         permissions={review.permissions}
         compact

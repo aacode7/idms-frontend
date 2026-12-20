@@ -3,12 +3,14 @@
 import {
   createContext,
   ReactNode,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
   useState,
 } from "react";
 import type { CurrentUser } from "../../types/auth";
+import { setDatePreferences } from "../dates";
 import { apiUrl, checkSession, logout } from "./api";
 
 type AuthState = {
@@ -23,6 +25,8 @@ type AuthState = {
    * the server every check passes and the server decides. */
   can: (permission: string) => boolean;
   signOut: () => Promise<void>;
+  /** Replace the signed-in user after they change their own settings. */
+  updateUser: (user: CurrentUser) => void;
 };
 
 const AuthContext = createContext<AuthState>({
@@ -30,6 +34,7 @@ const AuthContext = createContext<AuthState>({
   user: null,
   can: () => true,
   signOut: async () => {},
+  updateUser: () => {},
 });
 
 export const useAuth = () => useContext(AuthContext);
@@ -96,7 +101,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<
     "checking" | "enabled" | "unavailable" | "leaving"
   >("checking");
-  const [user, setUser] = useState<CurrentUser | null>(null);
+  const [user, setStoredUser] = useState<CurrentUser | null>(null);
+  // Dates follow the profile's time zone and format (lib/dates.ts) from the first render on.
+  const setUser = useCallback((next: CurrentUser | null) => {
+    setDatePreferences(next);
+    setStoredUser(next);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -152,8 +162,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         window.location.assign("/login?reason=signed-out");
       },
+      updateUser: setUser,
     }),
-    [status, user],
+    [status, user, setUser],
   );
 
   const covered = status === "checking" || status === "leaving";

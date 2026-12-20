@@ -4,24 +4,32 @@ import type { ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { useAuth } from "../lib/auth/session";
 import { UserMenu } from "./auth/user-menu";
+import { GlobalSearch } from "./search/global-search";
 
 /** The one top bar used by every workspace page except the editor. */
 export function AppBar({ children }: { children?: ReactNode }) {
   const path = usePathname() ?? "";
-  const { can, mode, user } = useAuth();
+  const { can, mode } = useAuth();
   const signedIn = mode === "enabled";
   const links = [
     { href: "/dashboard", label: "Home", active: path === "/dashboard" },
     ...(signedIn
       ? [{ href: "/my-work", label: "My work", active: path.startsWith("/my-work") }]
       : []),
-    {
-      href: "/document-merges/new",
-      label: "Merge documents",
-      active: path.startsWith("/document-merges"),
-    },
-    // The audit trail is for Admins and Project Managers (FRS 5); the server checks per project.
-    ...(signedIn && (user?.role === "admin" || user?.role === "project_manager")
+    // Quick merges: main role Admin, Project Manager or Editor (FRS 5). The server
+    // refuses the others; without sign-in on the server everyone may merge.
+    ...(can("merges.create")
+      ? [
+          {
+            href: "/document-merges/new",
+            label: "Merge documents",
+            active: path.startsWith("/document-merges"),
+          },
+        ]
+      : []),
+    // The audit trail is for Admins and anyone who is Project Manager in a
+    // project (FRS 5); the server checks per project.
+    ...(signedIn && can("audit.view")
       ? [{ href: "/audit", label: "Audit", active: path.startsWith("/audit") }]
       : []),
     ...(signedIn && can("users.manage")
@@ -57,6 +65,7 @@ export function AppBar({ children }: { children?: ReactNode }) {
         ))}
       </nav>
       <div className="app-bar-tools">
+        <GlobalSearch />
         {children}
         <UserMenu avatarClassName="app-bar-avatar" />
       </div>

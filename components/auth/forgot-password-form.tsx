@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { ApiError, forgotPassword } from "../../lib/auth/api";
+import { BackLink } from "../back-link";
 
 export function ForgotPasswordForm() {
   const [email, setEmail] = useState("");
@@ -78,7 +79,7 @@ export function ForgotPasswordForm() {
         </button>
       </form>
       <p className="auth-foot">
-        <a href="/login">← Back to sign in</a>
+        <BackLink href="/login">Back to sign in</BackLink>
       </p>
     </>
   );

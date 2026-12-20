@@ -9,6 +9,7 @@ import {
 } from "../../lib/auth/api";
 import { minPasswordLength, type PasswordTokenInfo } from "../../types/auth";
 import { PasswordInput } from "./password-input";
+import { BackLink } from "../back-link";
 
 export function ResetPasswordForm() {
   const params = useSearchParams();
@@ -99,7 +100,7 @@ export function ResetPasswordForm() {
           Request a new link
         </a>
         <p className="auth-foot">
-          <a href="/login">← Back to sign in</a>
+          <BackLink href="/login">Back to sign in</BackLink>
         </p>
       </>
     );

@@ -1,18 +1,17 @@
 "use client";
 
 import { FormEvent, useEffect, useRef, useState } from "react";
-import {
-  confirmProjectDeleted,
-  createProject,
-  deleteProject,
-  listProjects,
-} from "../lib/api/projects";
-import { projectCan, type Project } from "../types/contracts";
+import { createProject, listProjects } from "../lib/api/projects";
+import type { Project } from "../types/contracts";
 import { useAuth } from "../lib/auth/session";
 import { DocumentMergesList } from "./document-merges-list";
 import { DashboardIcon } from "./dashboard-icon";
 import { AppBar } from "./app-bar";
 import { WaitingForYou } from "./workflow/waiting-for-you";
+import { ProjectList } from "./projects/project-list";
+
+/** How many workspaces the dashboard lists; the rest are on /projects. */
+const recentCount = 3;
 
 const steps = [
   {
@@ -40,18 +39,13 @@ const steps = [
 export function Dashboard() {
   const { user, can } = useAuth();
   const canCreate = can("projects.create");
+  const canMerge = can("merges.create");
   const [projects, setProjects] = useState<Project[]>([]);
-  const [showAll, setShowAll] = useState(false);
   const [name, setName] = useState("");
   const [state, setState] = useState<
     "loading" | "ready" | "submitting" | "error"
   >("loading");
   const [message, setMessage] = useState("");
-  const [menuProjectId, setMenuProjectId] = useState<string | null>(null);
-  const [projectToDelete, setProjectToDelete] = useState<Project | null>(null);
-  const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState("");
-  const deleteInFlight = useRef(false);
   const nameInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -102,49 +96,22 @@ export function Dashboard() {
     }
   }
 
-  async function confirmDelete() {
-    if (!projectToDelete || deleteInFlight.current) return;
-    deleteInFlight.current = true;
-    setDeleteError("");
-    setDeleting(true);
-    const deletedProject = projectToDelete;
-    const removeProjectFromDashboard = () => {
-      setProjects((current) =>
-        current.filter((project) => project.id !== deletedProject.id),
-      );
-      setMessage(
-        `“${deletedProject.name}” and all of its files were permanently deleted.`,
-      );
-      setState("ready");
-      setProjectToDelete(null);
-      // The optimistic removal makes the card disappear immediately. Refresh
-      // from the API in the background as a consistency check, without making
-      // the user reload the browser themselves.
-      void listProjects()
-        .then(setProjects)
-        .catch(() => {
-          // The successful DELETE is authoritative; keep the local removal.
-        });
-    };
-    try {
-      await deleteProject(projectToDelete.id);
-      removeProjectFromDashboard();
-    } catch (error) {
-      if (await confirmProjectDeleted(deletedProject.id)) {
-        removeProjectFromDashboard();
-        return;
-      }
-      const detail =
-        error instanceof Error && error.message ? ` ${error.message}` : "";
-      const retryMessage =
-        "The project could not be deleted. Its records were kept so you can retry safely.";
-      setMessage(`${retryMessage}${detail}`);
-      setDeleteError(`${retryMessage}${detail}`);
-      setState("error");
-    } finally {
-      deleteInFlight.current = false;
-      setDeleting(false);
-    }
+  function projectDeleted(deletedProject: Project) {
+    setProjects((current) =>
+      current.filter((project) => project.id !== deletedProject.id),
+    );
+    setMessage(
+      `“${deletedProject.name}” and all of its files were permanently deleted.`,
+    );
+    setState("ready");
+    // The optimistic removal makes the card disappear immediately. Refresh
+    // from the API in the background as a consistency check, without making
+    // the user reload the browser themselves.
+    void listProjects()
+      .then(setProjects)
+      .catch(() => {
+        // The successful DELETE is authoritative; keep the local removal.
+      });
   }
 
   const isNewUser = state === "ready" && projects.length === 0;
@@ -197,7 +164,11 @@ export function Dashboard() {
               ? "Start here — choose what you want to do"
               : "What would you like to do?"}
           </p>
-          <div className="home-path-grid">
+          <div
+            className={
+              canMerge ? "home-path-grid" : "home-path-grid home-path-grid-single"
+            }
+          >
             <form className="home-path home-path-primary" onSubmit={submit}>
               <div className="home-path-head">
                 <span className="home-path-icon">
@@ -259,6 +230,7 @@ export function Dashboard() {
               </ul>
             </form>
 
+            {canMerge && (
             <section className="home-path">
               <div className="home-path-head">
                 <span className="home-path-icon">
@@ -287,6 +259,7 @@ export function Dashboard() {
                 <DashboardIcon name="arrow" />
               </a>
             </section>
+            )}
           </div>
         </section>
 
@@ -321,15 +294,11 @@ export function Dashboard() {
                   Recent workspaces
                 </h2>
               </div>
-              {projects.length > 3 && (
-                <button
-                  className="studio-view-all"
-                  type="button"
-                  onClick={() => setShowAll(!showAll)}
-                >
-                  {showAll ? "Show recent" : `View all ${projects.length}`}
+              {projects.length > recentCount && (
+                <a className="studio-view-all" href="/projects">
+                  View all {projects.length}
                   <DashboardIcon name="arrow" />
-                </button>
+                </a>
               )}
             </div>
             {state === "loading" && <p className="muted">Loading projects…</p>}
@@ -351,115 +320,22 @@ export function Dashboard() {
                 )}
               </div>
             )}
-            <div className="project-list">
-              {(showAll ? projects : projects.slice(0, 3)).map((project) => (
-                <article className="project" key={project.id}>
-                  <a className="project-open" href={`/projects/${project.id}`}>
-                    <span className="project-file-icon" aria-hidden="true">
-                      <DashboardIcon name="folder" />
-                    </span>
-                    <strong>{project.name}</strong>
-                    <p>
-                      {project.description || "Document composition workspace"}
-                    </p>
-                    <span className="project-meta">
-                      <b>{project.document_count}</b>{" "}
-                      {project.document_count === 1 ? "document" : "documents"}
-                      <em>Open workspace →</em>
-                    </span>
-                  </a>
-                  {projectCan(project, "project.delete") && (
-                    <button
-                      className="project-menu"
-                      type="button"
-                      aria-label={`Actions for ${project.name}`}
-                      aria-expanded={menuProjectId === project.id}
-                      onClick={() =>
-                        setMenuProjectId((current) =>
-                          current === project.id ? null : project.id,
-                        )
-                      }
-                    >
-                      •••
-                    </button>
-                  )}
-                  {menuProjectId === project.id && (
-                    <div className="project-actions" role="menu">
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setMenuProjectId(null);
-                          setDeleteError("");
-                          // Do not show a prior deletion failure behind a new
-                          // confirmation dialog for a different project.
-                          setMessage("");
-                          setState("ready");
-                          setProjectToDelete(project);
-                        }}
-                      >
-                        Delete project
-                      </button>
-                    </div>
-                  )}
-                </article>
-              ))}
-            </div>
+            <ProjectList
+              projects={projects.slice(0, recentCount)}
+              onDeleted={projectDeleted}
+              onDeleteFailed={(failure) => {
+                setMessage(failure);
+                setState("error");
+              }}
+              onDeleteOpened={() => {
+                setMessage("");
+                setState("ready");
+              }}
+            />
           </section>
           <DocumentMergesList />
         </div>
       </div>
-
-      {projectToDelete && (
-        <div className="delete-backdrop" role="presentation">
-          <section
-            className="delete-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="delete-project-title"
-            aria-busy={deleting}
-          >
-            <p className="eyebrow">PERMANENT DELETION</p>
-            <h2 id="delete-project-title">Delete “{projectToDelete.name}”?</h2>
-            <p>
-              This permanently deletes the project, its{" "}
-              {projectToDelete.document_count}{" "}
-              {projectToDelete.document_count === 1 ? "document" : "documents"},
-              every version, analysis, job record, and all associated DOCX/PDF
-              files from object storage. This cannot be undone.
-            </p>
-            {deleteError && (
-              <p className="delete-error" role="alert">
-                {deleteError}
-              </p>
-            )}
-            <div>
-              <button
-                className="secondary"
-                type="button"
-                disabled={deleting}
-                onClick={() => {
-                  setDeleteError("");
-                  setProjectToDelete(null);
-                }}
-              >
-                Cancel
-              </button>
-              <button
-                className="danger"
-                type="button"
-                disabled={deleting}
-                onClick={confirmDelete}
-              >
-                {deleting && (
-                  <span className="button-spinner" aria-hidden="true" />
-                )}
-                {deleting ? "Deleting permanently…" : "Delete permanently"}
-              </button>
-            </div>
-          </section>
-        </div>
-      )}
     </main>
   );
 }

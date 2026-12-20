@@ -122,13 +122,19 @@ function dialogFor(action: WorkflowAction, state: WorkflowState, userId: string 
 
 const primaryActions: WorkflowAction[] = ["send_for_review", "forward", "approve", "finalize", "start_next_revision"];
 
+/** The project's default Reviewer and Approver (FRS 3.5), pre-selected when the
+ * document has had none in this cycle. */
+export type WorkflowDefaults = { reviewer?: string | null; approver?: string | null };
+
 export function WorkflowCard({
   state,
   members,
+  defaults,
   onChanged,
 }: {
   state: WorkflowState;
   members: ProjectMember[];
+  defaults?: WorkflowDefaults;
   onChanged: (next: WorkflowState) => void;
 }) {
   const { user } = useAuth();
@@ -227,6 +233,7 @@ export function WorkflowCard({
           action={action}
           state={state}
           members={members}
+          defaults={defaults}
           userId={user?.id}
           onCancel={() => setAction(null)}
           onDone={(next) => {
@@ -243,6 +250,7 @@ function ActionDialog({
   action,
   state,
   members,
+  defaults,
   userId,
   onCancel,
   onDone,
@@ -250,6 +258,7 @@ function ActionDialog({
   action: WorkflowAction;
   state: WorkflowState;
   members: ProjectMember[];
+  defaults?: WorkflowDefaults;
   userId: string | undefined;
   onCancel: () => void;
   onDone: (next: WorkflowState) => void;
@@ -258,16 +267,23 @@ function ActionDialog({
   const candidates = spec.person
     ? members.filter(
         (member) =>
-          member.role === spec.person!.role &&
+          // A custom role counts as the workflow role it is based on.
+          (member.base_role ?? member.role) === spec.person!.role &&
           // Reassigning to the current holder is refused by the server.
           !(action === "reassign" && member.user.id === state.assignee_id),
       )
     : [];
-  const preset = spec.person?.preset && candidates.some((m) => m.user.id === spec.person!.preset)
-    ? spec.person.preset
-    : candidates.length === 1
-      ? candidates[0].user.id
-      : "";
+  const isCandidate = (id: string | null | undefined) => Boolean(id && candidates.some((m) => m.user.id === id));
+  const projectDefault =
+    spec.person?.role === "reviewer" ? defaults?.reviewer : spec.person?.role === "approver" ? defaults?.approver : null;
+  // This cycle's earlier Reviewer/Approver first, then the project's default, then the only choice.
+  const preset = isCandidate(spec.person?.preset)
+    ? spec.person!.preset!
+    : isCandidate(projectDefault)
+      ? projectDefault!
+      : candidates.length === 1
+        ? candidates[0].user.id
+        : "";
   const [assignee, setAssignee] = useState(preset);
   const [reason, setReason] = useState("");
   const [target, setTarget] = useState<"editor" | "reviewer">("editor");

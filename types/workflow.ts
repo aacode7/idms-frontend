@@ -21,6 +21,8 @@ export type WorkflowState = {
   project_id: string;
   project_name: string | null;
   filename: string;
+  yokogawa_number?: string | null;
+  purchaser_number?: string | null;
   stage: Stage;
   status: DocumentStatus;
   cycle: number;
@@ -84,10 +86,14 @@ export type QueueQuery = {
   sent_by_me?: boolean;
   stage?: Stage[];
   project_id?: string;
-  sort?: "waiting" | "updated";
+  /** Server-side sort (the list is paged). Each sort has its own default order. */
+  sort?: QueueSort;
+  order?: "asc" | "desc";
   limit?: number;
   offset?: number;
 };
+
+export type QueueSort = "waiting" | "updated" | "document" | "project" | "stage" | "with";
 
 export type Severity = "major" | "minor" | "info";
 export type CommentStatus = "open" | "addressed" | "closed";
@@ -104,6 +110,8 @@ export type CommentEntry = {
   status: CommentStatus | null;
   body: string;
   mentions: string[];
+  /** Project members picked with @; the server emailed them. Older servers omit it. */
+  mention_ids?: string[];
   author_id: string | null;
   author_name: string;
   created_at: string;
@@ -128,6 +136,8 @@ export type CommentCreate = {
   version_id?: string;
   section_key?: string;
   section_title?: string;
+  /** Project members picked with @ (FRS 3.2); the server emails them. */
+  mention_ids?: string[];
 };
 
 export type CommentStatusAction = "address" | "close" | "reopen";
@@ -168,9 +178,13 @@ export type AuditQuery = {
   actor?: string;
   from?: string;
   to?: string;
+  sort?: AuditSort;
+  order?: "asc" | "desc";
   limit?: number;
   offset?: number;
 };
+
+export type AuditSort = "occurred_at" | "actor" | "action";
 
 export const stageLabels: Record<Stage, string> = {
   editing: "Editing",
@@ -224,10 +238,21 @@ export const commentStatusLabels: Record<CommentStatus, string> = {
 export const auditActionLabels: Record<string, string> = {
   "project.created": "Created project",
   "project.deleted": "Deleted project",
+  "project.updated": "Changed project details",
+  "project.status_changed": "Changed project status",
+  "project.archived": "Archived project",
+  "project.restored": "Restored project",
+  "project.cloned": "Cloned project",
+  "project.defaults_changed": "Changed default Reviewer and Approver",
+  "document.options_changed": "Changed document options",
   "document.uploaded": "Uploaded document",
   "document.deleted": "Deleted document",
   "document.master_selected": "Chose master document",
   "document.master_cleared": "Cleared master document",
+  "document.numbers_changed": "Changed document numbers",
+  "team.member_added": "Added team member",
+  "team.member_role_changed": "Changed team member's role",
+  "team.member_removed": "Removed team member",
   "version.created": "Saved new version",
   "version.downloaded": "Downloaded version",
   "version.export_requested": "Requested PDF export",

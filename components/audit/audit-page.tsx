@@ -31,9 +31,16 @@ export function AuditPage() {
   }, []);
 
   const isAdmin = user?.role === "admin";
-  // A PM's log covers the projects where they are Project Manager.
+  // A PM's log covers the projects where their role may read the audit trail.
   const choosable = useMemo(
-    () => projects.filter((project) => isAdmin || project.my_role === "project_manager"),
+    () =>
+      projects.filter(
+        (project) =>
+          isAdmin ||
+          (project.permissions
+            ? project.permissions.includes("audit.read")
+            : project.my_role === "project_manager"),
+      ),
     [projects, isAdmin],
   );
   const projectNames = useMemo(

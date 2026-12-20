@@ -6,6 +6,7 @@ import "./home.css";
 import "./auth.css";
 import "./workflow.css";
 import "./theme.css";
+import "./screens.css";
 
 // Served from this app at build time: no request to Google at runtime.
 const inter = Inter({

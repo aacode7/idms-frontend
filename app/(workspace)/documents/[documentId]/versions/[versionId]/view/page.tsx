@@ -9,6 +9,7 @@ import {
   useDocumentReview,
 } from "../../../../../../../components/comments/document-side";
 import { useAuth } from "../../../../../../../lib/auth/session";
+import { BackLink } from "../../../../../../../components/back-link";
 
 const api =
   process.env.NEXT_PUBLIC_IDMS_API_URL ?? "http://localhost:8000/api/v1";
@@ -100,16 +101,13 @@ export default function VersionViewPage() {
   return (
     <main className="editor-shell">
       <header className="editor-page-header">
-        <a
-          className="back editor-back"
-          href={returnTo}
-        >
+        <BackLink href={returnTo}>
           {returnTo.startsWith("/document-merges/")
-            ? "← Document merge"
+            ? "Document merge"
             : /^\/documents\/[^/?#]+$/.test(returnTo)
-              ? "← Document"
-              : "← Version history"}
-        </a>
+              ? "Document"
+              : "Version history"}
+        </BackLink>
         <div className="editor-controls">
           <CommentsToggle
             review={review}

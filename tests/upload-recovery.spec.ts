@@ -76,7 +76,7 @@ test("an interrupted upload remains retryable and a retry can finalize bytes alr
   await expect(
     page.getByRole("button", { name: "Retry upload", exact: true }),
   ).toHaveCount(0);
-  await expect(page.getByText("retry.docx", { exact: true })).toHaveCount(1);
+  await expect(page.locator("ul.documents").getByText("retry.docx", { exact: true })).toHaveCount(1);
   expect(intentCount).toBe(2);
   expect(transfers).toBe(3);
 });

@@ -1,10 +1,45 @@
-export type Project = {
+export type ProjectStatus = "active" | "on_hold" | "completed";
+export const projectStatusLabels: Record<ProjectStatus, string> = {
+  active: "Active",
+  on_hold: "On Hold",
+  completed: "Completed",
+};
+export type CoverSheet = "generic" | "skip";
+
+/** FRS 3.5 project details and options (editable fields). */
+export type ProjectDetails = {
+  description: string | null;
+  project_number: string | null;
+  customer_name: string | null;
+  customer_type_id: string | null;
+  revision_pattern_id: string | null;
+  end_user_name: string | null;
+  end_user_location: string | null;
+  affiliate_name: string | null;
+  affiliate_location: string | null;
+  po_number: string | null;
+  remarks: string | null;
+  cover_sheet: CoverSheet;
+  section_replacement: boolean;
+  placeholder_replacement: boolean;
+};
+
+export type Project = Partial<ProjectDetails> & {
   id: string;
   name: string;
   description: string | null;
   created_at: string;
   updated_at: string;
   document_count: number;
+  member_count?: number;
+  customer_type_name?: string | null;
+  revision_pattern_name?: string | null;
+  status?: ProjectStatus;
+  archived_at?: string | null;
+  /** Why nothing can change now (On Hold, Completed, archived), or null. */
+  read_only_reason?: string | null;
+  default_reviewer_id?: string | null;
+  default_approver_id?: string | null;
   /** With sign-in: the caller's role in this project (null for an Admin who
    * is not a member) and what the server lets them do here. */
   my_role?: import("./auth").ProjectRole | null;
@@ -18,7 +53,39 @@ export const projectCan = (
   permission: string,
 ) => !project?.permissions || project.permissions.includes(permission);
 
-export type ProjectCreate = Pick<Project, "name"> & { description?: string };
+export type ProjectCreate = Pick<Project, "name"> & Partial<ProjectDetails>;
+export type ProjectUpdate = Partial<ProjectDetails> & { name?: string };
+
+export type ProjectStatusChange = {
+  id: string;
+  from_status: ProjectStatus;
+  to_status: ProjectStatus;
+  reason: string;
+  actor_name: string;
+  occurred_at: string;
+};
+
+export type ScopeDefault = {
+  scope_id: string;
+  scope_name?: string | null;
+  reviewer_id: string | null;
+  approver_id: string | null;
+};
+
+/** Default Reviewer and Approver: project-wide and per scope (FRS 3.5). */
+export type ProjectDefaults = {
+  reviewer_id: string | null;
+  approver_id: string | null;
+  scopes: ScopeDefault[];
+};
+
+/** A document's override of the project's options; null follows the project. */
+export type DocumentOptions = {
+  section_replacement: boolean | null;
+  placeholder_replacement: boolean | null;
+  effective_section_replacement: boolean;
+  effective_placeholder_replacement: boolean;
+};
 
 export type Document = {
   id: string;
@@ -49,6 +116,9 @@ export type Document = {
   outline_ready?: boolean;
   version_id: string;
   created_at: string;
+  /** Document numbers (FRS 3.2), found by global search. Older servers omit them. */
+  yokogawa_number?: string | null;
+  purchaser_number?: string | null;
 };
 
 export type UploadIntent = {
@@ -154,4 +224,29 @@ export type VersionComparison = {
     details: string[];
     context: { operation: string };
   };
+};
+
+/** Cover sheets (FRS 3.4). */
+export type CoverSheetFile = {
+  id: string;
+  project_id: string | null;
+  filename: string;
+  size_bytes: number;
+  fields: string[];
+  /** Fields that are not filled (they stay as typed). */
+  unknown_fields: string[];
+  uploaded_by_name: string;
+  created_at: string;
+};
+export type CoverSheetsOverview = {
+  generic: CoverSheetFile | null;
+  projects: { project_id: string; project_name: string; sheet: CoverSheetFile }[];
+  supported_fields: { name: string; source: "project" | "document" | "workflow" | "export"; aliases?: string[] }[];
+};
+export type ProjectCoverSheet = {
+  option: CoverSheet;
+  /** Which sheet a "with cover sheet" export uses. */
+  applies: "skip" | "project" | "generic" | "none";
+  own: CoverSheetFile | null;
+  generic: CoverSheetFile | null;
 };

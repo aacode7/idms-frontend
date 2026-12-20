@@ -36,11 +36,6 @@ body {
   font-size: clamp(2.2rem, 5vw, 4rem);
   margin: 0.35rem 0 0;
 }
-.workspace-back {
-  color: var(--blue);
-  font-weight: 700;
-  text-decoration: none;
-}
 .workspace-status {
   color: #461e74;
   font-size: 0.82rem;
@@ -839,34 +834,75 @@ small {
 .danger:hover {
   background: #ab2337;
 }
-.back {
+/* The back control (components/back-link.tsx): a soft pill with an arrow. */
+.back-link {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
+  gap: 9px;
+  width: fit-content;
+  margin: 0 0 12px;
+  padding: 4px 15px 4px 4px;
+  border: 1px solid #e4d5f6;
+  border-radius: 999px;
+  background: #f5eefd;
   color: #5c3292;
-  font-size: 0.88rem;
-  font-weight: 700;
+  font: inherit;
+  font-size: 0.86rem;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0;
   text-decoration: none;
-}
-.back span {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border: 1px solid #d9cbeb;
-  border-radius: 50%;
-  color: #7b30ca;
+  white-space: nowrap;
+  cursor: pointer;
   transition:
-    transform 0.16s ease,
-    background 0.16s ease;
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease,
+    box-shadow 0.16s ease;
 }
-.back:hover {
+.back-link-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #fff;
+  color: #7b30ca;
+  box-shadow: 0 1px 2px rgba(60, 20, 110, 0.14);
+  transition: transform 0.18s ease;
+}
+/* Beats page rules such as ".home svg" that size every icon. */
+.back-link .back-link-icon svg {
+  width: 14px;
+  height: 14px;
+}
+.back-link:hover {
+  border-color: #d6c0f2;
+  background: #ece0fb;
   color: #3f1c6d;
+  text-decoration: none;
+  box-shadow: 0 2px 6px rgba(92, 22, 177, 0.1);
 }
-.back:hover span {
-  background: #f4ecfd;
+.back-link:hover .back-link-icon {
   transform: translateX(-2px);
+}
+.back-link:active {
+  background: #e3d1f9;
+  box-shadow: none;
+}
+.back-link:focus-visible {
+  outline: 2px solid rgba(92, 22, 177, 0.45);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .back-link,
+  .back-link-icon {
+    transition: none;
+  }
+  .back-link:hover .back-link-icon {
+    transform: none;
+  }
 }
 .document-actions {
   display: flex;
@@ -1016,9 +1052,12 @@ small {
   gap: 12px;
   margin: 0 auto 6px;
 }
-.editor-page-header .back {
+.editor-page-header .back-link,
+.document-merge-nav .back-link,
+.project-studio .hero .back-link,
+.admin-body > .back-link,
+.auth-foot .back-link {
   margin: 0;
-  white-space: nowrap;
 }
 .editor-heading { min-width: 0; }
 .editor-draft-status {
@@ -2416,14 +2455,6 @@ small {
   background: #fff6f6;
   border-color: #b96b6b;
 }
-.editor-back {
-  appearance: none;
-  background: transparent;
-  border: 0;
-  padding: 0;
-  font: inherit;
-  cursor: pointer;
-}
 .leave-dialog-backdrop {
   position: fixed;
   inset: 0;
@@ -2615,7 +2646,6 @@ small {
 .merge-download-link { border: 1px solid #d8cbe9; color: #321958; background: #fff; }
 .document-merge-shell { padding-top: 32px; padding-bottom: 64px; }
 .document-merge-nav { display: flex; justify-content: space-between; gap: 20px; align-items: center; }
-.merge-back-link { display: inline-block; margin-bottom: 24px; color: #4f317a; text-decoration: none; }
 .document-merge-card { max-width: 880px; margin: 0 auto; padding: 36px; }
 .document-merge-card h1 { font-size: clamp(28px, 4vw, 42px); line-height: 1.15; margin: 12px 0 20px; overflow-wrap: anywhere; }
 .document-merge-card > p { line-height: 1.65; }
@@ -3220,24 +3250,6 @@ small {
   padding: 22px 0 24px;
   margin: 0;
 }
-.project-studio .back {
-  margin-bottom: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  color: #4c2572;
-  text-decoration: none;
-  font-weight: 600;
-}
-.project-studio .back span {
-  border-radius: 50%;
-  border: 1px solid #eddffb;
-  color: #801de2;
-  width: 21px;
-  height: 21px;
-  text-align: center;
-}
 .project-studio .hero .eyebrow {
   font-size: 12px;
   color: #5b367f;
@@ -3772,14 +3784,6 @@ small {
 }
 .compose-studio .merge-header {
   margin-bottom: 20px;
-}
-.compose-studio .back {
-  color: #3e1a64;
-  font-size: 12px;
-  margin: 0 0 9px;
-}
-.compose-studio .back > span {
-  border: 0;
 }
 .compose-studio .merge-title-row {
   align-items: center;
@@ -4487,13 +4491,7 @@ small {
 .two-document-studio .document-merge-nav {
   margin: 0 0 24px;
 }
-.two-document-studio .merge-back-link {
-  margin: 0;
-  color: #61566c;
-  font-size: 13px;
-  font-weight: 500;
-}
-.two-document-studio .document-merge-nav > a:last-child {
+.two-document-studio .document-merge-nav > a:last-child:not(.back-link) {
   color: #8748d0;
   font-size: 12px;
 }
@@ -4932,8 +4930,6 @@ small {
 .project-document-search svg,
 .compose-topbar label svg,
 .compose-section-search svg { width: 20px; height: 20px; }
-.project-studio .back,
-.compose-studio .back { font-size: 14px; }
 .project-studio .hero > p:last-child,
 .compose-studio .merge-intro { font-size: 16px; }
 .project-panel-icon { width: 48px; height: 48px; }

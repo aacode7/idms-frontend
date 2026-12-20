@@ -2,7 +2,9 @@
 
 import type { ReactNode } from "react";
 import { ApiError } from "../../lib/auth/api";
+import { formatDateTime as formatInZone } from "../../lib/dates";
 import { AppBar } from "../app-bar";
+import { BackLink } from "../back-link";
 
 /** Shared frame for the account, user and team screens. */
 export function PageFrame({
@@ -24,9 +26,7 @@ export function PageFrame({
     <main className="home admin-page">
       <AppBar />
       <div className="admin-body">
-        <a className="admin-back" href={back.href}>
-          ← {back.label}
-        </a>
+        <BackLink href={back.href}>{back.label}</BackLink>
         <div className="admin-head">
           <div>
             <p className="admin-eyebrow">{eyebrow}</p>
@@ -111,10 +111,5 @@ export function errorText(error: unknown, fallback: string): string {
   return fallback;
 }
 
-export const formatDateTime = (value: string | null) =>
-  value
-    ? new Intl.DateTimeFormat(undefined, {
-        dateStyle: "medium",
-        timeStyle: "short",
-      }).format(new Date(value))
-    : "Never";
+/** In the person's time zone and date format (lib/dates.ts). */
+export const formatDateTime = (value: string | null) => formatInZone(value, "Never");

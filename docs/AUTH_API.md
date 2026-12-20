@@ -25,8 +25,11 @@ the backend writes the links to its log.
 
 ## Roles
 
-There are five roles (FRS 1.2). `admin` is global only. The other four are
-project roles.
+There are five built-in roles (FRS 1.2). `admin` is global only. The other
+four are project roles. The Admin can add **custom roles** (FRS 3.3, `GET
+/roles`): each has a key like `role_3f9a…`, a name, and a `base_role` (one of
+the four project roles) that decides its place in the document workflow. Show
+role names from `GET /roles` (`lib/roles.ts`), not from a fixed list.
 
 | Value | Label |
 | --- | --- |
@@ -54,6 +57,8 @@ Strings the frontend reads today:
 | --- | --- | --- |
 | `users.manage` | `GET /auth/me` → `permissions` | "Manage users" menu and the Users page |
 | `projects.create` | `GET /auth/me` → `permissions` | The "Create a project" form |
+| `merges.create` | `GET /auth/me` → `permissions` | The "Merge documents" menu, dashboard card and merge page (main role Admin, Project Manager or Editor) |
+| `audit.view` | `GET /auth/me` → `permissions` | The "Audit" menu (Admin, or Project Manager in any project) |
 | `project.delete` | `ProjectResponse.permissions` | The project's "Delete project" menu |
 | `project.team.manage` | `ProjectResponse.permissions` | Adding, removing and re-roling team members |
 
@@ -63,6 +68,8 @@ Suggested defaults, from FRS table 5:
 | --- | --- | --- | --- | --- | --- |
 | `users.manage` | ✓ | | | | |
 | `projects.create` | ✓ | ✓ (by main role) | | | |
+| `merges.create` | ✓ | ✓ (by main role) | ✓ (by main role) | | |
+| `audit.view` | ✓ | ✓ (PM in any project) | | | |
 | See a project | all | member | member | member | member |
 | `project.delete` | ✓ | | | | |
 | `project.team.manage` | ✓ | ✓ (in that project) | | | |
@@ -75,26 +82,38 @@ client decides, a simple safe default is:
 - Project Manager and Editor in a project may do all of these.
 - Reviewer and Approver may only view and download.
 - A standalone merge is visible only to the person who created it, and to
-  Admins.
+  Admins. Only Admins, Project Managers and Editors (by main role) may start
+  one; a creator who later becomes a Reviewer or Approver keeps their merges
+  view-only.
 
 The frontend needs no change when this table changes. Endpoints answer `403`
 when something is not allowed, and the page shows the server's message.
 
 ## Sessions
 
-- After a successful login, set one cookie:
-  `idms_session=<random 32+ bytes, base64url>; HttpOnly; SameSite=Lax; Path=/; Secure`.
+- After a successful login, set two cookies (random 32+ bytes, base64url):
+  - access token: `idms_session=…; HttpOnly; SameSite=Lax; Path=/; Secure; Max-Age=900`
+  - refresh token: `idms_refresh=…; HttpOnly; SameSite=Lax; Path=/api/v1; Secure; Max-Age=<until the session ends>`
+
   Make `Secure` configurable: it must be on behind HTTPS. If it is on over
-  plain `http://` on a LAN IP, the browser drops the cookie and nobody can log
+  plain `http://` on a LAN IP, the browser drops the cookies and nobody can log
   in.
-- Store only a **hash** of the token (SHA-256) in a `sessions` table:
-  `id, user_id, token_hash, created_at, last_seen_at, expires_at, ip, user_agent, revoked_at`.
-- **Session timeout (FRS 3.1):** 30 minutes idle (sliding: each authenticated
-  request extends it) and 12 hours maximum. Make both configurable. ONLYOFFICE
-  saves itself through its server callback, so the editor page also polls its
-  session from the browser. That keeps an open editor's session alive.
-- Revoke all of a user's sessions when their password changes, when they are
-  deactivated, and when their role changes.
+- Store only a **hash** of each token (SHA-256): the access token on the
+  session (`user_sessions`), the refresh tokens in `session_refresh_tokens`.
+- **Session timeout (FRS 3.1), rotating tokens:** the access token is valid for
+  15 minutes. When it has expired, any API request with the refresh token is
+  still signed in, and the server rotates both tokens: a new access token and a
+  new refresh token come back as `Set-Cookie` headers on that response, and the
+  used refresh token stops working. The session ends 7 days after login,
+  however active the person is (no idle timeout). Both are configurable
+  (`IDMS_ACCESS_TOKEN_MINUTES`, `IDMS_REFRESH_TOKEN_DAYS`). The frontend does
+  nothing special: the browser keeps the cookies, and a `401` still means
+  "signed out".
+- **Refresh token reuse:** a used refresh token still signs in requests for 30
+  seconds (requests a page sent in parallel). Any later use means it was
+  copied: the server revokes the whole session.
+- Revoke all of a user's sessions (and so their refresh tokens) when their
+  password changes, when they are deactivated, and when their role changes.
 - **CSRF:** for `POST`/`PUT`/`PATCH`/`DELETE` with a session cookie, reject
   the request when the `Origin` header is not in `IDMS_CORS_ORIGINS`. The
   proxy forwards `Origin` unchanged. Together with `SameSite=Lax`, this is
@@ -164,8 +183,15 @@ case-insensitive and trim it.
 
 ### `POST /auth/logout`
 
-Revokes the current session and clears the cookie (`Max-Age=0`). Returns
+Revokes the current session (found by either cookie) and clears both cookies (`Max-Age=0`). Returns
 `204`, also when there is no session.
+
+### `POST /auth/refresh`
+
+Rotates the tokens now and returns the same body as `GET /auth/me`. Needs the
+`idms_refresh` cookie and an allowed `Origin`. `401` (both cookies cleared)
+when there is no usable refresh token. The web app does not need it: any API
+call rotates expired tokens.
 
 ### `GET /auth/me`
 
@@ -177,10 +203,41 @@ Revokes the current session and clears the cookie (`Max-Age=0`). Returns
   "email": "asha.rao@company.com",
   "name": "Asha Rao",
   "role": "admin",
-  "permissions": ["users.manage", "projects.create"],
-  "session_expires_at": "2026-12-16T10:30:00Z"
+  "permissions": ["users.manage", "projects.create", "merges.create", "audit.view"],
+  "session_expires_at": "2026-12-16T10:30:00Z",
+  "email_notifications": true,
+  "time_zone": "Asia/Kolkata",
+  "date_format": "DD-MM-YYYY",
+  "signature_updated_at": null
 }
 ```
+
+`session_expires_at`: when the session ends (7 days after login).
+
+Profile (FRS 3.2): `time_zone` (IANA name) and `date_format` (`DD-MM-YYYY`,
+`MM/DD/YYYY`, `YYYY-MM-DD` or `DD MMM YYYY`); null means the browser's time
+zone and `DD-MM-YYYY`. Every date in the web app uses them (`lib/dates.ts`).
+`signature_updated_at` is set while a signature image is saved.
+
+`email_notifications` (FRS 3.2): whether this person gets notification emails.
+The Account page shows the switch only when the field is present.
+
+### `PATCH /auth/me`
+
+Request: any of `{ "email_notifications": false, "name": "Asha R.",
+"time_zone": "Asia/Kolkata", "date_format": "YYYY-MM-DD" }`. Changes only the
+fields sent (null `time_zone` / `date_format` goes back to the default) and
+returns the same body as `GET /auth/me`. `401` without a session, `422` with no
+field, an unknown time zone or format, or an empty name. Email and role stay
+with the Admin.
+
+### `GET`, `PUT`, `DELETE /auth/me/signature`
+
+The signed-in person's own signature image (FRS 3.2), for cover sheets later.
+`PUT` sends the file itself as the body with `Content-Type: image/png` or
+`image/jpeg` (up to 1 MB, checked against the file's first bytes; `413` when
+larger, `422` otherwise) and returns `/auth/me`. `GET` returns the image
+(`404` without one); nobody else can read it. `DELETE` removes it.
 
 ### `POST /auth/forgot-password` (public)
 
@@ -253,23 +310,52 @@ Keep the current session and revoke all others.
 ```
 
 `status` is one of `active`, `invited` (no password set yet), `locked` or
-`inactive` (deactivated).
+`inactive` (deactivated). Users also have `company_id` and `location_id` (null
+when not set), from the Admin's lists.
 
 | Endpoint | Does |
 | --- | --- |
 | `GET /users` | All users. |
-| `POST /users` `{name, email, role}` | Creates an `invited` user and emails an invitation link (`/reset-password?token=…`, purpose `invite`, valid **72 hours**). `201` with the user; `409` if the email exists. The admin never sets or sees a password. |
-| `PATCH /users/{id}` `{name?, role?, is_active?}` | Edits a user. `is_active: false` deactivates and signs them out everywhere. Answer `409` when an admin tries to deactivate or demote themselves, or to remove the last active Admin. |
+| `POST /users` `{name, email, role, company_id?, location_id?}` | Creates an `invited` user and emails an invitation link (`/reset-password?token=…`, purpose `invite`, valid **72 hours**). `201` with the user; `409` if the email exists. The admin never sets or sees a password. |
+| `PATCH /users/{id}` `{name?, role?, is_active?, company_id?, location_id?}` | Edits a user. Send only what changes; `null` clears company or location. `422` for an unknown or deactivated role, company or location. `is_active: false` deactivates and signs them out everywhere. Answer `409` when an admin tries to deactivate or demote themselves, or to remove the last active Admin. |
 | `POST /users/{id}/unlock` | Clears the lockout; returns the user. |
 | `POST /users/{id}/password-reset` | Emails a reset link ("admin password reset", FRS 3.3). `202`. |
 | `POST /users/{id}/invite` | Sends a new invitation and cancels older links. `202`. |
+| `GET /users/{id}/projects` | Every project (not quick merges): `[{project_id, project_name, role}]`, role null when not a member. |
+| `PUT /users/{id}/projects` `{projects: [{project_id, role}]}` | Adds, changes or removes (role `null`) the person in the listed projects, all or nothing. Each change is logged like a Team page change. |
 
 `GET /users/directory?q=text` (Admin, or anyone with `project.team.manage` in
 some project) returns active users whose name or email contains `q`, up to 20:
 `[{ "id", "name", "email" }]`. The Team page uses it to find people.
 
-Not in this first step: company, location, the Excel import, and roles with
-custom permissions (FRS 3.3). They depend on the master-data screens.
+Not built: the Excel import of users (FRS 3.3).
+
+## Roles and permissions (FRS 3.3)
+
+`GET /roles` (signed in) lists every role: the five built-in ones first.
+
+```json
+{
+  "key": "role_3f9a2c1b7d4e", "name": "Senior Reviewer", "base_role": "reviewer",
+  "built_in": false, "is_active": true, "customized": false,
+  "permissions": ["comment.close", "comment.create"],
+  "locked": ["content.read", "project.read", "workflow.review"],
+  "editable": true, "user_count": 0, "member_count": 2
+}
+```
+
+`permissions` are the switched-on editable ones; `locked` come with the role
+(viewing, and the workflow steps of the base role). Admin only:
+
+| Endpoint | Does |
+| --- | --- |
+| `POST /roles` `{name, base_role, permissions?}` | New custom role; starts with the base role's permissions. `409` for a duplicate name. |
+| `PATCH /roles/{key}` `{name?, is_active?, permissions?, reset?}` | Rename or (de)activate a custom role (deactivating answers `409` while anyone holds it); change permissions; `reset: true` gives a built-in role its defaults. Admin and built-in names cannot change (`409`). |
+| `GET`, `POST /companies`, `/locations` | Lists with `user_count`; add `{name}` (`409` for a duplicate). |
+| `PATCH /companies/{id}`, `/locations/{id}` | `{name?, is_active?}`. Never deleted. |
+
+`/auth/me` also returns `company_name` and `location_name`. Project members
+include `base_role`, so the workflow's assignee lists can offer custom roles.
 
 ## Project team
 
@@ -294,8 +380,49 @@ creator its Project Manager (unless they are an Admin).
 
 The FRS allows more than one Project Manager per project.
 
+### Projects and team (FRS 3.5)
+
+`ProjectResponse` also carries the project details and options (`project_number`,
+`customer_name`, `customer_type_id`/`_name`, `revision_pattern_id`/`_name`,
+`end_user_name`/`_location`, `affiliate_name`/`_location`, `po_number`, `remarks`,
+`cover_sheet`, `section_replacement`, `placeholder_replacement`), `status`
+(`active`, `on_hold`, `completed`), `archived_at`, `read_only_reason` (null while the
+project can change), `member_count` and `default_reviewer_id`/`default_approver_id`.
+On Hold, Completed and archived projects drop every change permission from
+`permissions`; a refused change answers `409` `{code: "project_read_only", message}`.
+
+| Endpoint | Does |
+| --- | --- |
+| `GET /projects?archived=true` | Archived projects only (the default list leaves them out). |
+| `PATCH /projects/{id}` | Details and options; only the fields sent change. Needs `project.edit`. |
+| `POST /projects/{id}/status` `{status, reason}` | Status change with a reason. Needs `project.edit`. |
+| `GET /projects/{id}/status-history` | `[{from_status, to_status, reason, actor_name, occurred_at}]`, newest first. |
+| `POST /projects/{id}/archive`, `/restore` | Admin only. |
+| `POST /projects/{id}/clone` `{name}` | New project with the same details, options, team and defaults (no documents). Needs `projects.create`. |
+| `GET`, `PUT /projects/{id}/defaults` | `{reviewer_id, approver_id, scopes: [{scope_id, scope_name, reviewer_id, approver_id}]}`. PUT needs `project.team.manage`. |
+| `GET`, `PUT /documents/{id}/options` | `{section_replacement, placeholder_replacement}` (null follows the project) plus `effective_*`. PUT needs `project.edit`. |
+| `GET /customer-types`, `/revision-patterns`, `/scopes` | Signed in. Admin adds and changes them like companies. |
+
 Existing projects have no members when this goes live, so only Admins see them
 at first. An Admin adds the teams.
+
+### Cover sheets (FRS 3.4)
+
+The Admin uploads Word files with `<Field Name>` or `{{Field Name}}` placeholders: a generic sheet and
+optionally one per project (Admin → Cover sheets, `/admin/cover-sheets`). The sheet is
+never stored in a document: "With cover sheet" on the document page downloads the Word
+file or makes a PDF (download or in-page preview) with the sheet in front, filled from the
+project's current details. Projects with `cover_sheet: "skip"` use none.
+
+| Endpoint | Does |
+| --- | --- |
+| `GET /cover-sheets` | Admin. `{generic, projects: [{project_id, project_name, sheet}], supported_fields: [{name, source, aliases}]}`. |
+| `PUT`, `DELETE /cover-sheets/generic` | Admin. PUT body: the DOCX file, `?filename=`. Answers the sheet `{id, filename, fields, unknown_fields, uploaded_by_name, created_at, …}`. |
+| `PUT`, `DELETE /projects/{id}/cover-sheet` | Admin. The project's own sheet. |
+| `GET /projects/{id}/cover-sheet` | Members. `{option, applies: "skip" \| "project" \| "generic" \| "none", own, generic}`. |
+| `GET /cover-sheets/{id}/file` | Admin. The uploaded template (logged, then redirected). |
+| `GET /documents/{id}/versions/{vid}/download-with-cover` | Clean DOCX with the cover sheet; `409 no_cover_sheet` when skipped, none uploaded or not a merged document. |
+| `POST /versions/{vid}/exports` `{cover_sheet: true}` | PDF job with the cover sheet; then `GET /jobs/{id}/download` (or `?inline=true` to show it in the page, not logged as a download). |
 
 ## Audit (FRS 3.2: "logged with user and time")
 

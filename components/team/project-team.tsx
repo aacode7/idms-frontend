@@ -12,16 +12,17 @@ import {
 import { getProject } from "../../lib/api/projects";
 import { useAuth } from "../../lib/auth/session";
 import {
-  projectRoles,
-  roleLabels,
   type DirectoryUser,
   type ProjectMember,
   type ProjectRole,
 } from "../../types/auth";
+import { roleOptions, roleOrder, useRoles } from "../../lib/roles";
 import { projectCan, type Project } from "../../types/contracts";
-import { ConfirmDialog, errorText, PageFrame } from "../admin/page-frame";
+import { ConfirmDialog, errorText, formatDateTime, PageFrame } from "../admin/page-frame";
+import { DataTable, type Column } from "../data-table";
+import { TeamDefaults } from "./team-defaults";
 
-const roleHelp: Record<ProjectRole, string> = {
+const roleHelp: Record<string, string> = {
   project_manager: "Plans the document list, assigns the team, tracks dates",
   editor: "Writes and revises documents, sends them for review",
   reviewer: "Checks documents, comments, returns or forwards them",
@@ -31,6 +32,8 @@ const roleHelp: Record<ProjectRole, string> = {
 export function ProjectTeam() {
   const { projectId } = useParams<{ projectId: string }>();
   const { mode, user } = useAuth();
+  const { roles, label: roleLabel } = useRoles();
+  const choices = useMemo(() => roleOptions(roles, { main: false }), [roles]);
   const [project, setProject] = useState<Project | null>(null);
   const [members, setMembers] = useState<ProjectMember[]>([]);
   const [state, setState] = useState<
@@ -121,7 +124,7 @@ export function ProjectTeam() {
         ...current.filter((item) => item.user.id !== member.user.id),
         member,
       ]);
-      setNotice(`${picked.name} was added as ${roleLabels[newRole]}.`);
+      setNotice(`${picked.name} was added as ${roleLabel(newRole)}.`);
       setPicked(null);
       setQuery("");
       setResults([]);
@@ -141,7 +144,7 @@ export function ProjectTeam() {
       setMembers((current) =>
         current.map((item) => (item.user.id === saved.user.id ? saved : item)),
       );
-      setNotice(`${member.user.name} is now ${roleLabels[role]}.`);
+      setNotice(`${member.user.name} is now ${roleLabel(role)}.`);
     } catch (failure) {
       setError(errorText(failure, "The role could not be changed."));
     } finally {
@@ -169,20 +172,96 @@ export function ProjectTeam() {
     }
   }
 
-  const sorted = [...members].sort(
-    (a, b) =>
-      projectRoles.indexOf(a.role) - projectRoles.indexOf(b.role) ||
-      a.user.name.localeCompare(b.user.name),
-  );
+  const teamColumns: Column<ProjectMember>[] = [
+    {
+      key: "person",
+      label: "Person",
+      required: true,
+      sortValue: (member) => member.user.name,
+      searchText: (member) => `${member.user.name} ${member.user.email}`,
+      render: (member) => (
+        <>
+          <strong>{member.user.name}</strong>
+          {member.user.id === user?.id && <span className="admin-you">You</span>}
+          <small>{member.user.email}</small>
+        </>
+      ),
+    },
+    {
+      key: "role",
+      label: "Project role",
+      // Workflow order (Project Manager first), then name.
+      sortValue: (member) =>
+        `${String(roleOrder(member.role, roles)).padStart(3, "0")} ${member.user.name.toLowerCase()}`,
+      filter: {
+        value: (member) => member.role,
+        options: roleOptions(roles, { main: false }).map((role) => ({ value: role.key, label: role.name })),
+      },
+      render: (member) =>
+        canManage ? (
+          <select
+            aria-label={`Project role for ${member.user.name}`}
+            value={member.role}
+            disabled={savingUserId === member.user.id}
+            onChange={(event) => void changeRole(member, event.target.value as ProjectRole)}
+          >
+            {roleOptions(roles, { main: false, keep: member.role }).map((role) => (
+              <option key={role.key} value={role.key}>
+                {role.name}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <span className="admin-role">{roleLabel(member.role)}</span>
+        ),
+    },
+    {
+      key: "added",
+      label: "Added",
+      defaultHidden: true,
+      firstOrder: "desc",
+      className: "admin-date",
+      sortValue: (member) => (member.added_at ? new Date(member.added_at).getTime() : null),
+      render: (member) => formatDateTime(member.added_at),
+    },
+    ...(canManage
+      ? [
+          {
+            key: "actions",
+            label: "Actions",
+            required: true,
+            srOnlyLabel: true,
+            className: "admin-actions-cell",
+            render: (member: ProjectMember) => (
+              <button
+                type="button"
+                className="admin-link admin-link-danger"
+                onClick={() => {
+                  setRemoveError("");
+                  setToRemove(member);
+                }}
+              >
+                Remove
+              </button>
+            ),
+          },
+        ]
+      : []),
+  ];
 
   return (
     <PageFrame
       back={{ href: `/projects/${projectId}`, label: "Back to project" }}
       eyebrow="PROJECT TEAM"
       title={project ? `${project.name} — team` : "Project team"}
-      lead="Each person has one role in this project. The same person can hold a different role in another project."
+      lead="Each person has one role in this project. The same person can hold a different role in another project. A project can have more than one Project Manager."
     >
       {state === "loading" && <p className="admin-muted">Loading team…</p>}
+      {project?.read_only_reason && (
+        <p className="admin-notice" role="note">
+          {project.read_only_reason}
+        </p>
+      )}
       {state === "unavailable" && (
         <p className="admin-notice">
           Team management becomes available when sign-in is switched on for this
@@ -277,9 +356,9 @@ export function ProjectTeam() {
                   setNewRole(event.target.value as ProjectRole)
                 }
               >
-                {projectRoles.map((role) => (
-                  <option key={role} value={role}>
-                    {roleLabels[role]}
+                {choices.map((role) => (
+                  <option key={role.key} value={role.key}>
+                    {role.name}
                   </option>
                 ))}
               </select>
@@ -288,7 +367,10 @@ export function ProjectTeam() {
               {adding ? "Adding…" : "Add to project"}
             </button>
           </div>
-          <p className="admin-muted team-role-help">{roleHelp[newRole]}.</p>
+          <p className="admin-muted team-role-help">{roleHelp[newRole] ??
+              `Works as ${roleLabel(choices.find((role) => role.key === newRole)?.base_role)}: ${
+                roleHelp[choices.find((role) => role.key === newRole)?.base_role ?? ""]?.toLowerCase() ?? ""
+              }`}.</p>
         </form>
       )}
 
@@ -304,73 +386,24 @@ export function ProjectTeam() {
               {canManage ? " Add the first member above." : ""}
             </p>
           ) : (
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th scope="col">Person</th>
-                  <th scope="col">Project role</th>
-                  {canManage && (
-                    <th scope="col">
-                      <span className="sr-only">Actions</span>
-                    </th>
-                  )}
-                </tr>
-              </thead>
-              <tbody>
-                {sorted.map((member) => (
-                  <tr key={member.user.id}>
-                    <td>
-                      <strong>{member.user.name}</strong>
-                      {member.user.id === user?.id && (
-                        <span className="admin-you">You</span>
-                      )}
-                      <small>{member.user.email}</small>
-                    </td>
-                    <td>
-                      {canManage ? (
-                        <select
-                          aria-label={`Project role for ${member.user.name}`}
-                          value={member.role}
-                          disabled={savingUserId === member.user.id}
-                          onChange={(event) =>
-                            void changeRole(
-                              member,
-                              event.target.value as ProjectRole,
-                            )
-                          }
-                        >
-                          {projectRoles.map((role) => (
-                            <option key={role} value={role}>
-                              {roleLabels[role]}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <span className="admin-role">
-                          {roleLabels[member.role]}
-                        </span>
-                      )}
-                    </td>
-                    {canManage && (
-                      <td className="admin-actions-cell">
-                        <button
-                          type="button"
-                          className="admin-link admin-link-danger"
-                          onClick={() => {
-                            setRemoveError("");
-                            setToRemove(member);
-                          }}
-                        >
-                          Remove
-                        </button>
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <DataTable
+              id="project-team"
+              label="Team members"
+              columns={teamColumns}
+              rows={members}
+              rowKey={(member) => member.user.id}
+              emptyText="Nobody is in this project yet."
+              noMatchText="No team members match."
+              searchLabel="Search team members"
+              searchPlaceholder="Search by name or email"
+              defaultSort={{ key: "role", order: "asc" }}
+            />
           )}
         </section>
+      )}
+
+      {state === "ready" && mode === "enabled" && (
+        <TeamDefaults projectId={projectId} members={members} canManage={canManage} />
       )}
 
       {toRemove && (

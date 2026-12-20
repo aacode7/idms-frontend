@@ -99,10 +99,18 @@ function thread(overrides: Record<string, unknown> = {}) {
 }
 
 /** Signs the browser in as `role` and answers API calls from `handlers` ("GET /path"). */
+/** What /auth/me sends for each main role (app/services/access.py menu_permissions);
+ * in these tests the person holds the same role in project p1. */
+const menuPermissions = (role: Role) => [
+  ...(role === "admin" ? ["users.manage"] : []),
+  ...(role === "admin" || role === "project_manager" ? ["projects.create", "audit.view"] : []),
+  ...(role === "reviewer" || role === "approver" ? [] : ["merges.create"]),
+];
+
 async function mockApi(page: Page, role: Role, handlers: Record<string, Handler> = {}) {
   const calls: Call[] = [];
   const defaults: Record<string, Handler> = {
-    "GET /auth/me": () => ({ ...people[role], role, permissions: role === "admin" ? ["users.manage", "projects.create"] : [] }),
+    "GET /auth/me": () => ({ ...people[role], role, permissions: menuPermissions(role) }),
     "GET /auth/providers": () => ({ password: true, microsoft: { enabled: false } }),
     "GET /projects": () => [{ id: "p1", name: "Plant manual", document_count: 2, my_role: role === "admin" ? null : role, permissions: projectPermissions[role] }],
     "GET /projects/p1": () => ({ id: "p1", name: "Plant manual", document_count: 2, my_role: role === "admin" ? null : role, permissions: projectPermissions[role] }),
@@ -233,6 +241,8 @@ test("a server refusal is shown in the dialog", async ({ page }) => {
       }),
     "POST /documents/doc/workflow/finalize": () =>
       new Reply(409, { detail: "Close the 1 open or addressed comment thread(s) before finalizing." }),
+    // The comments panel recounts unresolved threads: keep it in step with the workflow's count.
+    "GET /documents/doc/comments": () => [thread()],
   });
 
   await page.goto("/documents/doc");
@@ -365,6 +375,38 @@ test("My work lists the queues and links to each document", async ({ page }) => 
   expect(queued?.query.get("assigned_to_me")).toBeNull();
 });
 
+for (const role of ["reviewer", "approver"] as const) {
+  test(`a ${role} sees no Merge documents menu or card (FRS 5)`, async ({ page }) => {
+    await mockApi(page, role);
+    await page.goto("/dashboard");
+    const nav = page.getByRole("navigation", { name: "Main" });
+    await expect(nav.getByRole("link", { name: "My work" })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "Merge documents" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Merge documents" })).toHaveCount(0);
+    await expect(page.getByText("Merging is available to Admins, Project Managers and Editors.")).toBeVisible();
+
+    await page.goto("/document-merges/new");
+    await expect(page.getByRole("note")).toContainText("Merging documents is available to Admins, Project Managers and Editors.");
+    await expect(page.getByLabel("First DOCX document")).toHaveCount(0);
+  });
+}
+
+test("Editors and Project Managers keep the Merge documents menu", async ({ page }) => {
+  await mockApi(page, "editor");
+  await page.goto("/dashboard");
+  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Merge documents" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Merge documents" })).toBeVisible();
+});
+
+test("the Audit menu follows the server, so a PM in any project sees it", async ({ page }) => {
+  // Main role Editor, but Project Manager in a project: the server adds audit.view.
+  await mockApi(page, "editor", {
+    "GET /auth/me": () => ({ ...people.editor, role: "editor", permissions: ["merges.create", "audit.view"] }),
+  });
+  await page.goto("/dashboard");
+  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Audit" })).toBeVisible();
+});
+
 test("the audit page filters events for an Admin", async ({ page }) => {
   const event = {
     id: "e1",
@@ -452,4 +494,115 @@ test("the viewer records that the Reviewer opened the document and shows comment
   await side.getByRole("button", { name: "Close comments" }).click();
   await expect(side).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Comments (1)" })).toHaveAttribute("aria-expanded", "false");
+});
+
+test("typing @ in a comment offers the project's members and sends the picked ones (FRS 3.2)", async ({ page }) => {
+  const calls = await mockApi(page, "reviewer", {
+    "GET /documents/doc/workflow": () => workflowState({ allowed_actions: ["return_to_editor", "forward"] }),
+    "POST /documents/doc/comments": (call) => {
+      const body = call.body as Record<string, unknown>;
+      return thread({ id: "c9", body: body.body, mentions: ["Asha Rao"], mention_ids: body.mention_ids });
+    },
+  });
+
+  await page.goto("/documents/doc");
+  const box = page.getByLabel("New comment");
+  await box.click();
+  await box.pressSequentially("Please check @");
+  const list = page.getByRole("listbox", { name: "Mention a project member" });
+  // Everyone on the team but the person writing.
+  await expect(list.getByRole("option")).toHaveText([/Eve Editor/, /Asha Rao/, /Priya PM/]);
+  await box.pressSequentially("as");
+  await expect(list.getByRole("option")).toHaveText([/Asha Rao/]);
+  await box.press("Enter");
+  await expect(list).toHaveCount(0);
+  await expect(box).toHaveValue("Please check @Asha Rao ");
+
+  // A second person picked with the mouse, then removed from the text: not sent.
+  await box.pressSequentially("and @ev");
+  await page.getByRole("option", { name: /Eve Editor/ }).click();
+  await expect(box).toHaveValue("Please check @Asha Rao and @Eve Editor ");
+  await box.fill("Please check @Asha Rao and Eve");
+  await page.getByRole("button", { name: "Add comment" }).click();
+
+  await expect(page.locator(".wf-thread")).toContainText("Please check @Asha Rao and Eve");
+  const sent = calls.find((call) => call.method === "POST");
+  expect(sent?.body).toEqual({
+    body: "Please check @Asha Rao and Eve", severity: "info", version_id: "v3", mention_ids: [people.approver.id],
+  });
+});
+
+test("Escape closes the @ list and a reply sends its mentions", async ({ page }) => {
+  const calls = await mockApi(page, "editor", {
+    "GET /documents/doc/workflow": () =>
+      workflowState({ stage: "editing", assignee_id: people.editor.id, assignee_name: people.editor.name }),
+    "GET /documents/doc/comments": () => [thread()],
+    "POST /comments/c1/replies": () =>
+      thread({ replies: [{ ...thread(), id: "r1", parent_id: "c1", severity: null, status: null, body: "Done, @Ravi Reviewer", author_name: people.editor.name }] }),
+  });
+
+  await page.goto("/documents/doc");
+  const item = page.locator(".wf-thread");
+  await item.getByRole("button", { name: "Reply" }).click();
+  const box = item.getByLabel("Reply");
+  const list = page.getByRole("listbox", { name: "Mention a project member" });
+  await box.pressSequentially("Done, @r");
+  // Any word of the name: Ravi Reviewer and Asha Rao.
+  await expect(list.getByRole("option")).toHaveText([/Ravi Reviewer/, /Asha Rao/]);
+  await box.press("Escape");
+  await expect(list).toHaveCount(0);
+  await box.press("Backspace");
+  await box.pressSequentially("rav");
+  await expect(list.getByRole("option")).toHaveText([/Ravi Reviewer/]);
+  await box.press("ArrowDown"); // one match: stays on Ravi
+  await box.press("Tab");
+  await expect(box).toHaveValue("Done, @Ravi Reviewer ");
+  await item.getByRole("button", { name: "Send reply" }).click();
+  await expect(item).toContainText("Done, @Ravi Reviewer");
+  expect(calls.find((call) => call.method === "POST")?.body).toEqual({
+    body: "Done, @Ravi Reviewer", mention_ids: [people.reviewer.id],
+  });
+});
+
+test("the Account page switches notification emails off and on", async ({ page }) => {
+  let on = true;
+  const calls = await mockApi(page, "editor", {
+    "GET /auth/me": () => ({ ...people.editor, role: "editor", permissions: [], email_notifications: on }),
+    "PATCH /auth/me": (call) => {
+      on = (call.body as { email_notifications: boolean }).email_notifications;
+      return { ...people.editor, role: "editor", permissions: [], email_notifications: on };
+    },
+  });
+
+  await page.goto("/account");
+  const toggle = page.getByLabel("Email me about my documents");
+  await expect(toggle).toBeChecked();
+  await toggle.uncheck();
+  await expect(page.getByRole("status")).toHaveText("Notification emails are off.");
+  await expect(toggle).not.toBeChecked();
+  await toggle.check();
+  await expect(page.getByRole("status")).toHaveText("Notification emails are on.");
+  expect(calls.filter((call) => call.method === "PATCH").map((call) => call.body)).toEqual([
+    { email_notifications: false },
+    { email_notifications: true },
+  ]);
+});
+
+test("the Account page hides the switch on a server without notifications", async ({ page }) => {
+  await mockApi(page, "editor"); // /auth/me without email_notifications
+  await page.goto("/account");
+  await expect(page.getByRole("heading", { name: "Change password" })).toBeVisible();
+  await expect(page.getByText("Email notifications")).toHaveCount(0);
+});
+
+test("the email switch goes back when saving fails", async ({ page }) => {
+  await mockApi(page, "editor", {
+    "GET /auth/me": () => ({ ...people.editor, role: "editor", permissions: [], email_notifications: true }),
+    "PATCH /auth/me": () => new Reply(503, { detail: "The database is not available." }),
+  });
+  await page.goto("/account");
+  const toggle = page.getByLabel("Email me about my documents");
+  await toggle.click();
+  await expect(page.getByText("Your setting could not be saved.")).toBeVisible();
+  await expect(toggle).toBeChecked();
 });

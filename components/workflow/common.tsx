@@ -1,4 +1,5 @@
 import { ApiError } from "../../lib/auth/api";
+import { formatDateTime } from "../../lib/dates";
 import { stageLabels, type Stage } from "../../types/workflow";
 import { errorText } from "../admin/page-frame";
 
@@ -37,10 +38,8 @@ export function formatDays(days: number): string {
   return `${whole} day${whole === 1 ? "" : "s"}`;
 }
 
-export const formatWhen = (value: string | null | undefined) =>
-  value
-    ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(value))
-    : "—";
+/** In the person's time zone and date format (lib/dates.ts). */
+export const formatWhen = (value: string | null | undefined) => formatDateTime(value);
 
 /** Error text for a workflow or comment action. The server's 403 and 409 messages say
  * who may act or what blocks the action, so they are shown as they are. */

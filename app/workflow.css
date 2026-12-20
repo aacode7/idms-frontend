@@ -690,3 +690,50 @@ button.wf-comments-toggle-on {
   font-weight: 600;
   white-space: nowrap;
 }
+
+/* --- @mention picker (FRS 3.2) ------------------------------------------------ */
+.wf-field > .wf-mention {
+  position: relative;
+  display: block;
+  color: inherit;
+  font-size: inherit;
+  font-weight: 400;
+}
+.wf-mention-list {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: min(280px, 100%);
+  max-width: 100%;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--a-line);
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 10px 28px rgba(28, 15, 42, 0.14);
+}
+.wf-mention-list li {
+  display: grid;
+  gap: 1px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.wf-mention-list li strong {
+  color: var(--a-ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+.wf-mention-list li span {
+  overflow: hidden;
+  color: var(--a-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wf-mention-list li:hover,
+.wf-mention-list li.wf-mention-on {
+  background: var(--a-tint);
+}
