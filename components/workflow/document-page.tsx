@@ -13,6 +13,7 @@ import { errorText, PageFrame } from "../admin/page-frame";
 import { AuditList } from "../audit/audit-list";
 import { CommentsPanel } from "../comments/comments-panel";
 import { DocumentNumbersDialog } from "../documents/document-numbers-dialog";
+import { DocumentOptionsDialog } from "../documents/document-options-dialog";
 import { WorkflowCard } from "./workflow-card";
 import { WorkflowHistory } from "./workflow-history";
 
@@ -31,6 +32,7 @@ export function DocumentPage() {
   const [notice, setNotice] = useState("");
   const [record, setRecord] = useState<Document | null>(null);
   const [editingNumbers, setEditingNumbers] = useState(false);
+  const [editingOptions, setEditingOptions] = useState(false);
 
   const refreshHistory = useCallback(
     () =>
@@ -149,7 +151,17 @@ export function DocumentPage() {
               Edit numbers
             </button>
           )}
+          <button type="button" className="admin-link" onClick={() => setEditingOptions(true)}>
+            Options
+          </button>
         </p>
+      )}
+      {record && editingOptions && (
+        <DocumentOptionsDialog
+          document={record}
+          canEdit={projectCan(project, "project.edit")}
+          onClose={() => setEditingOptions(false)}
+        />
       )}
       {record && editingNumbers && (
         <DocumentNumbersDialog
@@ -168,6 +180,7 @@ export function DocumentPage() {
           <WorkflowCard
             state={state}
             members={members}
+            defaults={{ reviewer: project?.default_reviewer_id, approver: project?.default_approver_id }}
             onChanged={(next) => {
               setState(next);
               setNotice(

@@ -380,6 +380,29 @@ creator its Project Manager (unless they are an Admin).
 
 The FRS allows more than one Project Manager per project.
 
+### Projects and team (FRS 3.5)
+
+`ProjectResponse` also carries the project details and options (`project_number`,
+`customer_name`, `customer_type_id`/`_name`, `revision_pattern_id`/`_name`,
+`end_user_name`/`_location`, `affiliate_name`/`_location`, `po_number`, `remarks`,
+`cover_sheet`, `section_replacement`, `placeholder_replacement`), `status`
+(`active`, `on_hold`, `completed`), `archived_at`, `read_only_reason` (null while the
+project can change), `member_count` and `default_reviewer_id`/`default_approver_id`.
+On Hold, Completed and archived projects drop every change permission from
+`permissions`; a refused change answers `409` `{code: "project_read_only", message}`.
+
+| Endpoint | Does |
+| --- | --- |
+| `GET /projects?archived=true` | Archived projects only (the default list leaves them out). |
+| `PATCH /projects/{id}` | Details and options; only the fields sent change. Needs `project.edit`. |
+| `POST /projects/{id}/status` `{status, reason}` | Status change with a reason. Needs `project.edit`. |
+| `GET /projects/{id}/status-history` | `[{from_status, to_status, reason, actor_name, occurred_at}]`, newest first. |
+| `POST /projects/{id}/archive`, `/restore` | Admin only. |
+| `POST /projects/{id}/clone` `{name}` | New project with the same details, options, team and defaults (no documents). Needs `projects.create`. |
+| `GET`, `PUT /projects/{id}/defaults` | `{reviewer_id, approver_id, scopes: [{scope_id, scope_name, reviewer_id, approver_id}]}`. PUT needs `project.team.manage`. |
+| `GET`, `PUT /documents/{id}/options` | `{section_replacement, placeholder_replacement}` (null follows the project) plus `effective_*`. PUT needs `project.edit`. |
+| `GET /customer-types`, `/revision-patterns`, `/scopes` | Signed in. Admin adds and changes them like companies. |
+
 Existing projects have no members when this goes live, so only Admins see them
 at first. An Admin adds the teams.
 

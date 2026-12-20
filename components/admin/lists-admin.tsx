@@ -8,12 +8,21 @@ import { DataTable, type Column } from "../data-table";
 import { AdminTabs } from "./admin-tabs";
 import { errorText, PageFrame } from "./page-frame";
 
-const copy: Record<ListKind, { title: string; one: string }> = {
-  companies: { title: "Companies", one: "company" },
-  locations: { title: "Locations", one: "location" },
+const copy: Record<ListKind, { title: string; one: string; many: string; usedBy: string }> = {
+  companies: { title: "Companies", one: "company", many: "companies", usedBy: "People" },
+  locations: { title: "Locations", one: "location", many: "locations", usedBy: "People" },
+  "customer-types": { title: "Customer types", one: "customer type", many: "customer types", usedBy: "Projects" },
+  "revision-patterns": {
+    title: "Revision patterns",
+    one: "revision pattern",
+    many: "revision patterns",
+    usedBy: "Projects",
+  },
+  scopes: { title: "Scopes", one: "scope", many: "scopes", usedBy: "Projects" },
 };
 
-/** FRS 3.3: the Admin's company and location lists, picked on the Users page. */
+/** FRS 3.3 master data: companies and locations (Users page); customer types, revision
+ * patterns and scopes (projects and their team defaults, FRS 3.5). */
 export function ListsAdmin() {
   const { mode, can } = useAuth();
   const allowed = mode === "enabled" && can("users.manage");
@@ -21,8 +30,8 @@ export function ListsAdmin() {
     <PageFrame
       back={{ href: "/dashboard", label: "Dashboard" }}
       eyebrow="ADMIN"
-      title="Companies and locations"
-      lead="The lists the Users page picks from. Rename or deactivate an entry instead of deleting it: people who have it keep it."
+      title="Lists"
+      lead="The lists the Users page and projects pick from. Rename or deactivate an entry instead of deleting it: people and projects that have it keep it."
     >
       <AdminTabs />
       {mode !== "enabled" ? (
@@ -35,6 +44,9 @@ export function ListsAdmin() {
         <div className="lists-grid">
           <EntryList kind="companies" />
           <EntryList kind="locations" />
+          <EntryList kind="customer-types" />
+          <EntryList kind="revision-patterns" />
+          <EntryList kind="scopes" />
         </div>
       )}
     </PageFrame>
@@ -42,7 +54,7 @@ export function ListsAdmin() {
 }
 
 function EntryList({ kind }: { kind: ListKind }) {
-  const { title, one } = copy[kind];
+  const { title, one, many, usedBy } = copy[kind];
   const [entries, setEntries] = useState<ListEntry[] | null>(null);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -106,7 +118,7 @@ function EntryList({ kind }: { kind: ListKind }) {
           ? `${entry.name} is now ${saved.name}.`
           : saved.is_active
             ? `${saved.name} can be chosen again.`
-            : `${saved.name} was deactivated. People who have it keep it.`,
+            : `${saved.name} was deactivated. ${usedBy === "People" ? "People who have" : "Projects that have"} it keep it.`,
       );
     } catch (failure) {
       setError(errorText(failure, `The ${one} could not be changed.`));
@@ -152,7 +164,7 @@ function EntryList({ kind }: { kind: ListKind }) {
     },
     {
       key: "people",
-      label: "People",
+      label: usedBy,
       sortValue: (entry) => entry.user_count,
       firstOrder: "desc",
       render: (entry) => entry.user_count,
@@ -242,9 +254,9 @@ function EntryList({ kind }: { kind: ListKind }) {
           columns={columns}
           rows={entries}
           rowKey={(entry) => entry.id}
-          emptyText={`No ${kind} yet. Add the first one above.`}
-          noMatchText={`No ${kind} match.`}
-          searchLabel={`Search ${kind}`}
+          emptyText={`No ${many} yet. Add the first one above.`}
+          noMatchText={`No ${many} match.`}
+          searchLabel={`Search ${many}`}
           searchPlaceholder="Search by name"
           defaultSort={{ key: "name", order: "asc" }}
         />

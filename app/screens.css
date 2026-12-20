@@ -685,3 +685,250 @@
     grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
   }
 }
+
+/* Projects and team (FRS 3.5) */
+.project-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.project-status-active {
+  background: #ecf7f0;
+  color: var(--a-green);
+}
+.project-status-on_hold {
+  background: #fff4e0;
+  color: #8a4b00;
+}
+.project-status-completed {
+  background: var(--a-tint);
+  color: var(--a-blue);
+}
+.project-status-archived {
+  background: #efedf2;
+  color: var(--a-muted);
+}
+.project-head-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.project-head-links .project-team-link {
+  margin-top: 0;
+}
+.project-read-only {
+  margin: 12px 0 0;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: #fff4e0;
+  color: #6b3a00;
+  font-size: 14px;
+}
+.project-table-name {
+  color: var(--a-blue);
+  font-weight: 700;
+  text-decoration: none;
+}
+.project-table-name:hover {
+  text-decoration: underline;
+}
+.admin-table td .project-table-name + small {
+  display: block;
+}
+.project-row-read-only td {
+  background: #fcfbfd;
+}
+.admin-page .admin-menu a {
+  padding: 9px 12px;
+  border-radius: 6px;
+  color: var(--a-ink);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+}
+.admin-page .admin-menu a:hover {
+  background: var(--a-soft);
+}
+.document-row-actions {
+  display: inline-flex;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+/* Project details page */
+.project-settings-lead {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.admin-page a.project-settings-team {
+  display: inline-flex;
+  align-items: center;
+  height: 42px;
+  padding: 0 16px;
+  border: 1px solid #dbcaee;
+  border-radius: 8px;
+  color: var(--a-blue);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.project-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 20px;
+  align-items: start;
+}
+.project-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px 16px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.project-fields > div {
+  display: grid;
+}
+.project-field-wide {
+  grid-column: 1 / -1;
+}
+.admin-page textarea,
+.admin-dialog textarea {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid #d8d3dd;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--a-ink);
+  font: inherit;
+  font-size: 14px;
+  resize: vertical;
+}
+.project-hint {
+  margin: 12px 0 0;
+}
+.project-options {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 18px;
+  padding: 0;
+  border: 0;
+}
+.project-options legend {
+  margin-bottom: 8px;
+  color: var(--a-ink);
+  font-size: 14px;
+  font-weight: 700;
+}
+.project-options .admin-muted {
+  margin: 0;
+}
+.admin-page label.project-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  font-weight: 500;
+}
+.admin-page .project-choice input {
+  width: 18px;
+  height: 18px;
+  margin: 1px 0 0;
+  padding: 0;
+  flex: none;
+}
+.project-choice small {
+  display: block;
+  margin-top: 2px;
+  color: var(--a-muted);
+  font-weight: 400;
+}
+.project-settings-save {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.project-status-now {
+  margin: 0 0 6px;
+}
+.project-settings-side .admin-form textarea {
+  margin-bottom: 14px;
+}
+.project-settings-side .admin-form select {
+  margin-bottom: 14px;
+}
+.project-history-title {
+  margin: 20px 0 8px;
+  font-size: 14px;
+}
+.project-history {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.project-history li {
+  padding-left: 12px;
+  border-left: 3px solid var(--a-line);
+}
+.project-history small {
+  display: block;
+  color: var(--a-muted);
+  font-size: 12px;
+}
+.project-history p {
+  margin: 4px 0 0;
+  font-size: 14px;
+  white-space: pre-wrap;
+}
+
+/* Team defaults */
+.team-defaults-table select {
+  min-width: 180px;
+}
+.team-defaults-table td small {
+  display: block;
+}
+.team-defaults-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+}
+.team-defaults-add {
+  display: grid;
+  grid-template-columns: auto 220px auto;
+  align-items: center;
+  gap: 8px;
+}
+.team-defaults-add label {
+  margin: 0;
+}
+.team-defaults-save {
+  display: flex;
+  gap: 8px;
+}
+
+@media (max-width: 980px) {
+  .project-settings {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 640px) {
+  .project-fields {
+    grid-template-columns: 1fr;
+  }
+}

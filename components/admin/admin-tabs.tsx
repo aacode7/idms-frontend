@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 const tabs = [
   { href: "/admin/users", label: "Users" },
   { href: "/admin/roles", label: "Roles and permissions" },
-  { href: "/admin/lists", label: "Companies and locations" },
+  { href: "/admin/lists", label: "Lists" },
 ];
 
 /** Links between the Admin setup pages (FRS 3.3). */

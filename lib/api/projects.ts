@@ -21,9 +21,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!response.ok) {
     const payload = (await response.json().catch(() => null)) as {
-      detail?: string;
+      detail?: string | { message?: string };
     } | null;
-    throw new Error(payload?.detail ?? `IDMS API returned ${response.status}`);
+    const detail = payload?.detail;
+    // Some refusals (e.g. a read-only project, FRS 3.5) send {code, message}.
+    throw new Error(
+      (typeof detail === "object" ? detail?.message : detail) ?? `IDMS API returned ${response.status}`,
+    );
   }
   return response.json() as Promise<T>;
 }

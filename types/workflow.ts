@@ -238,6 +238,13 @@ export const commentStatusLabels: Record<CommentStatus, string> = {
 export const auditActionLabels: Record<string, string> = {
   "project.created": "Created project",
   "project.deleted": "Deleted project",
+  "project.updated": "Changed project details",
+  "project.status_changed": "Changed project status",
+  "project.archived": "Archived project",
+  "project.restored": "Restored project",
+  "project.cloned": "Cloned project",
+  "project.defaults_changed": "Changed default Reviewer and Approver",
+  "document.options_changed": "Changed document options",
   "document.uploaded": "Uploaded document",
   "document.deleted": "Deleted document",
   "document.master_selected": "Chose master document",

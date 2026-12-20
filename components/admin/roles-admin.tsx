@@ -23,6 +23,7 @@ const actionLabels: Record<Action, string> = {
 const EDITABLE = new Set([
   "projects.create",
   "merges.create",
+  "project.edit",
   "project.delete",
   "project.team.manage",
   "content.write",
@@ -44,7 +45,11 @@ const MODULES: Module[] = [
     label: "Projects",
     cells: {
       view: { permissions: ["project.read"], what: "open the projects they are a member of" },
-      create: { permissions: ["projects.create"], what: "create projects" },
+      create: { permissions: ["projects.create"], what: "create and clone projects" },
+      edit: {
+        permissions: ["project.edit"],
+        what: "change project details, options and status, and document options",
+      },
       delete: { permissions: ["project.delete"], what: "delete projects" },
     },
   },

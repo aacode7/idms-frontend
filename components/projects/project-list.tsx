@@ -6,8 +6,9 @@ import { projectCan, type Project } from "../../types/contracts";
 import { DashboardIcon } from "../dashboard-icon";
 
 /**
- * Project rows with the ••• menu and the permanent-delete dialog. Used by the
- * dashboard (recent workspaces) and the All workspaces page (/projects).
+ * Project cards with the ••• menu and the permanent-delete dialog, for the
+ * dashboard's recent workspaces. All workspaces (/projects) is a table instead
+ * (all-projects.tsx).
  * Styles: .project-list / .project in app/home.css (inside main.home).
  */
 export function ProjectList({

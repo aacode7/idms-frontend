@@ -20,6 +20,7 @@ import { roleOptions, roleOrder, useRoles } from "../../lib/roles";
 import { projectCan, type Project } from "../../types/contracts";
 import { ConfirmDialog, errorText, formatDateTime, PageFrame } from "../admin/page-frame";
 import { DataTable, type Column } from "../data-table";
+import { TeamDefaults } from "./team-defaults";
 
 const roleHelp: Record<string, string> = {
   project_manager: "Plans the document list, assigns the team, tracks dates",
@@ -253,9 +254,14 @@ export function ProjectTeam() {
       back={{ href: `/projects/${projectId}`, label: "Back to project" }}
       eyebrow="PROJECT TEAM"
       title={project ? `${project.name} — team` : "Project team"}
-      lead="Each person has one role in this project. The same person can hold a different role in another project."
+      lead="Each person has one role in this project. The same person can hold a different role in another project. A project can have more than one Project Manager."
     >
       {state === "loading" && <p className="admin-muted">Loading team…</p>}
+      {project?.read_only_reason && (
+        <p className="admin-notice" role="note">
+          {project.read_only_reason}
+        </p>
+      )}
       {state === "unavailable" && (
         <p className="admin-notice">
           Team management becomes available when sign-in is switched on for this
@@ -394,6 +400,10 @@ export function ProjectTeam() {
             />
           )}
         </section>
+      )}
+
+      {state === "ready" && mode === "enabled" && (
+        <TeamDefaults projectId={projectId} members={members} canManage={canManage} />
       )}
 
       {toRemove && (

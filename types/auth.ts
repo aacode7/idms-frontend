@@ -94,7 +94,8 @@ export type RoleUpdate = Partial<{
 }>;
 
 /** A company or location from the Admin's lists (FRS 3.3). */
-export type ListKind = "companies" | "locations";
+/** API path of an Admin list (FRS 3.3 master data). */
+export type ListKind = "companies" | "locations" | "customer-types" | "revision-patterns" | "scopes";
 export type ListEntry = { id: string; name: string; is_active: boolean; user_count: number };
 
 /** One project and the person's role in it (null: not a member). */

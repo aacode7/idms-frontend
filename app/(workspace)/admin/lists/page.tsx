@@ -1,6 +1,6 @@
 import { ListsAdmin } from "../../../../components/admin/lists-admin";
 
-export const metadata = { title: "Companies and locations · IDMS" };
+export const metadata = { title: "Lists · IDMS" };
 
 export default function ListsAdminPage() {
   return <ListsAdmin />;

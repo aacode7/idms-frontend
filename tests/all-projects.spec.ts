@@ -27,7 +27,7 @@ async function mockProjects(page: Page, list = projects) {
   await page.route("**/api/v1/document-merges", (route) => route.fulfill({ json: [] }));
 }
 
-const names = (page: Page) => page.locator(".project-list .project-open strong");
+const names = (page: Page) => page.locator(".project-table-name");
 
 test("View all on the dashboard opens the All workspaces page", async ({ page }) => {
   await mockProjects(page);
@@ -61,36 +61,66 @@ test("the dashboard shows no View all link with three or fewer workspaces", asyn
   await expect(page.getByRole("link", { name: /View all/ })).toHaveCount(0);
 });
 
-test("search filters by name and description, and sort reorders", async ({ page }) => {
+test("search filters by name and description, and column headers sort", async ({ page }) => {
   await mockProjects(page);
   await page.goto("/projects");
   const search = page.getByRole("searchbox", { name: "Search workspaces" });
 
   await search.fill("design");  // in a description only
   await expect(names(page)).toHaveText(["Water treatment plant"]);
-  await expect(page.getByText("1 of 4 workspaces")).toBeVisible();
+  await expect(page.getByText("1 of 4")).toBeVisible();
 
   await search.fill("nothing like this");
-  await expect(page.getByText("No workspaces match “nothing like this”")).toBeVisible();
-  await page.getByRole("button", { name: "Clear search" }).click();
+  await expect(page.getByText("No workspaces match the search or filters.")).toBeVisible();
+  await page.getByRole("button", { name: "Clear search and filters" }).click();
   await expect(search).toHaveValue("");
   await expect(names(page)).toHaveCount(4);
 
-  const sort = page.getByRole("combobox", { name: "Sort" });
-  await sort.selectOption("name");
+  await page.getByRole("button", { name: /^Project name/ }).click();
   await expect(names(page)).toHaveText([
     "Airport terminal",
     "Bridge retrofit",
     "Campus expansion",
     "Water treatment plant",
   ]);
-  await sort.selectOption("documents");
+  await page.getByRole("button", { name: /^Documents/ }).click();
   await expect(names(page)).toHaveText([
     "Bridge retrofit",
     "Water treatment plant",
     "Campus expansion",
     "Airport terminal",
   ]);
+});
+
+test("the list shows project details, status and members, and archived projects separately", async ({ page }) => {
+  const detailed = {
+    ...project("p5", "Refinery upgrade", "2026-12-12T10:00:00Z", 1),
+    project_number: "P-1001",
+    customer_name: "Acme Oil",
+    customer_type_name: "EPC",
+    revision_pattern_name: "A/B/C",
+    status: "on_hold",
+    member_count: 6,
+    read_only_reason: "This project is On Hold, so it is read-only.",
+  };
+  const archived = { ...project("p6", "Old pipeline", "2025-01-01T10:00:00Z", 3), archived_at: "2026-12-01T10:00:00Z" };
+  await page.route("**/api/v1/projects", (route) => route.fulfill({ json: [detailed, ...projects] }));
+  await page.route("**/api/v1/projects?archived=true", (route) => route.fulfill({ json: [archived] }));
+  await page.goto("/projects");
+  const row = page.getByRole("row").filter({ hasText: "Refinery upgrade" });
+  await expect(row).toContainText("P-1001");
+  await expect(row).toContainText("Acme Oil");
+  await expect(row).toContainText("EPC");
+  await expect(row).toContainText("A/B/C");
+  await expect(row).toContainText("On Hold");
+  await expect(row.getByRole("cell", { name: "6", exact: true })).toBeVisible();
+
+  await page.getByRole("combobox", { name: "Filter by status" }).selectOption("on_hold");
+  await expect(names(page)).toHaveText(["Refinery upgrade"]);
+
+  await page.getByRole("button", { name: "Archived", exact: true }).click();
+  await expect(names(page)).toHaveText(["Old pipeline"]);
+  await expect(page.getByText("1 workspace archived")).toBeVisible();
 });
 
 test("a workspace can be deleted from the All workspaces page", async ({ page }) => {

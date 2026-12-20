@@ -1,47 +1,47 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { listProjects } from "../../lib/api/projects";
-import type { Project } from "../../types/contracts";
+import { useEffect, useRef, useState } from "react";
+import { confirmProjectDeleted, deleteProject } from "../../lib/api/projects";
+import { archiveProject, listProjectsWith, restoreProject } from "../../lib/api/project-settings";
+import { formatDate } from "../../lib/dates";
 import { useAuth } from "../../lib/auth/session";
-import { AppBar } from "../app-bar";
-import { BackLink } from "../back-link";
-import { DashboardIcon } from "../dashboard-icon";
-import { ProjectList } from "./project-list";
+import { projectCan, projectStatusLabels, type Project } from "../../types/contracts";
+import { ConfirmDialog, errorText, PageFrame } from "../admin/page-frame";
+import { DataTable, type Column } from "../data-table";
+import { CloneProjectDialog } from "./clone-project-dialog";
 
-type Sort = "recent" | "name" | "documents";
+type Show = "current" | "archived";
 
-const sorts: { value: Sort; label: string }[] = [
-  { value: "recent", label: "Recently created" },
-  { value: "name", label: "Name A–Z" },
-  { value: "documents", label: "Most documents" },
-];
+const joined = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(", ");
 
-const byName = (a: Project, b: Project) =>
-  a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true });
-
-function sorted(projects: Project[], sort: Sort) {
-  const list = [...projects];
-  if (sort === "name") return list.sort(byName);
-  if (sort === "documents") {
-    return list.sort((a, b) => b.document_count - a.document_count || byName(a, b));
-  }
-  return list.sort((a, b) => b.created_at.localeCompare(a.created_at) || byName(a, b));
+/** Distinct values of one column, for its filter. */
+function choices(projects: Project[], value: (project: Project) => string) {
+  const seen = new Set(projects.map(value));
+  return [...seen].sort((a, b) => a.localeCompare(b)).map((name) => ({ value: name, label: name || "Not set" }));
 }
 
-/** All workspaces (/projects): every project the user can open, with search and sort. */
+/**
+ * All workspaces (/projects, FRS 3.5 project list): every project the user can open, as the
+ * shared list table. Archived projects are listed separately. The dashboard keeps its cards.
+ */
 export function AllProjects() {
   const { can } = useAuth();
+  const [show, setShow] = useState<Show>("current");
   const [projects, setProjects] = useState<Project[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
-  const [query, setQuery] = useState("");
-  const [sort, setSort] = useState<Sort>("recent");
   const [message, setMessage] = useState("");
+  const [menuId, setMenuId] = useState<string | null>(null);
+  const [toDelete, setToDelete] = useState<Project | null>(null);
+  const [toArchive, setToArchive] = useState<Project | null>(null);
+  const [toClone, setToClone] = useState<Project | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [dialogError, setDialogError] = useState("");
+  const inFlight = useRef(false);
 
-  async function load() {
+  async function load(which: Show = show) {
     setState("loading");
     try {
-      setProjects(await listProjects());
+      setProjects(await listProjectsWith(which === "archived"));
       setState("ready");
     } catch {
       setState("error");
@@ -49,131 +49,371 @@ export function AllProjects() {
   }
 
   useEffect(() => {
-    void load();
-  }, []);
+    void load(show);
+  }, [show]);
 
-  const visible = useMemo(() => {
-    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const matching = words.length
-      ? projects.filter((project) => {
-          const text = `${project.name} ${project.description ?? ""}`.toLowerCase();
-          return words.every((word) => text.includes(word));
-        })
-      : projects;
-    return sorted(matching, sort);
-  }, [projects, query, sort]);
+  useEffect(() => {
+    if (!menuId) return;
+    const close = (event: MouseEvent) => {
+      if (!(event.target as HTMLElement).closest?.(".admin-actions-cell")) setMenuId(null);
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [menuId]);
 
-  function projectDeleted(deleted: Project) {
-    setProjects((current) => current.filter((project) => project.id !== deleted.id));
-    setMessage(`“${deleted.name}” and all of its files were permanently deleted.`);
+  function openDialog(open: () => void) {
+    setMenuId(null);
+    setDialogError("");
+    setMessage("");
+    open();
   }
 
+  async function confirmDelete() {
+    if (!toDelete || inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    const deleted = toDelete;
+    const removed = () => {
+      setToDelete(null);
+      setProjects((current) => current.filter((project) => project.id !== deleted.id));
+      setMessage(`“${deleted.name}” and all of its files were permanently deleted.`);
+    };
+    try {
+      await deleteProject(deleted.id);
+      removed();
+    } catch (error) {
+      if (await confirmProjectDeleted(deleted.id)) {
+        removed();
+        return;
+      }
+      const detail = error instanceof Error && error.message ? ` ${error.message}` : "";
+      setDialogError(`The project could not be deleted. Its records were kept so you can retry safely.${detail}`);
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function setArchived(project: Project, archived: boolean) {
+    setBusy(true);
+    setMessage("");
+    try {
+      await (archived ? archiveProject(project.id) : restoreProject(project.id));
+      setToArchive(null);
+      setProjects((current) => current.filter((item) => item.id !== project.id));
+      setMessage(
+        archived
+          ? `“${project.name}” was archived. It is read-only; find it under Archived.`
+          : `“${project.name}” was restored.`,
+      );
+    } catch (error) {
+      const text = errorText(error, "The project could not be changed.");
+      if (archived) setDialogError(text);
+      else setMessage(text);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const statusOptions = Object.entries(projectStatusLabels).map(([value, label]) => ({ value, label }));
+  const columns: Column<Project>[] = [
+    {
+      key: "name",
+      label: "Project name",
+      required: true,
+      sortValue: (project) => project.name.toLowerCase(),
+      searchText: (project) => joined(project.name, project.description),
+      render: (project) => (
+        <>
+          <a className="project-table-name" href={`/projects/${project.id}`}>
+            {project.name}
+          </a>
+          {project.description && <small>{project.description}</small>}
+        </>
+      ),
+    },
+    {
+      key: "number",
+      label: "Project number",
+      sortValue: (project) => project.project_number ?? null,
+      searchText: (project) => project.project_number,
+      render: (project) => project.project_number ?? "—",
+    },
+    {
+      key: "customer",
+      label: "Customer",
+      sortValue: (project) => project.customer_name?.toLowerCase() ?? null,
+      searchText: (project) => project.customer_name,
+      render: (project) => project.customer_name ?? "—",
+    },
+    {
+      key: "customer_type",
+      label: "Customer type",
+      sortValue: (project) => project.customer_type_name ?? null,
+      filter: {
+        value: (project) => project.customer_type_name ?? "",
+        options: choices(projects, (project) => project.customer_type_name ?? ""),
+      },
+      render: (project) => project.customer_type_name ?? "—",
+    },
+    {
+      key: "revision_pattern",
+      label: "Revision pattern",
+      sortValue: (project) => project.revision_pattern_name ?? null,
+      filter: {
+        value: (project) => project.revision_pattern_name ?? "",
+        options: choices(projects, (project) => project.revision_pattern_name ?? ""),
+      },
+      render: (project) => project.revision_pattern_name ?? "—",
+    },
+    {
+      key: "end_user",
+      label: "End user",
+      defaultHidden: true,
+      sortValue: (project) => project.end_user_name ?? null,
+      searchText: (project) => joined(project.end_user_name, project.end_user_location),
+      render: (project) => joined(project.end_user_name, project.end_user_location) || "—",
+    },
+    {
+      key: "affiliate",
+      label: "Yokogawa affiliate",
+      defaultHidden: true,
+      sortValue: (project) => project.affiliate_name ?? null,
+      searchText: (project) => joined(project.affiliate_name, project.affiliate_location),
+      render: (project) => joined(project.affiliate_name, project.affiliate_location) || "—",
+    },
+    {
+      key: "po",
+      label: "PO number",
+      defaultHidden: true,
+      sortValue: (project) => project.po_number ?? null,
+      searchText: (project) => project.po_number,
+      render: (project) => project.po_number ?? "—",
+    },
+    {
+      key: "remarks",
+      label: "Remarks",
+      defaultHidden: true,
+      searchText: (project) => project.remarks,
+      render: (project) => project.remarks ?? "—",
+    },
+    {
+      key: "status",
+      label: "Status",
+      sortValue: (project) => project.status ?? "active",
+      filter: { value: (project) => project.status ?? "active", options: statusOptions },
+      render: (project) => {
+        const status = project.status ?? "active";
+        return (
+          <span className={`project-status project-status-${status}`}>{projectStatusLabels[status]}</span>
+        );
+      },
+    },
+    {
+      key: "created",
+      label: "Created",
+      firstOrder: "desc",
+      sortValue: (project) => project.created_at,
+      render: (project) => formatDate(project.created_at),
+    },
+    {
+      key: "members",
+      label: "Members",
+      firstOrder: "desc",
+      sortValue: (project) => project.member_count ?? 0,
+      render: (project) => project.member_count ?? "—",
+    },
+    {
+      key: "documents",
+      label: "Documents",
+      firstOrder: "desc",
+      sortValue: (project) => project.document_count,
+      render: (project) => project.document_count,
+    },
+    {
+      key: "actions",
+      label: "Actions",
+      required: true,
+      srOnlyLabel: true,
+      className: "admin-actions-cell",
+      render: (project) => (
+        <>
+          <button
+            type="button"
+            className="admin-menu-button"
+            aria-label={`Actions for ${project.name}`}
+            aria-expanded={menuId === project.id}
+            onClick={() => setMenuId((current) => (current === project.id ? null : project.id))}
+          >
+            •••
+          </button>
+          {menuId === project.id && (
+            <div className="admin-menu" role="menu">
+              <a role="menuitem" href={`/projects/${project.id}`}>
+                Open workspace
+              </a>
+              <a role="menuitem" href={`/projects/${project.id}/settings`}>
+                {projectCan(project, "project.edit") ? "Details and status" : "Details"}
+              </a>
+              {can("projects.create") && (
+                <button type="button" role="menuitem" onClick={() => openDialog(() => setToClone(project))}>
+                  Clone project
+                </button>
+              )}
+              {can("users.manage") &&
+                (project.archived_at ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuId(null);
+                      void setArchived(project, false);
+                    }}
+                  >
+                    Restore project
+                  </button>
+                ) : (
+                  <button type="button" role="menuitem" onClick={() => openDialog(() => setToArchive(project))}>
+                    Archive project
+                  </button>
+                ))}
+              {projectCan(project, "project.delete") && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="admin-menu-danger"
+                  onClick={() => openDialog(() => setToDelete(project))}
+                >
+                  Delete project
+                </button>
+              )}
+            </div>
+          )}
+        </>
+      ),
+    },
+  ];
+
   const total = projects.length;
+  const noun = (count: number) => `${count} ${count === 1 ? "workspace" : "workspaces"}`;
 
   return (
-    <main className="home all-projects">
-      <AppBar />
-      <div className="home-body all-projects-body">
-        <BackLink href="/dashboard">Back to dashboard</BackLink>
-        <header className="all-projects-head">
-          <div>
-            <h1>All workspaces</h1>
-            <p>
-              {state === "ready"
-                ? `${total} ${total === 1 ? "workspace" : "workspaces"} you can open`
-                : "Every project you are a member of"}
-            </p>
+    <PageFrame
+      back={{ href: "/dashboard", label: "Back to dashboard" }}
+      eyebrow="PROJECTS"
+      title="All workspaces"
+      lead={
+        state === "ready"
+          ? show === "archived"
+            ? `${noun(total)} archived`
+            : `${noun(total)} you can open`
+          : "Every project you are a member of"
+      }
+      actions={
+        can("projects.create") ? (
+          <a className="home-btn home-btn-primary" href="/dashboard#project-name">
+            <span aria-hidden="true">＋</span> New project
+          </a>
+        ) : undefined
+      }
+    >
+      {message && (
+        <p className="admin-notice admin-notice-ok" role="status">
+          {message}
+        </p>
+      )}
+      <section className="admin-card all-projects-panel" aria-label="Workspaces">
+        {state === "loading" && <p className="admin-muted">Loading workspaces…</p>}
+        {state === "error" && (
+          <div className="home-empty" role="alert">
+            <strong>Workspaces could not be loaded</strong>
+            <p>The IDMS API did not answer. Check your connection and try again.</p>
+            <button type="button" className="secondary" onClick={() => void load()}>
+              Try again
+            </button>
           </div>
-          {can("projects.create") && (
-            <a className="home-btn home-btn-primary" href="/dashboard#project-name">
-              <span aria-hidden="true">＋</span> New project
-            </a>
-          )}
-        </header>
-
-        <section className="dashboard-recent all-projects-panel" aria-label="Workspaces">
-          <div className="all-projects-tools">
-            <label className="all-projects-search">
-              <DashboardIcon name="search" />
-              <span className="visually-hidden">Search workspaces</span>
-              <input
-                type="search"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search by name or description"
-                disabled={state !== "ready" || total === 0}
-              />
-            </label>
-            <label className="all-projects-sort">
-              <span>Sort</span>
-              <select
-                value={sort}
-                onChange={(event) => setSort(event.target.value as Sort)}
-                disabled={state !== "ready" || total === 0}
-              >
-                {sorts.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
+        )}
+        {state === "ready" && (
+          <DataTable
+            id="projects"
+            label="Workspaces"
+            columns={columns}
+            rows={projects}
+            rowKey={(project) => project.id}
+            rowClassName={(project) => (project.read_only_reason ? "project-row-read-only" : undefined)}
+            emptyText={
+              show === "archived"
+                ? "No archived projects."
+                : can("projects.create")
+                  ? "No projects yet. Create one on the dashboard to begin composing a document."
+                  : "You are not a member of any project yet. When someone adds you to a project, it appears here."
+            }
+            noMatchText="No workspaces match the search or filters."
+            searchLabel="Search workspaces"
+            searchPlaceholder="Search by name, number, customer or remarks"
+            defaultSort={{ key: "created", order: "desc" }}
+            toolbar={
+              <div className="admin-filters" role="group" aria-label="Show">
+                {(["current", "archived"] as const).map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={show === value}
+                    onClick={() => {
+                      setMessage("");
+                      setShow(value);
+                    }}
+                  >
+                    {value === "current" ? "Current" : "Archived"}
+                  </button>
                 ))}
-              </select>
-            </label>
-          </div>
+              </div>
+            }
+          />
+        )}
+      </section>
 
-          {message && (
-            <p className="home-note" role="status">
-              {message}
-            </p>
-          )}
-
-          {state === "loading" && <p className="muted">Loading workspaces…</p>}
-          {state === "error" && (
-            <div className="home-empty" role="alert">
-              <strong>Workspaces could not be loaded</strong>
-              <p>The IDMS API did not answer. Check your connection and try again.</p>
-              <button type="button" className="home-btn home-btn-soft" onClick={() => void load()}>
-                Try again
-              </button>
-            </div>
-          )}
-          {state === "ready" && total === 0 && (
-            <div className="home-empty">
-              <span className="home-empty-icon">
-                <DashboardIcon name="folder" />
-              </span>
-              <strong>No projects yet</strong>
-              <p>
-                {can("projects.create")
-                  ? "Create a project on the dashboard to begin composing a document."
-                  : "You are not a member of any project yet. When someone adds you to a project, it appears here."}
-              </p>
-            </div>
-          )}
-          {state === "ready" && total > 0 && visible.length === 0 && (
-            <div className="home-empty">
-              <strong>No workspaces match “{query.trim()}”</strong>
-              <p>Try another word, or clear the search.</p>
-              <button type="button" className="home-btn home-btn-soft" onClick={() => setQuery("")}>
-                Clear search
-              </button>
-            </div>
-          )}
-          {state === "ready" && visible.length > 0 && (
-            <>
-              {query.trim() && (
-                <p className="all-projects-count" role="status">
-                  {visible.length} of {total} {total === 1 ? "workspace" : "workspaces"}
-                </p>
-              )}
-              <ProjectList
-                projects={visible}
-                onDeleted={projectDeleted}
-                onDeleteOpened={() => setMessage("")}
-              />
-            </>
-          )}
-        </section>
-      </div>
-    </main>
+      {toDelete && (
+        <ConfirmDialog
+          title={`Delete “${toDelete.name}”?`}
+          confirmLabel="Delete permanently"
+          busyLabel="Deleting permanently…"
+          danger
+          busy={busy}
+          error={dialogError}
+          onCancel={() => setToDelete(null)}
+          onConfirm={() => void confirmDelete()}
+        >
+          <p>
+            This permanently deletes the project, its {toDelete.document_count}{" "}
+            {toDelete.document_count === 1 ? "document" : "documents"}, every version, analysis, job record, and all
+            associated DOCX/PDF files from object storage. This cannot be undone.
+          </p>
+        </ConfirmDialog>
+      )}
+      {toArchive && (
+        <ConfirmDialog
+          title={`Archive “${toArchive.name}”?`}
+          confirmLabel="Archive project"
+          busyLabel="Archiving…"
+          busy={busy}
+          error={dialogError}
+          onCancel={() => setToArchive(null)}
+          onConfirm={() => void setArchived(toArchive, true)}
+        >
+          <p>
+            The project becomes read-only and moves to Archived. Its members can still open and download its
+            documents. You can restore it at any time.
+          </p>
+        </ConfirmDialog>
+      )}
+      {toClone && (
+        <CloneProjectDialog
+          project={toClone}
+          onCancel={() => setToClone(null)}
+          onCloned={(clone) => window.location.assign(`/projects/${clone.id}/settings`)}
+        />
+      )}
+    </PageFrame>
   );
 }

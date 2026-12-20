@@ -24,12 +24,14 @@ import {
 } from "../../../../lib/api/projects";
 import {
   projectCan,
+  projectStatusLabels,
   type Document,
   type DocumentVersion,
   type Project,
 } from "../../../../types/contracts";
 import { DataTable, type Column } from "../../../../components/data-table";
 import { DocumentNumbersDialog } from "../../../../components/documents/document-numbers-dialog";
+import { DocumentOptionsDialog } from "../../../../components/documents/document-options-dialog";
 import { formatDate } from "../../../../lib/dates";
 import { useAuth } from "../../../../lib/auth/session";
 import { useRoles } from "../../../../lib/roles";
@@ -59,6 +61,7 @@ export default function ProjectWorkspacePage() {
     null,
   );
   const [numbersFor, setNumbersFor] = useState<Document | null>(null);
+  const [optionsFor, setOptionsFor] = useState<Document | null>(null);
   const [documentToDelete, setDocumentToDelete] = useState<Document | null>(
     null,
   );
@@ -351,14 +354,24 @@ export default function ProjectWorkspacePage() {
             srOnlyLabel: true,
             className: "admin-actions-cell",
             render: (document: Document) => (
-              <button
-                type="button"
-                className="secondary"
-                aria-label={`Edit numbers of ${document.filename}`}
-                onClick={() => setNumbersFor(document)}
-              >
-                Edit numbers
-              </button>
+              <span className="document-row-actions">
+                <button
+                  type="button"
+                  className="secondary"
+                  aria-label={`Edit numbers of ${document.filename}`}
+                  onClick={() => setNumbersFor(document)}
+                >
+                  Edit numbers
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  aria-label={`Options of ${document.filename}`}
+                  onClick={() => setOptionsFor(document)}
+                >
+                  Options
+                </button>
+              </span>
             ),
           },
         ]
@@ -485,14 +498,32 @@ export default function ProjectWorkspacePage() {
           Original files remain immutable. Every merge and edit will create a
           new version.
         </p>
-        {mode === "enabled" && (
-          <a
-            className="project-team-link"
-            href={`/projects/${project.id}/team`}
-          >
-            Team and roles
-            {project.my_role ? ` · You are ${roleLabel(project.my_role)}` : ""}
+        <div className="project-head-links">
+          {project.status && (
+            <span className={`project-status project-status-${project.status}`}>
+              {projectStatusLabels[project.status]}
+            </span>
+          )}
+          {project.archived_at && (
+            <span className="project-status project-status-archived">Archived</span>
+          )}
+          <a className="project-team-link" href={`/projects/${project.id}/settings`}>
+            Project details
           </a>
+          {mode === "enabled" && (
+            <a
+              className="project-team-link"
+              href={`/projects/${project.id}/team`}
+            >
+              Team and roles
+              {project.my_role ? ` · You are ${roleLabel(project.my_role)}` : ""}
+            </a>
+          )}
+        </div>
+        {project.read_only_reason && (
+          <p className="project-read-only" role="note">
+            {project.read_only_reason}
+          </p>
         )}
       </section>
       <section className="grid">
@@ -858,6 +889,13 @@ export default function ProjectWorkspacePage() {
             defaultSort={{ key: "name", order: "asc" }}
           />
         </section>
+      )}
+      {optionsFor && (
+        <DocumentOptionsDialog
+          document={optionsFor}
+          canEdit={projectCan(project, "project.edit")}
+          onClose={() => setOptionsFor(null)}
+        />
       )}
       {numbersFor && (
         <DocumentNumbersDialog
