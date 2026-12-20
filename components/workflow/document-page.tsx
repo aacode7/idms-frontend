@@ -4,13 +4,15 @@ import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { ApiError, listMembers } from "../../lib/auth/api";
 import { getProject } from "../../lib/api/projects";
+import { getDocument } from "../../lib/api/search";
 import { getWorkflow, getWorkflowHistory } from "../../lib/api/workflow";
 import type { ProjectMember } from "../../types/auth";
-import { projectCan, type Project } from "../../types/contracts";
+import { projectCan, type Document, type Project } from "../../types/contracts";
 import { stageLabels, type WorkflowState, type WorkflowTransition } from "../../types/workflow";
 import { errorText, PageFrame } from "../admin/page-frame";
 import { AuditList } from "../audit/audit-list";
 import { CommentsPanel } from "../comments/comments-panel";
+import { DocumentNumbersDialog } from "../documents/document-numbers-dialog";
 import { WorkflowCard } from "./workflow-card";
 import { WorkflowHistory } from "./workflow-history";
 
@@ -27,6 +29,8 @@ export function DocumentPage() {
   const [error, setError] = useState("");
   const [tab, setTab] = useState<Tab>("comments");
   const [notice, setNotice] = useState("");
+  const [record, setRecord] = useState<Document | null>(null);
+  const [editingNumbers, setEditingNumbers] = useState(false);
 
   const refreshHistory = useCallback(
     () =>
@@ -41,12 +45,14 @@ export function DocumentPage() {
     (async () => {
       try {
         const workflow = await getWorkflow(documentId);
-        const [loadedProject, loadedMembers, loadedHistory] = await Promise.all([
+        const [loadedProject, loadedMembers, loadedHistory, loadedRecord] = await Promise.all([
           getProject(workflow.project_id),
           listMembers(workflow.project_id).catch(() => [] as ProjectMember[]),
           getWorkflowHistory(documentId),
+          getDocument(documentId).catch(() => null), // numbers: older servers have no such route
         ]);
         if (cancelled) return;
+        setRecord(loadedRecord);
         setState(workflow);
         setProject(loadedProject);
         setMembers(loadedMembers);
@@ -128,6 +134,33 @@ export function DocumentPage() {
         <p className="admin-notice admin-notice-ok" role="status">
           {notice}
         </p>
+      )}
+
+      {state && record && (
+        <p className="wf-doc-numbers">
+          <span>
+            Yokogawa no. <strong>{record.yokogawa_number || "—"}</strong>
+          </span>
+          <span>
+            Purchaser no. <strong>{record.purchaser_number || "—"}</strong>
+          </span>
+          {projectCan(project, "content.write") && (
+            <button type="button" className="admin-link" onClick={() => setEditingNumbers(true)}>
+              Edit numbers
+            </button>
+          )}
+        </p>
+      )}
+      {record && editingNumbers && (
+        <DocumentNumbersDialog
+          document={record}
+          onClose={() => setEditingNumbers(false)}
+          onSaved={(updated) => {
+            setRecord(updated);
+            setEditingNumbers(false);
+            setNotice("The document numbers were saved.");
+          }}
+        />
       )}
 
       {state && (

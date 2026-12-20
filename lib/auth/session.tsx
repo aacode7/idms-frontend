@@ -3,12 +3,14 @@
 import {
   createContext,
   ReactNode,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
   useState,
 } from "react";
 import type { CurrentUser } from "../../types/auth";
+import { setDatePreferences } from "../dates";
 import { apiUrl, checkSession, logout } from "./api";
 
 type AuthState = {
@@ -99,7 +101,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<
     "checking" | "enabled" | "unavailable" | "leaving"
   >("checking");
-  const [user, setUser] = useState<CurrentUser | null>(null);
+  const [user, setStoredUser] = useState<CurrentUser | null>(null);
+  // Dates follow the profile's time zone and format (lib/dates.ts) from the first render on.
+  const setUser = useCallback((next: CurrentUser | null) => {
+    setDatePreferences(next);
+    setStoredUser(next);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -157,7 +164,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       updateUser: setUser,
     }),
-    [status, user],
+    [status, user, setUser],
   );
 
   const covered = status === "checking" || status === "leaving";

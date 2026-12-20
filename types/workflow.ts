@@ -21,6 +21,8 @@ export type WorkflowState = {
   project_id: string;
   project_name: string | null;
   filename: string;
+  yokogawa_number?: string | null;
+  purchaser_number?: string | null;
   stage: Stage;
   status: DocumentStatus;
   cycle: number;
@@ -84,10 +86,14 @@ export type QueueQuery = {
   sent_by_me?: boolean;
   stage?: Stage[];
   project_id?: string;
-  sort?: "waiting" | "updated";
+  /** Server-side sort (the list is paged). Each sort has its own default order. */
+  sort?: QueueSort;
+  order?: "asc" | "desc";
   limit?: number;
   offset?: number;
 };
+
+export type QueueSort = "waiting" | "updated" | "document" | "project" | "stage" | "with";
 
 export type Severity = "major" | "minor" | "info";
 export type CommentStatus = "open" | "addressed" | "closed";
@@ -172,9 +178,13 @@ export type AuditQuery = {
   actor?: string;
   from?: string;
   to?: string;
+  sort?: AuditSort;
+  order?: "asc" | "desc";
   limit?: number;
   offset?: number;
 };
+
+export type AuditSort = "occurred_at" | "actor" | "action";
 
 export const stageLabels: Record<Stage, string> = {
   editing: "Editing",
@@ -232,6 +242,10 @@ export const auditActionLabels: Record<string, string> = {
   "document.deleted": "Deleted document",
   "document.master_selected": "Chose master document",
   "document.master_cleared": "Cleared master document",
+  "document.numbers_changed": "Changed document numbers",
+  "team.member_added": "Added team member",
+  "team.member_role_changed": "Changed team member's role",
+  "team.member_removed": "Removed team member",
   "version.created": "Saved new version",
   "version.downloaded": "Downloaded version",
   "version.export_requested": "Requested PDF export",

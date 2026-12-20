@@ -241,6 +241,8 @@ test("a server refusal is shown in the dialog", async ({ page }) => {
       }),
     "POST /documents/doc/workflow/finalize": () =>
       new Reply(409, { detail: "Close the 1 open or addressed comment thread(s) before finalizing." }),
+    // The comments panel recounts unresolved threads: keep it in step with the workflow's count.
+    "GET /documents/doc/comments": () => [thread()],
   });
 
   await page.goto("/documents/doc");

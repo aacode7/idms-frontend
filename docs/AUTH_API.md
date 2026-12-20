@@ -202,20 +202,39 @@ call rotates expired tokens.
   "role": "admin",
   "permissions": ["users.manage", "projects.create", "merges.create", "audit.view"],
   "session_expires_at": "2026-12-16T10:30:00Z",
-  "email_notifications": true
+  "email_notifications": true,
+  "time_zone": "Asia/Kolkata",
+  "date_format": "DD-MM-YYYY",
+  "signature_updated_at": null
 }
 ```
 
 `session_expires_at`: when the session ends (7 days after login).
+
+Profile (FRS 3.2): `time_zone` (IANA name) and `date_format` (`DD-MM-YYYY`,
+`MM/DD/YYYY`, `YYYY-MM-DD` or `DD MMM YYYY`); null means the browser's time
+zone and `DD-MM-YYYY`. Every date in the web app uses them (`lib/dates.ts`).
+`signature_updated_at` is set while a signature image is saved.
 
 `email_notifications` (FRS 3.2): whether this person gets notification emails.
 The Account page shows the switch only when the field is present.
 
 ### `PATCH /auth/me`
 
-Request: `{ "email_notifications": false }`. Changes the signed-in person's own
-setting and returns the same body as `GET /auth/me`. `401` without a session,
-`422` without the field. See the backend README "Email notifications".
+Request: any of `{ "email_notifications": false, "name": "Asha R.",
+"time_zone": "Asia/Kolkata", "date_format": "YYYY-MM-DD" }`. Changes only the
+fields sent (null `time_zone` / `date_format` goes back to the default) and
+returns the same body as `GET /auth/me`. `401` without a session, `422` with no
+field, an unknown time zone or format, or an empty name. Email and role stay
+with the Admin.
+
+### `GET`, `PUT`, `DELETE /auth/me/signature`
+
+The signed-in person's own signature image (FRS 3.2), for cover sheets later.
+`PUT` sends the file itself as the body with `Content-Type: image/png` or
+`image/jpeg` (up to 1 MB, checked against the file's first bytes; `413` when
+larger, `422` otherwise) and returns `/auth/me`. `GET` returns the image
+(`404` without one); nobody else can read it. `DELETE` removes it.
 
 ### `POST /auth/forgot-password` (public)
 

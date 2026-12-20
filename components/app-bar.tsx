@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { useAuth } from "../lib/auth/session";
 import { UserMenu } from "./auth/user-menu";
+import { GlobalSearch } from "./search/global-search";
 
 /** The one top bar used by every workspace page except the editor. */
 export function AppBar({ children }: { children?: ReactNode }) {
@@ -64,6 +65,7 @@ export function AppBar({ children }: { children?: ReactNode }) {
         ))}
       </nav>
       <div className="app-bar-tools">
+        <GlobalSearch />
         {children}
         <UserMenu avatarClassName="app-bar-avatar" />
       </div>

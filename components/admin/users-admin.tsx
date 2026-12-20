@@ -11,6 +11,7 @@ import {
   updateUser,
 } from "../../lib/auth/api";
 import { useAuth } from "../../lib/auth/session";
+import { DataTable, type Column } from "../data-table";
 import {
   roleLabels,
   userRoles,
@@ -51,7 +52,6 @@ export function UsersAdmin() {
   >("loading");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
-  const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<UserStatus | "all">("all");
   const [menuUserId, setMenuUserId] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -91,18 +91,154 @@ export function UsersAdmin() {
     };
   }, [mode, can]);
 
-  const visible = useMemo(() => {
-    const text = search.trim().toLowerCase();
-    return users
-      .filter((user) => statusFilter === "all" || user.status === statusFilter)
-      .filter(
-        (user) =>
-          !text ||
-          user.name.toLowerCase().includes(text) ||
-          user.email.toLowerCase().includes(text),
-      )
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }, [users, search, statusFilter]);
+  const statusFiltered = useMemo(
+    () => users.filter((user) => statusFilter === "all" || user.status === statusFilter),
+    [users, statusFilter],
+  );
+  const userColumns: Column<ManagedUser>[] = [
+    {
+      key: "name",
+      label: "Name",
+      required: true,
+      sortValue: (user) => user.name,
+      searchText: (user) => `${user.name} ${user.email}`,
+      render: (user) => (
+        <>
+          <strong>{user.name}</strong>
+          {user.id === me?.id && <span className="admin-you">You</span>}
+          <small>{user.email}</small>
+        </>
+      ),
+    },
+    {
+      key: "role",
+      label: "Main role",
+      sortValue: (user) => roleLabels[user.role] ?? user.role,
+      filter: {
+        value: (user) => user.role,
+        options: Object.entries(roleLabels).map(([value, label]) => ({ value, label })),
+      },
+      render: (user) => <span className="admin-role">{roleLabels[user.role] ?? user.role}</span>,
+    },
+    {
+      key: "status",
+      label: "Status",
+      sortValue: (user) => statusLabels[user.status] ?? user.status,
+      render: (user) => (
+        <span className={`admin-status admin-status-${user.status}`}>
+          {statusLabels[user.status] ?? user.status}
+        </span>
+      ),
+    },
+    {
+      key: "last_login",
+      label: "Last sign-in",
+      firstOrder: "desc",
+      className: "admin-date",
+      sortValue: (user) => (user.last_login_at ? new Date(user.last_login_at).getTime() : null),
+      render: (user) => (user.status === "invited" ? "Not yet" : formatDateTime(user.last_login_at)),
+    },
+    {
+      key: "actions",
+      label: "Actions",
+      required: true,
+      srOnlyLabel: true,
+      className: "admin-actions-cell",
+      render: (user) => {
+        const self = user.id === me?.id;
+        return (
+          <>
+        <button
+          type="button"
+          className="admin-menu-button"
+          aria-label={`Actions for ${user.name}`}
+          aria-expanded={menuUserId === user.id}
+          onClick={() =>
+            setMenuUserId((current) =>
+              current === user.id ? null : user.id,
+            )
+          }
+        >
+          •••
+        </button>
+        {menuUserId === user.id && (
+          <div className="admin-menu" role="menu">
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => openEditor(user)}
+            >
+              Edit name and role
+            </button>
+            {user.status === "locked" && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => void unlock(user)}
+              >
+                Unlock account
+              </button>
+            )}
+            {user.status === "invited" ? (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuUserId(null);
+                  setPendingError("");
+                  setPending({ kind: "invite", user });
+                }}
+              >
+                Resend invitation
+              </button>
+            ) : (
+              user.status !== "inactive" && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuUserId(null);
+                    setPendingError("");
+                    setPending({ kind: "reset", user });
+                  }}
+                >
+                  Send password reset
+                </button>
+              )
+            )}
+            {!self && (
+              <button
+                type="button"
+                role="menuitem"
+                className={
+                  user.status === "inactive"
+                    ? ""
+                    : "admin-menu-danger"
+                }
+                onClick={() => {
+                  setMenuUserId(null);
+                  setPendingError("");
+                  setPending({
+                    kind:
+                      user.status === "inactive"
+                        ? "activate"
+                        : "deactivate",
+                    user,
+                  });
+                }}
+              >
+                {user.status === "inactive"
+                  ? "Reactivate"
+                  : "Deactivate"}
+              </button>
+            )}
+          </div>
+        )}
+          </>
+        );
+      },
+    },
+  ];
 
   const counts = useMemo(() => {
     const result: Record<UserStatus, number> = {
@@ -284,167 +420,35 @@ export function UsersAdmin() {
 
       {state === "ready" && (
         <section className="admin-card" aria-label="All users">
-          <div className="admin-toolbar">
-            <input
-              type="search"
-              aria-label="Search users"
-              placeholder="Search by name or email"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
-            <div className="admin-filters" role="group" aria-label="Status">
-              {(
-                ["all", "active", "invited", "locked", "inactive"] as const
-              ).map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={statusFilter === value}
-                  onClick={() => setStatusFilter(value)}
-                >
-                  {value === "all" ? "All" : statusLabels[value]}
-                  <span>{value === "all" ? users.length : counts[value]}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {visible.length === 0 ? (
-            <p className="admin-muted">No users match.</p>
-          ) : (
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th scope="col">Name</th>
-                  <th scope="col">Main role</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Last sign-in</th>
-                  <th scope="col">
-                    <span className="sr-only">Actions</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {visible.map((user) => {
-                  const self = user.id === me?.id;
-                  return (
-                    <tr key={user.id}>
-                      <td>
-                        <strong>{user.name}</strong>
-                        {self && <span className="admin-you">You</span>}
-                        <small>{user.email}</small>
-                      </td>
-                      <td>
-                        <span className="admin-role">
-                          {roleLabels[user.role] ?? user.role}
-                        </span>
-                      </td>
-                      <td>
-                        <span
-                          className={`admin-status admin-status-${user.status}`}
-                        >
-                          {statusLabels[user.status] ?? user.status}
-                        </span>
-                      </td>
-                      <td className="admin-date">
-                        {user.status === "invited"
-                          ? "Not yet"
-                          : formatDateTime(user.last_login_at)}
-                      </td>
-                      <td className="admin-actions-cell">
-                        <button
-                          type="button"
-                          className="admin-menu-button"
-                          aria-label={`Actions for ${user.name}`}
-                          aria-expanded={menuUserId === user.id}
-                          onClick={() =>
-                            setMenuUserId((current) =>
-                              current === user.id ? null : user.id,
-                            )
-                          }
-                        >
-                          •••
-                        </button>
-                        {menuUserId === user.id && (
-                          <div className="admin-menu" role="menu">
-                            <button
-                              type="button"
-                              role="menuitem"
-                              onClick={() => openEditor(user)}
-                            >
-                              Edit name and role
-                            </button>
-                            {user.status === "locked" && (
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={() => void unlock(user)}
-                              >
-                                Unlock account
-                              </button>
-                            )}
-                            {user.status === "invited" ? (
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={() => {
-                                  setMenuUserId(null);
-                                  setPendingError("");
-                                  setPending({ kind: "invite", user });
-                                }}
-                              >
-                                Resend invitation
-                              </button>
-                            ) : (
-                              user.status !== "inactive" && (
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  onClick={() => {
-                                    setMenuUserId(null);
-                                    setPendingError("");
-                                    setPending({ kind: "reset", user });
-                                  }}
-                                >
-                                  Send password reset
-                                </button>
-                              )
-                            )}
-                            {!self && (
-                              <button
-                                type="button"
-                                role="menuitem"
-                                className={
-                                  user.status === "inactive"
-                                    ? ""
-                                    : "admin-menu-danger"
-                                }
-                                onClick={() => {
-                                  setMenuUserId(null);
-                                  setPendingError("");
-                                  setPending({
-                                    kind:
-                                      user.status === "inactive"
-                                        ? "activate"
-                                        : "deactivate",
-                                    user,
-                                  });
-                                }}
-                              >
-                                {user.status === "inactive"
-                                  ? "Reactivate"
-                                  : "Deactivate"}
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
+          <DataTable
+            id="users"
+            label="Users"
+            columns={userColumns}
+            rows={statusFiltered}
+            rowKey={(user) => user.id}
+            emptyText="No users match."
+            noMatchText="No users match."
+            searchLabel="Search users"
+            searchPlaceholder="Search by name or email"
+            defaultSort={{ key: "name", order: "asc" }}
+            toolbar={
+              <div className="admin-filters" role="group" aria-label="Status">
+                {(
+                  ["all", "active", "invited", "locked", "inactive"] as const
+                ).map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={statusFilter === value}
+                    onClick={() => setStatusFilter(value)}
+                  >
+                    {value === "all" ? "All" : statusLabels[value]}
+                    <span>{value === "all" ? users.length : counts[value]}</span>
+                  </button>
+                ))}
+              </div>
+            }
+          />
         </section>
       )}
 

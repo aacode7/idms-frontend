@@ -22,11 +22,15 @@ import {
   uploadDocx,
   getJob,
 } from "../../../../lib/api/projects";
-import type {
-  Document,
-  DocumentVersion,
-  Project,
+import {
+  projectCan,
+  type Document,
+  type DocumentVersion,
+  type Project,
 } from "../../../../types/contracts";
+import { DataTable, type Column } from "../../../../components/data-table";
+import { DocumentNumbersDialog } from "../../../../components/documents/document-numbers-dialog";
+import { formatDate } from "../../../../lib/dates";
 import { useAuth } from "../../../../lib/auth/session";
 import { roleLabels } from "../../../../types/auth";
 import { AppBar } from "../../../../components/app-bar";
@@ -53,6 +57,7 @@ export default function ProjectWorkspacePage() {
   const [retryingDocumentId, setRetryingDocumentId] = useState<string | null>(
     null,
   );
+  const [numbersFor, setNumbersFor] = useState<Document | null>(null);
   const [documentToDelete, setDocumentToDelete] = useState<Document | null>(
     null,
   );
@@ -262,6 +267,102 @@ export default function ProjectWorkspacePage() {
   const generatedDocuments = documents.filter(
     (document) => document.role === "generated",
   );
+  // The project's document register (FRS 3.2 lists): every finished upload and merge.
+  const registerDocuments = documents.filter(
+    (document) => !["upload_pending", "upload_failed", "upload_expired"].includes(document.status),
+  );
+  const canWrite = mode !== "enabled" || projectCan(project, "content.write");
+  const typeLabels: Record<Document["role"], string> = {
+    master: "Master",
+    source: "Source",
+    master_candidate: "Not selected",
+    generated: "Merged",
+  };
+  const documentColumns: Column<Document>[] = [
+    {
+      key: "name",
+      label: "Document",
+      required: true,
+      sortValue: (document) => document.filename,
+      searchText: (document) =>
+        `${document.filename} ${document.yokogawa_number ?? ""} ${document.purchaser_number ?? ""}`,
+      render: (document) => (
+        <a
+          className="wf-doc-link"
+          href={
+            document.role === "generated"
+              ? `/documents/${document.id}`
+              : `/documents/${document.id}/versions`
+          }
+        >
+          {document.filename}
+        </a>
+      ),
+    },
+    {
+      key: "type",
+      label: "Type",
+      sortValue: (document) => typeLabels[document.role],
+      filter: {
+        value: (document) => document.role,
+        options: (["master", "source", "master_candidate", "generated"] as const).map((role) => ({
+          value: role,
+          label: typeLabels[role],
+        })),
+      },
+      render: (document) => typeLabels[document.role],
+    },
+    {
+      key: "yokogawa",
+      label: "Yokogawa no.",
+      sortValue: (document) => document.yokogawa_number,
+      render: (document) => document.yokogawa_number || "—",
+    },
+    {
+      key: "purchaser",
+      label: "Purchaser no.",
+      sortValue: (document) => document.purchaser_number,
+      render: (document) => document.purchaser_number || "—",
+    },
+    {
+      key: "created",
+      label: "Added",
+      firstOrder: "desc",
+      className: "wf-nowrap",
+      sortValue: (document) => new Date(document.created_at).getTime(),
+      render: (document) => formatDate(document.created_at),
+    },
+    {
+      key: "size",
+      label: "Size",
+      defaultHidden: true,
+      firstOrder: "desc",
+      className: "wf-nowrap",
+      sortValue: (document) => document.size_bytes,
+      render: (document) => formatSize(document.size_bytes),
+    },
+    ...(canWrite
+      ? [
+          {
+            key: "actions",
+            label: "Actions",
+            required: true,
+            srOnlyLabel: true,
+            className: "admin-actions-cell",
+            render: (document: Document) => (
+              <button
+                type="button"
+                className="secondary"
+                aria-label={`Edit numbers of ${document.filename}`}
+                onClick={() => setNumbersFor(document)}
+              >
+                Edit numbers
+              </button>
+            ),
+          },
+        ]
+      : []),
+  ];
   const uploadInProgress = uploading;
   const workflowBusy = uploadInProgress;
   const analyzingDocuments = documents.filter(
@@ -732,6 +833,51 @@ export default function ProjectWorkspacePage() {
             ))}
         </section>
       )}
+      {registerDocuments.length > 0 && (
+        <section className="panel project-register" aria-labelledby="project-register-title">
+          <div className="project-panel-heading">
+            <span className="project-panel-icon">
+              <DashboardIcon name="file" />
+            </span>
+            <div>
+              <h2 id="project-register-title">Documents</h2>
+              <p>Every document in this workspace, with its Yokogawa and Purchaser numbers.</p>
+            </div>
+          </div>
+          <DataTable
+            id="project-documents"
+            label="Documents"
+            columns={documentColumns}
+            rows={registerDocuments}
+            rowKey={(document) => document.id}
+            emptyText="No documents yet."
+            noMatchText="No documents match."
+            searchLabel="Search this workspace's documents"
+            searchPlaceholder="Search by name or number"
+            defaultSort={{ key: "name", order: "asc" }}
+          />
+        </section>
+      )}
+      {numbersFor && (
+        <DocumentNumbersDialog
+          document={numbersFor}
+          onClose={() => setNumbersFor(null)}
+          onSaved={(updated) => {
+            setDocuments((current) =>
+              current.map((document) =>
+                document.id === updated.id
+                  ? {
+                      ...document,
+                      yokogawa_number: updated.yokogawa_number,
+                      purchaser_number: updated.purchaser_number,
+                    }
+                  : document,
+              ),
+            );
+            setNumbersFor(null);
+          }}
+        />
+      )}
       {documentToDelete && (
         <div className="delete-backdrop" role="presentation">
           <section
@@ -772,4 +918,9 @@ export default function ProjectWorkspacePage() {
       )}
     </main>
   );
+}
+
+function formatSize(bytes: number) {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }

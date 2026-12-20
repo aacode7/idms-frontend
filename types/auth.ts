@@ -18,7 +18,14 @@ export type CurrentUser = {
   session_expires_at?: string | null;
   /** FRS 3.2: notification emails on or off (Account page). Older servers omit it. */
   email_notifications?: boolean;
+  /** Profile (FRS 3.2). Null or missing: the browser's time zone, DD-MM-YYYY. */
+  time_zone?: string | null;
+  date_format?: DateFormat | null;
+  /** Set when the person has saved a signature image. */
+  signature_updated_at?: string | null;
 };
+
+export type DateFormat = "DD-MM-YYYY" | "MM/DD/YYYY" | "YYYY-MM-DD" | "DD MMM YYYY";
 
 export type UserStatus = "active" | "invited" | "locked" | "inactive";
 

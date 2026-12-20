@@ -1,6 +1,7 @@
 import type {
   AuthProviders,
   CurrentUser,
+  DateFormat,
   DirectoryUser,
   ManagedUser,
   PasswordTokenInfo,
@@ -161,11 +162,32 @@ export const changePassword = (
 ) => post<void>("/auth/change-password", { current_password, new_password });
 
 /** The signed-in person's own settings; answers with the updated user. */
-export const updateMe = (changes: { email_notifications: boolean }) =>
+/** Own settings (FRS 3.2). Send only what changes; null time zone / format = default. */
+export const updateMe = (changes: {
+  email_notifications?: boolean;
+  name?: string;
+  time_zone?: string | null;
+  date_format?: DateFormat | null;
+}) =>
   send<CurrentUser>("/auth/me", {
     method: "PATCH",
     body: JSON.stringify(changes),
   });
+
+/** Own signature image: PNG or JPEG, up to 1 MB. */
+export const uploadSignature = (file: File) =>
+  send<CurrentUser>("/auth/me/signature", {
+    method: "PUT",
+    body: file,
+    headers: { "Content-Type": file.type },
+  });
+
+export const deleteSignature = () =>
+  send<CurrentUser>("/auth/me/signature", { method: "DELETE" });
+
+/** Image URL; `version` busts the browser cache after a new upload. */
+export const signatureUrl = (version: string) =>
+  `${apiUrl}/auth/me/signature?v=${encodeURIComponent(version)}`;
 
 /** Full URL that starts Microsoft sign-in in the browser. */
 export const microsoftStartUrl = (next: string) =>

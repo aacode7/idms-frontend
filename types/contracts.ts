@@ -49,6 +49,9 @@ export type Document = {
   outline_ready?: boolean;
   version_id: string;
   created_at: string;
+  /** Document numbers (FRS 3.2), found by global search. Older servers omit them. */
+  yokogawa_number?: string | null;
+  purchaser_number?: string | null;
 };
 
 export type UploadIntent = {

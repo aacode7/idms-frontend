@@ -120,7 +120,7 @@ test("starting another upload immediately disables the merge workspace", async (
   } finally {
     finishUpload();
   }
-  await expect(page.getByText("source.docx", { exact: true })).toBeVisible();
+  await expect(page.locator("ul.documents").getByText("source.docx", { exact: true })).toBeVisible();
   await expect(
     page.getByRole("link", { name: /Open merge workspace/ }),
   ).toBeVisible();

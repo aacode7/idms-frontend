@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { ApiError } from "../../lib/auth/api";
+import { formatDateTime as formatInZone } from "../../lib/dates";
 import { AppBar } from "../app-bar";
 import { BackLink } from "../back-link";
 
@@ -110,10 +111,5 @@ export function errorText(error: unknown, fallback: string): string {
   return fallback;
 }
 
-export const formatDateTime = (value: string | null) =>
-  value
-    ? new Intl.DateTimeFormat(undefined, {
-        dateStyle: "medium",
-        timeStyle: "short",
-      }).format(new Date(value))
-    : "Never";
+/** In the person's time zone and date format (lib/dates.ts). */
+export const formatDateTime = (value: string | null) => formatInZone(value, "Never");

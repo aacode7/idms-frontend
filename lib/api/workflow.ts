@@ -113,5 +113,8 @@ export const getVersionSections = async (versionId: string): Promise<OutlineNode
 
 export const listAudit = (params: AuditQuery = {}) => send<AuditPage>(`/audit${query(params)}`);
 
-export const listDocumentAudit = (documentId: string, params: { limit?: number; offset?: number } = {}) =>
+export const listDocumentAudit = (
+  documentId: string,
+  params: Pick<AuditQuery, "limit" | "offset" | "sort" | "order"> = {},
+) =>
   send<AuditPage>(`/documents/${documentId}/audit${query(params)}`);

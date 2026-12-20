@@ -16,6 +16,7 @@ import type {
 } from "../../../../../types/contracts";
 import { AppBar } from "../../../../../components/app-bar";
 import { BackLink } from "../../../../../components/back-link";
+import { formatDate, formatDateTime } from "../../../../../lib/dates";
 
 export default function VersionsPage() {
   const { documentId } = useParams<{ documentId: string }>();
@@ -179,7 +180,7 @@ export default function VersionsPage() {
                     </strong>
                     <small>
                       v{version.version_number} ·{" "}
-                      {new Date(version.created_at).toLocaleDateString()}
+                      {formatDate(version.created_at)}
                     </small>
                   </div>
                 </article>
@@ -217,7 +218,7 @@ export default function VersionsPage() {
                   create a new version.
                 </p>
                 <span className="canvas-meta">
-                  Created {new Date(focused.created_at).toLocaleString()} by{" "}
+                  Created {formatDateTime(focused.created_at)} by{" "}
                   {focused.created_by}
                 </span>
               </>
@@ -248,9 +249,7 @@ export default function VersionsPage() {
                       : "No project revision-history table was found. The change history is recorded here."}
                   </p>
                   <p className="muted">
-                    {new Date(
-                      comparison.revision_history.created_at,
-                    ).toLocaleString()}
+                    {formatDateTime(comparison.revision_history.created_at)}
                     {" · "}
                     {comparison.revision_history.created_by}
                   </p>

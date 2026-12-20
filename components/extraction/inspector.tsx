@@ -1,5 +1,7 @@
 "use client";
 
+import { formatDateTime } from "../../lib/dates";
+
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { extractionApi } from "../../lib/api/extractions";
@@ -547,7 +549,7 @@ function PinnedInspection({
             <p className="ex-notice">
               The worker will retry automatically. Earliest retry:{" "}
               {pin.retryAfter
-                ? new Date(pin.retryAfter).toLocaleString()
+                ? formatDateTime(pin.retryAfter)
                 : "pending recovery"}
               . Error: {pin.errorCode ?? "not reported"}.
             </p>

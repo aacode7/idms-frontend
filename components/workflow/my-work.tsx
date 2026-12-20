@@ -2,10 +2,19 @@
 
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { listProjects } from "../../lib/api/projects";
 import { getQueue } from "../../lib/api/workflow";
 import { useAuth } from "../../lib/auth/session";
-import { holderRole, type QueueQuery, type WorkflowPage } from "../../types/workflow";
+import type { Project } from "../../types/contracts";
+import {
+  holderRole,
+  type QueueQuery,
+  type QueueSort,
+  type WorkflowPage,
+  type WorkflowState,
+} from "../../types/workflow";
 import { errorText, PageFrame } from "../admin/page-frame";
+import { DataTable, useTableSort, type Column } from "../data-table";
 import { formatDays, formatWhen, StageBadge } from "./common";
 
 type TabKey = "mine" | "sent" | "review" | "approval" | "all";
@@ -55,14 +64,31 @@ export function MyWork() {
   const [page, setPage] = useState<WorkflowPage | null>(null);
   const [offset, setOffset] = useState(0);
   const [error, setError] = useState("");
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [projectId, setProjectId] = useState("");
+  // Sorting is done by the server because the list is paged.
+  const { sort, setSort, ready } = useTableSort("my-work");
 
-  useEffect(() => setOffset(0), [tab.key]);
+  useEffect(() => setOffset(0), [tab.key, projectId, sort]);
 
   useEffect(() => {
+    listProjects()
+      .then(setProjects)
+      .catch(() => setProjects([]));
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
     let cancelled = false;
     setPage(null);
     setError("");
-    getQueue({ ...tab.query, limit: PAGE_SIZE, offset })
+    getQueue({
+      ...tab.query,
+      ...(sort ? serverOrder(sort.key as QueueSort, sort.order) : {}),
+      ...(projectId ? { project_id: projectId } : {}),
+      limit: PAGE_SIZE,
+      offset,
+    })
       .then((result) => {
         if (!cancelled) setPage(result);
       })
@@ -72,9 +98,63 @@ export function MyWork() {
     return () => {
       cancelled = true;
     };
-  }, [tab, offset]);
+  }, [tab, offset, sort, projectId, ready]);
 
   const last = page ? Math.min(page.offset + page.items.length, page.total) : 0;
+  const columns: Column<WorkflowState>[] = [
+    {
+      key: "document",
+      label: "Document",
+      required: true,
+      serverSortable: true,
+      render: (item) => (
+        <a className="wf-doc-link" href={`/documents/${item.document_id}`}>
+          {item.filename}
+        </a>
+      ),
+    },
+    {
+      key: "project",
+      label: "Project",
+      serverSortable: true,
+      render: (item) => item.project_name ?? "—",
+    },
+    { key: "yokogawa", label: "Yokogawa no.", defaultHidden: true, render: (item) => item.yokogawa_number || "—" },
+    { key: "purchaser", label: "Purchaser no.", defaultHidden: true, render: (item) => item.purchaser_number || "—" },
+    { key: "stage", label: "Stage", serverSortable: true, render: (item) => <StageBadge stage={item.stage} /> },
+    {
+      key: "with",
+      label: "With",
+      serverSortable: true,
+      render: (item) => (
+        <>
+          {item.stage === "finalized" ? "—" : (item.assignee_name ?? `Any ${holderRole[item.stage]}`)}
+          {item.assignee_id && item.assignee_id === user?.id && <span className="admin-you">You</span>}
+        </>
+      ),
+    },
+    {
+      key: "waiting",
+      label: "Waiting",
+      serverSortable: true,
+      firstOrder: "desc",
+      className: "wf-nowrap",
+      render: (item) => (item.stage === "finalized" ? "—" : formatDays(item.days_in_stage)),
+    },
+    {
+      key: "comments",
+      label: "Comments",
+      render: (item) => (item.unresolved_comments > 0 ? `${item.unresolved_comments} unresolved` : "—"),
+    },
+    {
+      key: "updated",
+      label: "Last change",
+      serverSortable: true,
+      firstOrder: "desc",
+      className: "wf-nowrap",
+      render: (item) => formatWhen(item.updated_at ?? item.stage_entered_at),
+    },
+  ];
 
   return (
     <PageFrame
@@ -105,71 +185,68 @@ export function MyWork() {
           </p>
         )}
         {!error && !page && <p className="admin-muted">Loading…</p>}
-        {page && page.total === 0 && <p className="admin-muted">{tab.empty}</p>}
-        {page && page.total > 0 && (
-          <>
-            <table className="admin-table wf-queue">
-              <thead>
-                <tr>
-                  <th scope="col">Document</th>
-                  <th scope="col">Stage</th>
-                  <th scope="col">With</th>
-                  <th scope="col">Waiting</th>
-                  <th scope="col">Comments</th>
-                  <th scope="col">Last change</th>
-                </tr>
-              </thead>
-              <tbody>
-                {page.items.map((item) => (
-                  <tr key={item.document_id}>
-                    <td>
-                      <a className="wf-doc-link" href={`/documents/${item.document_id}`}>
-                        {item.filename}
-                      </a>
-                      <small>{item.project_name ?? "Project"}</small>
-                    </td>
-                    <td>
-                      <StageBadge stage={item.stage} />
-                    </td>
-                    <td>
-                      {item.stage === "finalized"
-                        ? "—"
-                        : (item.assignee_name ?? `Any ${holderRole[item.stage]}`)}
-                      {item.assignee_id && item.assignee_id === user?.id && <span className="admin-you">You</span>}
-                    </td>
-                    <td className="wf-nowrap">{item.stage === "finalized" ? "—" : formatDays(item.days_in_stage)}</td>
-                    <td>{item.unresolved_comments > 0 ? `${item.unresolved_comments} unresolved` : "—"}</td>
-                    <td className="wf-nowrap">{formatWhen(item.updated_at ?? item.stage_entered_at)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {page.total > PAGE_SIZE && (
-              <div className="wf-pager">
-                <span className="admin-muted">
-                  {page.offset + 1}–{last} of {page.total}
-                </span>
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={page.offset === 0}
-                  onClick={() => setOffset(Math.max(0, page.offset - PAGE_SIZE))}
+        {page && (
+          <DataTable
+            id="my-work"
+            label={tab.label}
+            className="wf-queue"
+            columns={columns}
+            rows={page.items}
+            rowKey={(item) => item.document_id}
+            emptyText={projectId ? "Nothing here for this project." : tab.empty}
+            sort={sort}
+            onSort={setSort}
+            toolbar={
+              projects.length > 1 && (
+                <select
+                  className="data-table-filter"
+                  aria-label="Filter by project"
+                  value={projectId}
+                  onChange={(event) => setProjectId(event.target.value)}
                 >
-                  Previous
-                </button>
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={last >= page.total}
-                  onClick={() => setOffset(page.offset + PAGE_SIZE)}
-                >
-                  Next
-                </button>
-              </div>
-            )}
-          </>
+                  <option value="">Project: all</option>
+                  {projects.map((project) => (
+                    <option key={project.id} value={project.id}>
+                      {project.name}
+                    </option>
+                  ))}
+                </select>
+              )
+            }
+            footer={
+              page.total > PAGE_SIZE && (
+                <div className="wf-pager">
+                  <span className="admin-muted">
+                    {page.offset + 1}–{last} of {page.total}
+                  </span>
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={page.offset === 0}
+                    onClick={() => setOffset(Math.max(0, page.offset - PAGE_SIZE))}
+                  >
+                    Previous
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={last >= page.total}
+                    onClick={() => setOffset(page.offset + PAGE_SIZE)}
+                  >
+                    Next
+                  </button>
+                </div>
+              )
+            }
+          />
         )}
       </section>
     </PageFrame>
   );
+}
+
+/** "Waiting" counts days: most days first is the server's "waiting" ascending (oldest entry first). */
+function serverOrder(sort: QueueSort, order: "asc" | "desc"): Pick<QueueQuery, "sort" | "order"> {
+  if (sort === "waiting") return { sort, order: order === "desc" ? "asc" : "desc" };
+  return { sort, order };
 }

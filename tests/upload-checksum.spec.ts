@@ -64,7 +64,7 @@ for (const fallback of [false, true]) {
       });
       await expect.poll(() => checksum).toBe(expected);
       await expect(
-        page.getByText("checksum.docx", { exact: true }),
+        page.locator("ul.documents").getByText("checksum.docx", { exact: true }),
       ).toBeVisible();
       await expect(page.getByText(/Upload did not finish/)).toHaveCount(0);
     });
