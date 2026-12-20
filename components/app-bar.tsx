@@ -8,15 +8,23 @@ import { UserMenu } from "./auth/user-menu";
 /** The one top bar used by every workspace page except the editor. */
 export function AppBar({ children }: { children?: ReactNode }) {
   const path = usePathname() ?? "";
-  const { can, mode } = useAuth();
+  const { can, mode, user } = useAuth();
+  const signedIn = mode === "enabled";
   const links = [
     { href: "/dashboard", label: "Home", active: path === "/dashboard" },
+    ...(signedIn
+      ? [{ href: "/my-work", label: "My work", active: path.startsWith("/my-work") }]
+      : []),
     {
       href: "/document-merges/new",
       label: "Merge documents",
       active: path.startsWith("/document-merges"),
     },
-    ...(mode === "enabled" && can("users.manage")
+    // The audit trail is for Admins and Project Managers (FRS 5); the server checks per project.
+    ...(signedIn && (user?.role === "admin" || user?.role === "project_manager")
+      ? [{ href: "/audit", label: "Audit", active: path.startsWith("/audit") }]
+      : []),
+    ...(signedIn && can("users.manage")
       ? [
           {
             href: "/admin/users",

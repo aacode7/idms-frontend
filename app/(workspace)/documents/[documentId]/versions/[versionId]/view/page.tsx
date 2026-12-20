@@ -3,6 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import Script from "next/script";
+import {
+  CommentsSide,
+  CommentsToggle,
+  useDocumentReview,
+} from "../../../../../../../components/comments/document-side";
+import { useAuth } from "../../../../../../../lib/auth/session";
 
 const api =
   process.env.NEXT_PUBLIC_IDMS_API_URL ?? "http://localhost:8000/api/v1";
@@ -32,6 +38,16 @@ export default function VersionViewPage() {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const { user } = useAuth();
+  // Reading the document counts as the Reviewer / Approver opening it.
+  const review = useDocumentReview(documentId, { markOpen: true });
+  const [sideChoice, setSideChoice] = useState<boolean | null>(null);
+  const [unresolved, setUnresolved] = useState<number | null>(null);
+  const reviewing =
+    review !== null &&
+    (review.workflow.stage === "review" || review.workflow.stage === "approval") &&
+    review.workflow.assignee_id === user?.id;
+  const sideOpen = review !== null && (sideChoice ?? reviewing);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -88,9 +104,19 @@ export default function VersionViewPage() {
           className="back editor-back"
           href={returnTo}
         >
-          {returnTo.startsWith("/document-merges/") ? "← Document merge" : "← Version history"}
+          {returnTo.startsWith("/document-merges/")
+            ? "← Document merge"
+            : /^\/documents\/[^/?#]+$/.test(returnTo)
+              ? "← Document"
+              : "← Version history"}
         </a>
         <div className="editor-controls">
+          <CommentsToggle
+            review={review}
+            open={sideOpen}
+            unresolved={unresolved}
+            onToggle={() => setSideChoice(!sideOpen)}
+          />
           <span className="editor-summary">
             {config
               ? `Version ${config.version_number} · ${config.document.title}`
@@ -121,12 +147,22 @@ export default function VersionViewPage() {
           </button>
         </div>
       )}
-      <section className="editor-frame" aria-label="Read-only document">
-        <div ref={holder} style={{ height: "100%" }} />
-        {!ready && !error && (
-          <div className="editor-loading">Loading clean document…</div>
+      <div className="wf-doc-row">
+        <section className="editor-frame" aria-label="Read-only document">
+          <div ref={holder} style={{ height: "100%" }} />
+          {!ready && !error && (
+            <div className="editor-loading">Loading clean document…</div>
+          )}
+        </section>
+        {sideOpen && review && (
+          <CommentsSide
+            review={review}
+            versionId={versionId}
+            onClose={() => setSideChoice(false)}
+            onCountsChanged={setUnresolved}
+          />
         )}
-      </section>
+      </div>
       {config && (
         <Script
           src={`${config.documentServerUrl.replace(/\/$/, "")}/web-apps/apps/api/documents/api.js`}

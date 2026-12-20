@@ -50,6 +50,13 @@ async function prepare(page: import("@playwright/test").Page) {
   await page.getByRole("button", { name: /source.docx/ }).click();
 }
 
+// Playwright cannot scroll while it holds the mouse button for a drag, so the
+// source row and the master gap must both be on screen, below the sticky app bar.
+async function showSourceAndMaster(page: import("@playwright/test").Page) {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+}
+
 test("parent selection includes descendants, exclusions reach the API and survive moving the insertion", async ({
   page,
 }) => {
@@ -470,6 +477,7 @@ test("dragging a child separately preserves exclusions and removes it from the p
       exact: true,
     })
     .uncheck();
+  await showSourceAndMaster(page);
   await page
     .getByRole("button", { name: "Place 2.1 Included documents", exact: true })
     .dragTo(
@@ -618,6 +626,7 @@ test("dragging a selected section row to a before gap preserves excluded childre
       exact: true,
     }),
   });
+  await showSourceAndMaster(page);
   await root.dragTo(
     page
       .locator(".master-drop-zone")

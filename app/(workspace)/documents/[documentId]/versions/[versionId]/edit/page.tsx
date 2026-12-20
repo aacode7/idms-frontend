@@ -13,6 +13,11 @@ import {
 } from "../../../../../../../components/FieldNavigator";
 import { SectionHeadingEditor, type SectionHeadingReview } from "../../../../../../../components/SectionHeadingEditor";
 import { SearchReplaceDialog } from "../../../../../../../components/SearchReplaceDialog";
+import {
+  CommentsSide,
+  CommentsToggle,
+  useDocumentReview,
+} from "../../../../../../../components/comments/document-side";
 import { draftRequest, useEditorDraft } from "../../../../../../../components/editor/useEditorDraft";
 import { loadEditorApi, preloadEditorApi, refreshPinnedNavigation, requestEditorTools } from "../../../../../../../components/editor/loading";
 
@@ -253,6 +258,10 @@ export default function EditorPage() {
   const activeAnchor = query.get("anchor") || mergeAnchors[0] || "";
   const activeAnchorIndex = Math.max(0, mergeAnchors.indexOf(activeAnchor));
   const mode = query.get("mode") === "view" ? "view" : "edit";
+  // Comments beside the editor: the Editor addresses review comments while editing.
+  const review = useDocumentReview(documentId);
+  const [sideOpen, setSideOpen] = useState(false);
+  const [unresolved, setUnresolved] = useState<number | null>(null);
   const isInitialMerge = initialMerge;
   const mergeWorkspaceReturnTo = query.get("returnTo");
   const returnTo =
@@ -1658,6 +1667,12 @@ export default function EditorPage() {
           </p>}
         </div>
         <div className="editor-controls">
+          <CommentsToggle
+            review={review}
+            open={sideOpen}
+            unresolved={unresolved}
+            onToggle={() => setSideOpen((value) => !value)}
+          />
           {mode === "edit" && canSearchReplace && !wholeDocumentView && (
             <button type="button" className="secondary"
               disabled={!ready || !ribbonReady || saving || inserting || tocUpdating || fieldEditing}
@@ -1907,6 +1922,7 @@ export default function EditorPage() {
           } else setSearchReplacementVersion(id);
         }}
       />}
+      <div className="wf-doc-row">
       <div className="editor-frame" aria-busy={editorCovered}>
         <div ref={holder} inert={editorInert} style={{ height: "100%" }} />
         {editorCovered && (
@@ -1956,6 +1972,15 @@ export default function EditorPage() {
             )}
           </div>
         )}
+      </div>
+      {sideOpen && review && (
+        <CommentsSide
+          review={review}
+          versionId={versionId}
+          onClose={() => setSideOpen(false)}
+          onCountsChanged={setUnresolved}
+        />
+      )}
       </div>
       {showDraftDownload && draft.draft && <div className="leave-dialog-backdrop" role="presentation">
         <section className="leave-dialog" role="dialog" aria-modal="true" aria-labelledby="draft-download-title">

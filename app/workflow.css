@@ -1,0 +1,692 @@
+/* Workflow, comments and audit screens (FRS 2, 3.2, 3.7-3.9).
+   Builds on the admin screens' palette and classes in auth.css. */
+
+/* --- stage badge and steps --------------------------------------------------- */
+.wf-stage {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--a-tint);
+  color: var(--a-blue);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.wf-stage-review {
+  background: #fff4e0;
+  color: #8a4b00;
+}
+.wf-stage-approval {
+  background: #e8f0fe;
+  color: #1a4fa0;
+}
+.wf-stage-approved {
+  background: #e7f6ec;
+  color: var(--a-green);
+}
+.wf-stage-finalized {
+  background: #ecebef;
+  color: #3e3846;
+}
+
+.wf-steps {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+  margin: 16px 0 6px;
+  padding: 0;
+  list-style: none;
+  counter-reset: wf-step;
+}
+.wf-steps li {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  position: relative;
+  color: var(--a-muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+.wf-steps li::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  right: 50%;
+  width: 100%;
+  height: 2px;
+  background: var(--a-line);
+}
+.wf-steps li:first-child::before {
+  display: none;
+}
+.wf-step-dot {
+  position: relative;
+  z-index: 1;
+  width: 14px;
+  height: 14px;
+  border: 2px solid #d8d3dd;
+  border-radius: 50%;
+  background: #fff;
+}
+.wf-steps .wf-step-done,
+.wf-steps .wf-step-current {
+  color: var(--a-ink);
+}
+.wf-step-done::before,
+.wf-step-current::before {
+  background: var(--a-blue) !important;
+}
+.wf-step-done .wf-step-dot {
+  border-color: var(--a-blue);
+  background: var(--a-blue);
+}
+.wf-step-current .wf-step-dot {
+  border-color: var(--a-blue);
+  box-shadow: 0 0 0 4px rgba(92, 22, 177, 0.15);
+}
+
+/* --- workflow card ---------------------------------------------------------- */
+.wf-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.wf-card-head h2 {
+  margin: 0;
+}
+.wf-card-head p {
+  margin: 4px 0 0;
+}
+.wf-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 14px 20px;
+  margin: 18px 0;
+}
+.wf-facts dt {
+  color: var(--a-muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+.wf-facts dd {
+  margin: 3px 0 0;
+  color: var(--a-ink);
+  font-size: 14px;
+}
+.wf-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.admin-page .wf-actions button.secondary,
+.admin-page .wf-actions button.wf-danger,
+.admin-page .wf-pager button.secondary,
+.admin-page .wf-audit-filter-actions button.secondary {
+  height: 42px;
+  padding: 0 16px;
+  font-size: 14px;
+}
+.admin-page button.wf-danger {
+  border: 1px solid #f1c4c0;
+  background: #fff;
+  color: var(--a-red);
+}
+.admin-page button.wf-danger:hover:not(:disabled) {
+  background: #fdeeee;
+}
+
+/* Links styled as buttons in the page header. */
+.admin-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.admin-head-actions a.button {
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 8px;
+  background: var(--a-blue);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.admin-head-actions a.button:hover {
+  background: var(--a-blue-dark);
+}
+.admin-head-actions a.button.secondary {
+  border: 1px solid #d8d3dd;
+  background: #fff;
+  color: var(--a-ink);
+}
+.admin-head-actions a.button.secondary:hover {
+  background: var(--a-soft);
+}
+
+/* --- dialogs and form fields ------------------------------------------------ */
+.wf-dialog {
+  width: min(520px, 100%);
+}
+.wf-dialog > p {
+  margin-bottom: 14px !important;
+}
+.wf-field {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 14px;
+  border: 0;
+  padding: 0;
+}
+.wf-field > span,
+.wf-field > legend {
+  color: var(--a-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.wf-field textarea,
+.wf-side input,
+.wf-side select,
+.wf-comments textarea,
+.wf-comments select {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 9px 12px;
+  border: 1px solid #d8d3dd;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--a-ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 400;
+}
+.wf-comments select {
+  height: 40px;
+  padding: 0 10px;
+}
+.wf-field textarea {
+  resize: vertical;
+  min-height: 64px;
+}
+.wf-target {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+.wf-target legend {
+  margin-bottom: 6px;
+}
+.wf-target label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-weight: 500;
+}
+.wf-target input {
+  width: auto;
+  height: auto;
+}
+
+/* --- tabs ------------------------------------------------------------------- */
+.wf-tabs,
+.wf-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 12px;
+  border-bottom: 1px solid var(--a-line);
+}
+.wf-tabs button,
+.wf-filter button {
+  margin-bottom: -1px;
+  padding: 10px 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--a-muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+.wf-filter button {
+  padding: 7px 10px;
+  font-size: 13px;
+}
+.wf-tabs button:hover,
+.wf-filter button:hover {
+  color: var(--a-ink);
+}
+.wf-tabs button.wf-tab-on,
+.wf-filter button.wf-filter-on {
+  border-bottom-color: var(--a-blue);
+  color: var(--a-blue);
+}
+
+/* --- tables, pager ---------------------------------------------------------- */
+.wf-nowrap {
+  white-space: nowrap;
+}
+.wf-doc-link {
+  color: var(--a-ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+.wf-doc-link:hover {
+  color: var(--a-blue);
+  text-decoration: underline;
+}
+.wf-queue td small {
+  display: block;
+}
+.wf-audit-table a {
+  color: var(--a-blue);
+}
+.wf-pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+.wf-pager .admin-muted {
+  margin: 0 auto 0 0;
+}
+.wf-audit-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 0 14px;
+  align-items: end;
+}
+.wf-audit-filters .wf-field {
+  margin-bottom: 0;
+}
+.wf-audit-filter-actions {
+  display: flex;
+  gap: 8px;
+}
+.wf-audit-filters .delete-error {
+  grid-column: 1 / -1;
+  margin: 10px 0 0;
+}
+
+/* --- history ---------------------------------------------------------------- */
+.wf-history {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wf-history li {
+  position: relative;
+  padding: 0 0 18px 22px;
+  border-left: 2px solid var(--a-line);
+}
+.wf-history li:last-child {
+  padding-bottom: 0;
+  border-left-color: transparent;
+}
+.wf-history li::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: -7px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--a-blue);
+}
+.wf-history-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin: 0;
+  color: var(--a-ink);
+  font-size: 14px;
+}
+.wf-history-head span {
+  color: var(--a-muted);
+  font-size: 13px;
+}
+.wf-history-cycle {
+  margin-left: auto;
+}
+.wf-history-meta {
+  margin: 4px 0 0;
+  color: var(--a-muted);
+  font-size: 13px;
+}
+.wf-history-reason {
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--a-blue);
+  border-radius: 0 8px 8px 0;
+  background: var(--a-soft);
+  color: var(--a-ink);
+  font-size: 14px;
+  white-space: pre-wrap;
+}
+
+/* --- comments --------------------------------------------------------------- */
+.wf-new-comment {
+  margin-bottom: 18px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--a-line);
+}
+.wf-new-comment-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: end;
+}
+.wf-new-comment-row .wf-field {
+  margin: 0;
+}
+.wf-comments button.admin-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 8px;
+  background: var(--a-blue);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.wf-comments button.admin-primary:hover:not(:disabled) {
+  background: var(--a-blue-dark);
+}
+.wf-comments button.admin-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.wf-comments button.secondary {
+  height: 40px;
+  padding: 0 14px;
+  font-size: 14px;
+}
+.wf-comments button.admin-link {
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--a-blue);
+  font-size: 13px;
+  font-weight: 600;
+}
+.wf-comments button.admin-link:hover {
+  background: var(--a-tint);
+}
+.wf-comments .delete-error {
+  margin: 8px 0 0;
+  color: var(--a-red);
+  font-size: 13px;
+}
+.wf-threads {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wf-thread {
+  padding: 14px 16px;
+  border: 1px solid var(--a-line);
+  border-left: 4px solid #e8a33d;
+  border-radius: 10px;
+  background: #fff;
+}
+.wf-thread-addressed {
+  border-left-color: #3b7dd8;
+}
+.wf-thread-closed {
+  border-left-color: #b9b3c0;
+  background: var(--a-soft);
+}
+.wf-thread header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-bottom: 8px;
+}
+.wf-severity,
+.wf-comment-status {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.wf-severity-major {
+  background: #fdeeee;
+  color: var(--a-red);
+}
+.wf-severity-minor {
+  background: #fff4e0;
+  color: #8a4b00;
+}
+.wf-severity-info {
+  background: #ecebef;
+  color: #4b4553;
+}
+.wf-comment-status {
+  background: var(--a-tint);
+  color: var(--a-blue);
+}
+.wf-comment-status-addressed {
+  background: #e8f0fe;
+  color: #1a4fa0;
+}
+.wf-comment-status-closed {
+  background: #ecebef;
+  color: #4b4553;
+}
+.wf-thread-section {
+  overflow: hidden;
+  color: var(--a-muted);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wf-entry-meta {
+  margin: 0;
+  color: var(--a-muted);
+  font-size: 12px;
+}
+.wf-entry-meta strong {
+  color: var(--a-ink);
+}
+.wf-entry-body {
+  margin: 4px 0 0;
+  color: var(--a-ink);
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.wf-reply {
+  margin: 10px 0 0 12px;
+  padding-left: 12px;
+  border-left: 2px solid var(--a-line);
+}
+.wf-thread-note {
+  margin: 8px 0 0;
+  color: var(--a-muted);
+  font-size: 12px;
+  font-style: italic;
+}
+.wf-thread-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 8px;
+}
+.wf-thread-form {
+  margin-top: 10px;
+}
+.wf-thread-form .wf-field {
+  margin: 0;
+}
+
+/* Narrow layout in the side panel. */
+.wf-comments-compact .wf-new-comment-row {
+  grid-template-columns: 1fr 1fr;
+}
+.wf-comments-compact .wf-new-comment-row button {
+  grid-column: 1 / -1;
+}
+
+/* --- side panel beside the viewer / editor ---------------------------------- */
+.wf-doc-row {
+  display: flex;
+  flex: 1;
+  gap: 10px;
+  min-height: 0;
+}
+.wf-doc-row > .editor-frame {
+  flex: 1;
+  min-width: 0;
+}
+.wf-side {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 clamp(300px, 26vw, 400px);
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+}
+.wf-side-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.wf-side-head h2 {
+  margin: 0 auto 0 0;
+  color: var(--a-ink);
+  font-size: 16px;
+}
+.wf-side-head a {
+  color: var(--a-blue);
+  font-size: 13px;
+  font-weight: 600;
+}
+.wf-side button.wf-side-close {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--a-muted);
+  font-size: 20px;
+  line-height: 1;
+}
+.wf-side button.wf-side-close:hover {
+  background: var(--a-tint);
+  color: var(--a-ink);
+}
+.wf-header-stage {
+  display: inline-flex;
+  text-decoration: none;
+}
+button.wf-comments-toggle {
+  padding: 0.5rem 0.8rem;
+  border: 1px solid #d8d3dd;
+  background: #fff;
+  color: var(--ink);
+  font-size: 0.8rem;
+}
+button.wf-comments-toggle:hover {
+  background: var(--paper);
+}
+button.wf-comments-toggle-on {
+  border-color: var(--a-blue);
+  background: var(--a-tint);
+  color: var(--a-blue);
+}
+@media (max-width: 900px) {
+  .wf-doc-row {
+    flex-direction: column;
+  }
+  .wf-side {
+    flex-basis: auto;
+    max-height: 45dvh;
+  }
+}
+
+/* --- home card and project link -------------------------------------------- */
+.wf-waiting {
+  margin: 0 0 24px;
+  padding: 18px 20px;
+  border: 1px solid var(--a-line);
+  border-radius: 14px;
+  background: #fff;
+}
+.wf-waiting-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.wf-waiting-head h2 {
+  margin: 0;
+  color: var(--a-ink);
+  font-size: 17px;
+}
+.wf-waiting-head a {
+  margin-left: auto;
+  color: var(--a-blue);
+  font-size: 14px;
+  font-weight: 600;
+}
+.wf-waiting ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wf-waiting li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--a-soft);
+}
+.wf-waiting li a {
+  display: grid;
+  min-width: 0;
+  color: var(--a-ink);
+  text-decoration: none;
+}
+.wf-waiting li a:hover strong {
+  color: var(--a-blue);
+}
+.wf-waiting li small {
+  color: var(--a-muted);
+  font-size: 13px;
+}
+.wf-project-link {
+  margin-left: 8px;
+  color: var(--blue);
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+}

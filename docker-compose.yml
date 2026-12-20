@@ -28,6 +28,8 @@ services:
     volumes:
       - ../idms-backend/storage/objects:/data/objects
       - ../idms-backend/.local/extraction-profiles.json:/data/config/extraction-profiles.json:ro
+      # Invitation and password-reset emails when no SMTP server is set (one .eml per email).
+      - ../idms-backend/.local/mail-outbox:/srv/idms-backend/.local/mail-outbox
     environment:
       # Containers reach the database as postgres:5432. Left empty, the app stops at startup
       # with "Missing required IDMS environment settings: DATABASE_URL".

@@ -687,6 +687,13 @@ export default function ProjectWorkspacePage() {
                   >
                     {generatedVersions[document.id]?.length ?? 0} version(s)
                   </a>
+                  <a
+                    className="wf-project-link"
+                    href={`/documents/${document.id}`}
+                    aria-label={`Review, approval and comments for ${document.filename}`}
+                  >
+                    Review &amp; comments →
+                  </a>
                 </div>
                 <ul>
                   {(generatedVersions[document.id] ?? []).map((version) => (

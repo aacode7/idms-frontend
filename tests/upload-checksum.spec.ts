@@ -128,7 +128,7 @@ test("workspace keeps polling deep extraction after basic analysis completes", a
   await expect(openWorkspace).toBeDisabled();
   await expect(openWorkspace).toHaveCSS(
     "background-color",
-    "rgb(229, 234, 246)",
+    "rgb(237, 229, 246)",
   );
   await expect(
     page.getByRole("link", { name: /Open merge workspace/ }),
