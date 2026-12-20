@@ -258,7 +258,8 @@ function ActionDialog({
   const candidates = spec.person
     ? members.filter(
         (member) =>
-          member.role === spec.person!.role &&
+          // A custom role counts as the workflow role it is based on.
+          (member.base_role ?? member.role) === spec.person!.role &&
           // Reassigning to the current holder is refused by the server.
           !(action === "reassign" && member.user.id === state.assignee_id),
       )

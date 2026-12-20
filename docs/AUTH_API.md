@@ -25,8 +25,11 @@ the backend writes the links to its log.
 
 ## Roles
 
-There are five roles (FRS 1.2). `admin` is global only. The other four are
-project roles.
+There are five built-in roles (FRS 1.2). `admin` is global only. The other
+four are project roles. The Admin can add **custom roles** (FRS 3.3, `GET
+/roles`): each has a key like `role_3f9a…`, a name, and a `base_role` (one of
+the four project roles) that decides its place in the document workflow. Show
+role names from `GET /roles` (`lib/roles.ts`), not from a fixed list.
 
 | Value | Label |
 | --- | --- |
@@ -307,23 +310,52 @@ Keep the current session and revoke all others.
 ```
 
 `status` is one of `active`, `invited` (no password set yet), `locked` or
-`inactive` (deactivated).
+`inactive` (deactivated). Users also have `company_id` and `location_id` (null
+when not set), from the Admin's lists.
 
 | Endpoint | Does |
 | --- | --- |
 | `GET /users` | All users. |
-| `POST /users` `{name, email, role}` | Creates an `invited` user and emails an invitation link (`/reset-password?token=…`, purpose `invite`, valid **72 hours**). `201` with the user; `409` if the email exists. The admin never sets or sees a password. |
-| `PATCH /users/{id}` `{name?, role?, is_active?}` | Edits a user. `is_active: false` deactivates and signs them out everywhere. Answer `409` when an admin tries to deactivate or demote themselves, or to remove the last active Admin. |
+| `POST /users` `{name, email, role, company_id?, location_id?}` | Creates an `invited` user and emails an invitation link (`/reset-password?token=…`, purpose `invite`, valid **72 hours**). `201` with the user; `409` if the email exists. The admin never sets or sees a password. |
+| `PATCH /users/{id}` `{name?, role?, is_active?, company_id?, location_id?}` | Edits a user. Send only what changes; `null` clears company or location. `422` for an unknown or deactivated role, company or location. `is_active: false` deactivates and signs them out everywhere. Answer `409` when an admin tries to deactivate or demote themselves, or to remove the last active Admin. |
 | `POST /users/{id}/unlock` | Clears the lockout; returns the user. |
 | `POST /users/{id}/password-reset` | Emails a reset link ("admin password reset", FRS 3.3). `202`. |
 | `POST /users/{id}/invite` | Sends a new invitation and cancels older links. `202`. |
+| `GET /users/{id}/projects` | Every project (not quick merges): `[{project_id, project_name, role}]`, role null when not a member. |
+| `PUT /users/{id}/projects` `{projects: [{project_id, role}]}` | Adds, changes or removes (role `null`) the person in the listed projects, all or nothing. Each change is logged like a Team page change. |
 
 `GET /users/directory?q=text` (Admin, or anyone with `project.team.manage` in
 some project) returns active users whose name or email contains `q`, up to 20:
 `[{ "id", "name", "email" }]`. The Team page uses it to find people.
 
-Not in this first step: company, location, the Excel import, and roles with
-custom permissions (FRS 3.3). They depend on the master-data screens.
+Not built: the Excel import of users (FRS 3.3).
+
+## Roles and permissions (FRS 3.3)
+
+`GET /roles` (signed in) lists every role: the five built-in ones first.
+
+```json
+{
+  "key": "role_3f9a2c1b7d4e", "name": "Senior Reviewer", "base_role": "reviewer",
+  "built_in": false, "is_active": true, "customized": false,
+  "permissions": ["comment.close", "comment.create"],
+  "locked": ["content.read", "project.read", "workflow.review"],
+  "editable": true, "user_count": 0, "member_count": 2
+}
+```
+
+`permissions` are the switched-on editable ones; `locked` come with the role
+(viewing, and the workflow steps of the base role). Admin only:
+
+| Endpoint | Does |
+| --- | --- |
+| `POST /roles` `{name, base_role, permissions?}` | New custom role; starts with the base role's permissions. `409` for a duplicate name. |
+| `PATCH /roles/{key}` `{name?, is_active?, permissions?, reset?}` | Rename or (de)activate a custom role (deactivating answers `409` while anyone holds it); change permissions; `reset: true` gives a built-in role its defaults. Admin and built-in names cannot change (`409`). |
+| `GET`, `POST /companies`, `/locations` | Lists with `user_count`; add `{name}` (`409` for a duplicate). |
+| `PATCH /companies/{id}`, `/locations/{id}` | `{name?, is_active?}`. Never deleted. |
+
+`/auth/me` also returns `company_name` and `location_name`. Project members
+include `base_role`, so the workflow's assignee lists can offer custom roles.
 
 ## Project team
 

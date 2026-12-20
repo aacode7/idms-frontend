@@ -32,7 +32,7 @@ import { DataTable, type Column } from "../../../../components/data-table";
 import { DocumentNumbersDialog } from "../../../../components/documents/document-numbers-dialog";
 import { formatDate } from "../../../../lib/dates";
 import { useAuth } from "../../../../lib/auth/session";
-import { roleLabels } from "../../../../types/auth";
+import { useRoles } from "../../../../lib/roles";
 import { AppBar } from "../../../../components/app-bar";
 import { BackLink } from "../../../../components/back-link";
 
@@ -40,6 +40,7 @@ const maxDocumentBytes = 25 * 1024 * 1024;
 
 export default function ProjectWorkspacePage() {
   const { mode } = useAuth();
+  const { label: roleLabel } = useRoles();
   const { projectId } = useParams<{ projectId: string }>();
   const [search, setSearch] = useState("");
   const [project, setProject] = useState<Project | null>(null);
@@ -490,7 +491,7 @@ export default function ProjectWorkspacePage() {
             href={`/projects/${project.id}/team`}
           >
             Team and roles
-            {project.my_role ? ` · You are ${roleLabels[project.my_role]}` : ""}
+            {project.my_role ? ` · You are ${roleLabel(project.my_role)}` : ""}
           </a>
         )}
       </section>

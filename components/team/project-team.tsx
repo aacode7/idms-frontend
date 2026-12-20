@@ -12,17 +12,16 @@ import {
 import { getProject } from "../../lib/api/projects";
 import { useAuth } from "../../lib/auth/session";
 import {
-  projectRoles,
-  roleLabels,
   type DirectoryUser,
   type ProjectMember,
   type ProjectRole,
 } from "../../types/auth";
+import { roleOptions, roleOrder, useRoles } from "../../lib/roles";
 import { projectCan, type Project } from "../../types/contracts";
 import { ConfirmDialog, errorText, formatDateTime, PageFrame } from "../admin/page-frame";
 import { DataTable, type Column } from "../data-table";
 
-const roleHelp: Record<ProjectRole, string> = {
+const roleHelp: Record<string, string> = {
   project_manager: "Plans the document list, assigns the team, tracks dates",
   editor: "Writes and revises documents, sends them for review",
   reviewer: "Checks documents, comments, returns or forwards them",
@@ -32,6 +31,8 @@ const roleHelp: Record<ProjectRole, string> = {
 export function ProjectTeam() {
   const { projectId } = useParams<{ projectId: string }>();
   const { mode, user } = useAuth();
+  const { roles, label: roleLabel } = useRoles();
+  const choices = useMemo(() => roleOptions(roles, { main: false }), [roles]);
   const [project, setProject] = useState<Project | null>(null);
   const [members, setMembers] = useState<ProjectMember[]>([]);
   const [state, setState] = useState<
@@ -122,7 +123,7 @@ export function ProjectTeam() {
         ...current.filter((item) => item.user.id !== member.user.id),
         member,
       ]);
-      setNotice(`${picked.name} was added as ${roleLabels[newRole]}.`);
+      setNotice(`${picked.name} was added as ${roleLabel(newRole)}.`);
       setPicked(null);
       setQuery("");
       setResults([]);
@@ -142,7 +143,7 @@ export function ProjectTeam() {
       setMembers((current) =>
         current.map((item) => (item.user.id === saved.user.id ? saved : item)),
       );
-      setNotice(`${member.user.name} is now ${roleLabels[role]}.`);
+      setNotice(`${member.user.name} is now ${roleLabel(role)}.`);
     } catch (failure) {
       setError(errorText(failure, "The role could not be changed."));
     } finally {
@@ -189,10 +190,11 @@ export function ProjectTeam() {
       key: "role",
       label: "Project role",
       // Workflow order (Project Manager first), then name.
-      sortValue: (member) => `${projectRoles.indexOf(member.role)} ${member.user.name.toLowerCase()}`,
+      sortValue: (member) =>
+        `${String(roleOrder(member.role, roles)).padStart(3, "0")} ${member.user.name.toLowerCase()}`,
       filter: {
         value: (member) => member.role,
-        options: projectRoles.map((role) => ({ value: role, label: roleLabels[role] })),
+        options: roleOptions(roles, { main: false }).map((role) => ({ value: role.key, label: role.name })),
       },
       render: (member) =>
         canManage ? (
@@ -202,14 +204,14 @@ export function ProjectTeam() {
             disabled={savingUserId === member.user.id}
             onChange={(event) => void changeRole(member, event.target.value as ProjectRole)}
           >
-            {projectRoles.map((role) => (
-              <option key={role} value={role}>
-                {roleLabels[role]}
+            {roleOptions(roles, { main: false, keep: member.role }).map((role) => (
+              <option key={role.key} value={role.key}>
+                {role.name}
               </option>
             ))}
           </select>
         ) : (
-          <span className="admin-role">{roleLabels[member.role]}</span>
+          <span className="admin-role">{roleLabel(member.role)}</span>
         ),
     },
     {
@@ -348,9 +350,9 @@ export function ProjectTeam() {
                   setNewRole(event.target.value as ProjectRole)
                 }
               >
-                {projectRoles.map((role) => (
-                  <option key={role} value={role}>
-                    {roleLabels[role]}
+                {choices.map((role) => (
+                  <option key={role.key} value={role.key}>
+                    {role.name}
                   </option>
                 ))}
               </select>
@@ -359,7 +361,10 @@ export function ProjectTeam() {
               {adding ? "Adding…" : "Add to project"}
             </button>
           </div>
-          <p className="admin-muted team-role-help">{roleHelp[newRole]}.</p>
+          <p className="admin-muted team-role-help">{roleHelp[newRole] ??
+              `Works as ${roleLabel(choices.find((role) => role.key === newRole)?.base_role)}: ${
+                roleHelp[choices.find((role) => role.key === newRole)?.base_role ?? ""]?.toLowerCase() ?? ""
+              }`}.</p>
         </form>
       )}
 

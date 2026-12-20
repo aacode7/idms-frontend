@@ -4,18 +4,24 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import {
   ApiError,
   createUser,
+  getUserProjects,
+  listEntries,
   listUsers,
   resendInvite,
   sendPasswordReset,
+  setUserProjects,
   unlockUser,
   updateUser,
 } from "../../lib/auth/api";
+import { listProjects } from "../../lib/api/projects";
 import { useAuth } from "../../lib/auth/session";
+import { roleOptions, useRoles } from "../../lib/roles";
 import { DataTable, type Column } from "../data-table";
+import { AdminTabs } from "./admin-tabs";
 import {
-  roleLabels,
-  userRoles,
+  type ListEntry,
   type ManagedUser,
+  type UserProject,
   type UserRole,
   type UserStatus,
 } from "../../types/auth";
@@ -38,6 +44,12 @@ type Editing = {
   name: string;
   email: string;
   role: UserRole;
+  company_id: string;
+  location_id: string;
+  /** Project memberships: null while loading, or when they could not be loaded. */
+  projects: UserProject[] | null;
+  /** Project id -> chosen role ("" = not a member), only for changed rows. */
+  projectChanges: Record<string, string>;
 };
 type Pending = {
   kind: "deactivate" | "activate" | "reset" | "invite";
@@ -46,7 +58,11 @@ type Pending = {
 
 export function UsersAdmin() {
   const { mode, user: me, can } = useAuth();
+  const { roles, label: roleLabel } = useRoles();
   const [users, setUsers] = useState<ManagedUser[]>([]);
+  const [companies, setCompanies] = useState<ListEntry[]>([]);
+  const [locations, setLocations] = useState<ListEntry[]>([]);
+  const [projectsError, setProjectsError] = useState("");
   const [state, setState] = useState<
     "loading" | "ready" | "forbidden" | "unavailable" | "error"
   >("loading");
@@ -71,6 +87,9 @@ export function UsersAdmin() {
       return;
     }
     let cancelled = false;
+    // Older servers have no company or location lists: the fields stay empty.
+    listEntries("companies").then((values) => !cancelled && setCompanies(values)).catch(() => {});
+    listEntries("locations").then((values) => !cancelled && setLocations(values)).catch(() => {});
     listUsers()
       .then((values) => {
         if (cancelled) return;
@@ -91,6 +110,14 @@ export function UsersAdmin() {
     };
   }, [mode, can]);
 
+  const companyName = useMemo(
+    () => Object.fromEntries(companies.map((entry) => [entry.id, entry.name])),
+    [companies],
+  );
+  const locationName = useMemo(
+    () => Object.fromEntries(locations.map((entry) => [entry.id, entry.name])),
+    [locations],
+  );
   const statusFiltered = useMemo(
     () => users.filter((user) => statusFilter === "all" || user.status === statusFilter),
     [users, statusFilter],
@@ -113,12 +140,33 @@ export function UsersAdmin() {
     {
       key: "role",
       label: "Main role",
-      sortValue: (user) => roleLabels[user.role] ?? user.role,
+      sortValue: (user) => roleLabel(user.role),
       filter: {
         value: (user) => user.role,
-        options: Object.entries(roleLabels).map(([value, label]) => ({ value, label })),
+        options: roleOptions(roles, { main: true }).map((role) => ({ value: role.key, label: role.name })),
       },
-      render: (user) => <span className="admin-role">{roleLabels[user.role] ?? user.role}</span>,
+      render: (user) => <span className="admin-role">{roleLabel(user.role)}</span>,
+    },
+    {
+      key: "company",
+      label: "Company",
+      sortValue: (user) => (user.company_id ? companyName[user.company_id] : null),
+      searchText: (user) => (user.company_id ? companyName[user.company_id] : ""),
+      filter: {
+        value: (user) => user.company_id ?? "",
+        options: companies.map((entry) => ({ value: entry.id, label: entry.name })),
+      },
+      render: (user) => (user.company_id ? companyName[user.company_id] : "—"),
+    },
+    {
+      key: "location",
+      label: "Location",
+      sortValue: (user) => (user.location_id ? locationName[user.location_id] : null),
+      filter: {
+        value: (user) => user.location_id ?? "",
+        options: locations.map((entry) => ({ value: entry.id, label: entry.name })),
+      },
+      render: (user) => (user.location_id ? locationName[user.location_id] : "—"),
     },
     {
       key: "status",
@@ -168,7 +216,7 @@ export function UsersAdmin() {
               role="menuitem"
               onClick={() => openEditor(user)}
             >
-              Edit name and role
+              Edit user
             </button>
             {user.status === "locked" && (
               <button
@@ -264,21 +312,41 @@ export function UsersAdmin() {
     if (!editing) return;
     setSaving(true);
     setFormError("");
+    const projectChanges = Object.entries(editing.projectChanges).map(([project_id, role]) => ({
+      project_id,
+      role: role || null,
+    }));
     try {
       if (editing.user) {
-        const saved = await updateUser(editing.user.id, {
-          name: editing.name.trim(),
-          role: editing.role,
-        });
+        const user = editing.user;
+        const changes: Parameters<typeof updateUser>[1] = { name: editing.name.trim() };
+        if (editing.role !== user.role) changes.role = editing.role;
+        if (editing.company_id !== (user.company_id ?? "")) changes.company_id = editing.company_id || null;
+        if (editing.location_id !== (user.location_id ?? "")) changes.location_id = editing.location_id || null;
+        const saved = await updateUser(user.id, changes);
         replace(saved);
+        if (projectChanges.length) await setUserProjects(user.id, projectChanges);
         setNotice(`${saved.name} was updated.`);
       } else {
         const saved = await createUser({
           name: editing.name.trim(),
           email: editing.email.trim(),
           role: editing.role,
+          company_id: editing.company_id || null,
+          location_id: editing.location_id || null,
         });
         replace(saved);
+        if (projectChanges.length) {
+          try {
+            await setUserProjects(saved.id, projectChanges);
+          } catch (failure) {
+            setEditing(null);
+            setError(
+              `${saved.name} was invited, but their projects were not saved: ${errorText(failure, "try again from Edit user")}.`,
+            );
+            return;
+          }
+        }
         setNotice(
           `${saved.name} was invited. They will get an email at ${saved.email} to set their password.`,
         );
@@ -337,12 +405,58 @@ export function UsersAdmin() {
   const openEditor = (user: ManagedUser | null) => {
     setMenuUserId(null);
     setFormError("");
+    setProjectsError("");
     setEditing(
       user
-        ? { user, name: user.name, email: user.email, role: user.role }
-        : { user: null, name: "", email: "", role: "editor" },
+        ? {
+            user,
+            name: user.name,
+            email: user.email,
+            role: user.role,
+            company_id: user.company_id ?? "",
+            location_id: user.location_id ?? "",
+            projects: null,
+            projectChanges: {},
+          }
+        : {
+            user: null,
+            name: "",
+            email: "",
+            role: "editor",
+            company_id: "",
+            location_id: "",
+            projects: null,
+            projectChanges: {},
+          },
     );
+    const loading: Promise<UserProject[]> = user
+      ? getUserProjects(user.id)
+      : listProjects().then((all) =>
+          all // regular projects only: quick merges have their own list
+            .map((project) => ({ project_id: project.id, project_name: project.name, role: null }))
+            .sort((a, b) => a.project_name.localeCompare(b.project_name)),
+        );
+    loading
+      .then((projects) =>
+        setEditing((current) =>
+          current && current.user?.id === user?.id ? { ...current, projects } : current,
+        ),
+      )
+      .catch((failure) => setProjectsError(errorText(failure, "Projects could not be loaded.")));
   };
+
+  const projectRole = (project: UserProject) =>
+    editing?.projectChanges[project.project_id] ?? project.role ?? "";
+
+  function chooseProjectRole(project: UserProject, role: string) {
+    setEditing((current) => {
+      if (!current) return current;
+      const projectChanges = { ...current.projectChanges };
+      if (role === (project.role ?? "")) delete projectChanges[project.project_id];
+      else projectChanges[project.project_id] = role;
+      return { ...current, projectChanges };
+    });
+  }
 
   const pendingCopy =
     pending &&
@@ -382,7 +496,7 @@ export function UsersAdmin() {
       back={{ href: "/dashboard", label: "Dashboard" }}
       eyebrow="ADMIN"
       title="Users"
-      lead="Invite people, set their main role, and control who can sign in. Project roles are set on each project's Team page."
+      lead="Invite people, set their main role, company, location and projects, and control who can sign in."
       actions={
         state === "ready" ? (
           <button
@@ -395,6 +509,7 @@ export function UsersAdmin() {
         ) : undefined
       }
     >
+      <AdminTabs />
       {state === "loading" && <p className="admin-muted">Loading users…</p>}
       {state === "unavailable" && (
         <p className="admin-notice">
@@ -505,9 +620,9 @@ export function UsersAdmin() {
                   })
                 }
               >
-                {userRoles.map((role) => (
-                  <option key={role} value={role}>
-                    {roleLabels[role]}
+                {roleOptions(roles, { main: true, keep: editing.user?.role }).map((role) => (
+                  <option key={role.key} value={role.key}>
+                    {role.name}
                   </option>
                 ))}
               </select>
@@ -518,7 +633,85 @@ export function UsersAdmin() {
                     ? "Admins manage users, projects and teams across IDMS."
                     : "The default role. Each project can still give them a different role."}
               </p>
+              <label htmlFor="user-company">Company</label>
+              <select
+                id="user-company"
+                value={editing.company_id}
+                onChange={(event) => setEditing({ ...editing, company_id: event.target.value })}
+              >
+                <option value="">Not set</option>
+                {companies
+                  .filter((entry) => entry.is_active || entry.id === editing.user?.company_id)
+                  .map((entry) => (
+                    <option key={entry.id} value={entry.id}>
+                      {entry.name}
+                      {entry.is_active ? "" : " (deactivated)"}
+                    </option>
+                  ))}
+              </select>
+              <label htmlFor="user-location">Location</label>
+              <select
+                id="user-location"
+                value={editing.location_id}
+                onChange={(event) => setEditing({ ...editing, location_id: event.target.value })}
+              >
+                <option value="">Not set</option>
+                {locations
+                  .filter((entry) => entry.is_active || entry.id === editing.user?.location_id)
+                  .map((entry) => (
+                    <option key={entry.id} value={entry.id}>
+                      {entry.name}
+                      {entry.is_active ? "" : " (deactivated)"}
+                    </option>
+                  ))}
+              </select>
+              {companies.length + locations.length === 0 && (
+                <p className="admin-field-hint">
+                  Add companies and locations on the <a href="/admin/lists">Companies and locations</a> page.
+                </p>
+              )}
             </div>
+            <fieldset className="user-projects">
+              <legend>Projects</legend>
+              {projectsError ? (
+                <p className="delete-error" role="alert">
+                  {projectsError}
+                </p>
+              ) : editing.projects === null ? (
+                <p className="admin-muted">Loading projects…</p>
+              ) : editing.projects.length === 0 ? (
+                <p className="admin-muted">There are no projects yet.</p>
+              ) : (
+                <ul>
+                  {editing.projects.map((project) => {
+                    const value = projectRole(project);
+                    return (
+                      <li
+                        key={project.project_id}
+                        className={project.project_id in editing.projectChanges ? "user-project-changed" : ""}
+                      >
+                        <label htmlFor={`user-project-${project.project_id}`}>{project.project_name}</label>
+                        <select
+                          id={`user-project-${project.project_id}`}
+                          value={value}
+                          onChange={(event) => chooseProjectRole(project, event.target.value)}
+                        >
+                          <option value="">Not a member</option>
+                          {roleOptions(roles, { main: false, keep: project.role }).map((role) => (
+                            <option key={role.key} value={role.key}>
+                              {role.name}
+                            </option>
+                          ))}
+                        </select>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              <p className="admin-field-hint">
+                Each change is logged, as on the project&apos;s Team page.
+              </p>
+            </fieldset>
             {formError && (
               <p className="delete-error" role="alert">
                 {formError}

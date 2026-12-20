@@ -3,12 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import { initials } from "../../lib/auth/api";
 import { useAuth } from "../../lib/auth/session";
-import { roleLabels } from "../../types/auth";
+import { useRoles } from "../../lib/roles";
 
 /** The signed-in person's avatar and menu. Before the server has sign-in
  * it shows the same placeholder avatar as before. */
 export function UserMenu({ avatarClassName }: { avatarClassName: string }) {
   const { mode, user, can, signOut } = useAuth();
+  const { label: roleLabel } = useRoles();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
 
@@ -54,7 +55,7 @@ export function UserMenu({ avatarClassName }: { avatarClassName: string }) {
           <div className="user-menu-who">
             <strong>{user.name}</strong>
             <span>{user.email}</span>
-            <em>{roleLabels[user.role] ?? user.role}</em>
+            <em>{roleLabel(user.role)}</em>
           </div>
           {can("users.manage") && (
             <a role="menuitem" href="/admin/users">

@@ -11,7 +11,8 @@ import {
 } from "../../lib/auth/api";
 import { useAuth } from "../../lib/auth/session";
 import { currentZoneName, DATE_FORMATS, formatDateTime, timeZones } from "../../lib/dates";
-import { minPasswordLength, roleLabels, type DateFormat } from "../../types/auth";
+import { minPasswordLength, type DateFormat } from "../../types/auth";
+import { useRoles } from "../../lib/roles";
 import { PasswordInput } from "../auth/password-input";
 import { errorText, PageFrame } from "./page-frame";
 
@@ -188,6 +189,7 @@ const SIGNATURE_MAX_BYTES = 1024 * 1024;
 /** FRS 3.2 Profile: name, time zone and date format. Email and role are set by an Admin. */
 function ProfileForm() {
   const { user, updateUser } = useAuth();
+  const { label: roleLabel } = useRoles();
   const [name, setName] = useState(user?.name ?? "");
   const [zone, setZone] = useState(user?.time_zone ?? "");
   const [format, setFormat] = useState<DateFormat | "">(user?.date_format ?? "");
@@ -254,9 +256,21 @@ function ProfileForm() {
         <dt>Email</dt>
         <dd>{user.email}</dd>
         <dt>Main role</dt>
-        <dd>{roleLabels[user.role] ?? user.role}</dd>
+        <dd>{roleLabel(user.role)}</dd>
+        {user.company_name && (
+          <>
+            <dt>Company</dt>
+            <dd>{user.company_name}</dd>
+          </>
+        )}
+        {user.location_name && (
+          <>
+            <dt>Location</dt>
+            <dd>{user.location_name}</dd>
+          </>
+        )}
       </dl>
-      <p className="admin-field-hint">To change your email or role, ask your IDMS admin.</p>
+      <p className="admin-field-hint">To change your email, role, company or location, ask your IDMS admin.</p>
       <label htmlFor="profile-time-zone">Time zone</label>
       <select id="profile-time-zone" value={zone} onChange={(event) => setZone(event.target.value)}>
         <option value="">This computer&apos;s time zone ({browserZone})</option>
