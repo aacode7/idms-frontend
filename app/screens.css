@@ -1003,3 +1003,7 @@
   margin-top: 12px;
   width: 100%;
 }
+.cover-alias {
+  display: inline-block;
+  margin: 0 6px 2px 0;
+}

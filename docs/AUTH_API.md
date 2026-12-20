@@ -408,7 +408,7 @@ at first. An Admin adds the teams.
 
 ### Cover sheets (FRS 3.4)
 
-The Admin uploads Word files with `{{Field Name}}` placeholders: a generic sheet and
+The Admin uploads Word files with `<Field Name>` or `{{Field Name}}` placeholders: a generic sheet and
 optionally one per project (Admin → Cover sheets, `/admin/cover-sheets`). The sheet is
 never stored in a document: "With cover sheet" on the document page downloads the Word
 file or makes a PDF (download or in-page preview) with the sheet in front, filled from the
@@ -416,7 +416,7 @@ project's current details. Projects with `cover_sheet: "skip"` use none.
 
 | Endpoint | Does |
 | --- | --- |
-| `GET /cover-sheets` | Admin. `{generic, projects: [{project_id, project_name, sheet}], supported_fields: [{name, source}]}`. |
+| `GET /cover-sheets` | Admin. `{generic, projects: [{project_id, project_name, sheet}], supported_fields: [{name, source, aliases}]}`. |
 | `PUT`, `DELETE /cover-sheets/generic` | Admin. PUT body: the DOCX file, `?filename=`. Answers the sheet `{id, filename, fields, unknown_fields, uploaded_by_name, created_at, …}`. |
 | `PUT`, `DELETE /projects/{id}/cover-sheet` | Admin. The project's own sheet. |
 | `GET /projects/{id}/cover-sheet` | Members. `{option, applies: "skip" \| "project" \| "generic" \| "none", own, generic}`. |

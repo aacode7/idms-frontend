@@ -51,7 +51,7 @@ const sheet = (id: string, filename: string, projectId: string | null = null, un
 });
 
 const supported_fields = [
-  { name: "Project Name", source: "project" },
+  { name: "Project Name", source: "project", aliases: ["Name of Project"] },
   { name: "Customer Name", source: "project" },
   { name: "Yokogawa Document Number", source: "document" },
   { name: "Date", source: "export" },
@@ -106,7 +106,8 @@ test("the Admin uploads the generic sheet and is told which fields are not fille
   await page.goto("/admin/cover-sheets");
   await expect(page.getByRole("heading", { name: "Cover sheets", level: 1 })).toBeVisible();
   await expect(page.getByRole("link", { name: "Cover sheets" })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("cell", { name: "{{Project Name}}" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "<Project Name>", exact: true })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "<Name of Project>" })).toBeVisible();
   const card = page.getByRole("region", { name: "Generic cover sheet" });
   await expect(card).toContainText("None uploaded.");
 

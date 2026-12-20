@@ -16,7 +16,20 @@ import type { CoverSheetFile, CoverSheetsOverview, Project } from "../../types/c
 import { AdminTabs } from "./admin-tabs";
 import { ConfirmDialog, errorText, PageFrame } from "./page-frame";
 
-const sourceLabels = { project: "Project details", document: "The document", export: "When exported" } as const;
+const sourceLabels = {
+  project: "Project details",
+  document: "The document",
+  workflow: "The document's review workflow",
+  export: "When exported",
+} as const;
+const fieldNotes: Record<string, string> = {
+  Date: "The export date, in the date format of the person exporting",
+  Version: "The document's version number",
+  "Prepared By": "The document's Editor",
+  "Reviewed By": "The document's Reviewer",
+  "Approved By": "The document's Approver",
+  Description: "Left blank (no revision text yet)",
+};
 
 /** FRS 3.4: the generic cover sheet and each project's own, with the {{Field}} names that are filled. */
 export function CoverSheetsAdmin() {
@@ -54,7 +67,7 @@ export function CoverSheetsAdmin() {
       back={{ href: "/dashboard", label: "Dashboard" }}
       eyebrow="ADMIN"
       title="Cover sheets"
-      lead="Word files put in front of a document when it is downloaded or exported “with cover sheet”. Type field names in double braces, such as {{Project Name}}: they are filled from the project when the document is exported. A project uses its own cover sheet if it has one, otherwise the generic one."
+      lead="Word files put in front of a document when it is downloaded or exported “with cover sheet”. Write fields as <Project Name> or {{Project Name}}: they are filled from the project when the document is exported. A project uses its own cover sheet if it has one, otherwise the generic one."
     >
       <AdminTabs />
       {mode !== "enabled" ? (
@@ -100,13 +113,15 @@ export function CoverSheetsAdmin() {
               <section className="admin-card" aria-labelledby="cover-fields-title">
                 <h2 id="cover-fields-title">Fields that are filled</h2>
                 <p className="admin-muted">
-                  Case and spaces do not matter. Any other name stays in the sheet as it was typed. Empty project
-                  details are left blank.
+                  Write a field as &lt;Name&gt; or {"{{Name}}"}, using the name or one of its other names. Case and
+                  spaces do not matter. Any other name stays in the sheet as it was typed. Empty details are left
+                  blank.
                 </p>
                 <table className="cover-fields">
                   <thead>
                     <tr>
-                      <th scope="col">Type this</th>
+                      <th scope="col">Field</th>
+                      <th scope="col">Also written as</th>
                       <th scope="col">Filled from</th>
                     </tr>
                   </thead>
@@ -114,13 +129,14 @@ export function CoverSheetsAdmin() {
                     {overview.supported_fields.map((field) => (
                       <tr key={field.name}>
                         <td>
-                          <code>{`{{${field.name}}}`}</code>
+                          <code>{`<${field.name}>`}</code>
                         </td>
                         <td>
-                          {field.name === "Date"
-                            ? "The export date, in the date format of the person exporting"
-                            : sourceLabels[field.source]}
+                          {(field.aliases ?? []).map((alias) => (
+                            <code key={alias} className="cover-alias">{`<${alias}>`}</code>
+                          ))}
                         </td>
+                        <td>{fieldNotes[field.name] ?? sourceLabels[field.source]}</td>
                       </tr>
                     ))}
                   </tbody>

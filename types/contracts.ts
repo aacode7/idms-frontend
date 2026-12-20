@@ -241,7 +241,7 @@ export type CoverSheetFile = {
 export type CoverSheetsOverview = {
   generic: CoverSheetFile | null;
   projects: { project_id: string; project_name: string; sheet: CoverSheetFile }[];
-  supported_fields: { name: string; source: "project" | "document" | "export" }[];
+  supported_fields: { name: string; source: "project" | "document" | "workflow" | "export"; aliases?: string[] }[];
 };
 export type ProjectCoverSheet = {
   option: CoverSheet;
