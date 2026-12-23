@@ -2,7 +2,7 @@
 .ex-shell {
   max-width: 1560px;
   padding-bottom: 72px;
-  color: #2f184c;
+  color: #16304e;
 }
 .ex-shell * {
   box-sizing: border-box;
@@ -15,7 +15,7 @@
 }
 .ex-intro,
 .ex-help {
-  color: #726a7c;
+  color: #6a727c;
   line-height: 1.6;
 }
 .ex-help {
@@ -24,8 +24,8 @@
 .ex-notice,
 .ex-view-description {
   padding: 14px 18px;
-  background: #f3eefa;
-  border-left: 3px solid #6b489f;
+  background: #eef4fa;
+  border-left: 3px solid #4570a2;
   border-radius: 5px;
   font-size: 0.88rem;
   line-height: 1.65;
@@ -33,10 +33,10 @@
 .ex-tag {
   display: inline-block;
   padding: 5px 9px;
-  background: #f1edf7;
-  border: 1px solid #ddd4e9;
+  background: #edf2f7;
+  border: 1px solid #d3deea;
   border-radius: 5px;
-  color: #4e376f;
+  color: #355171;
   font: 600 0.72rem/1.3 system-ui;
   overflow-wrap: anywhere;
 }
@@ -61,7 +61,7 @@
   display: grid;
   gap: 6px;
   min-width: 0;
-  color: #4c346f;
+  color: #324f71;
   font-size: 0.83rem;
   font-weight: 600;
 }
@@ -70,11 +70,11 @@
   width: 100%;
   min-height: 39px;
   margin: 0;
-  border: 1px solid #d3c8e3;
+  border: 1px solid #c7d5e4;
   border-radius: 6px;
   background: #fff;
   padding: 8px 10px;
-  color: #2f184c;
+  color: #16304e;
   font: inherit;
 }
 .ex-version-controls,
@@ -92,7 +92,7 @@
 .ex-request {
   padding: 16px;
   background: #fff;
-  border: 1px solid #e2dbed;
+  border: 1px solid #dae3ee;
   border-radius: 8px;
 }
 .ex-request .ex-help {
@@ -113,7 +113,7 @@
   gap: 14px;
   padding: 14px;
   background: #fff;
-  border: 1px solid #e2dbed;
+  border: 1px solid #dae3ee;
   border-radius: 8px;
   font-size: 0.82rem;
 }
@@ -127,7 +127,7 @@
 .ex-identity dt,
 .ex-source dt,
 .ex-facts dt {
-  color: #766e81;
+  color: #6e7781;
   font-size: 0.73rem;
 }
 .ex-identity dd,
@@ -147,26 +147,26 @@
   flex-wrap: wrap;
   gap: 6px;
   padding: 14px 0;
-  border-top: 1px solid #e2dbed;
-  border-bottom: 1px solid #e2dbed;
+  border-top: 1px solid #dae3ee;
+  border-bottom: 1px solid #dae3ee;
   margin-bottom: 18px;
 }
 .ex-tabs button {
   padding: 8px 11px;
   border: 1px solid transparent;
   background: transparent;
-  color: #625871;
+  color: #586471;
   border-radius: 6px;
   font-size: 0.8rem;
   box-shadow: none;
 }
 .ex-tabs button[aria-pressed="true"] {
   color: #fff;
-  background: #452277;
-  border-color: #452277;
+  background: #1f497a;
+  border-color: #1f497a;
 }
 .ex-tabs button:hover {
-  border-color: #c4b5db;
+  border-color: #b3c7dd;
 }
 .ex-checkbox {
   display: flex;
@@ -195,9 +195,9 @@
 }
 .ex-node-detail {
   padding: 16px;
-  border: 1px solid #cabae0;
+  border: 1px solid #b8cce2;
   border-radius: 8px;
-  background: #f7f3fc;
+  background: #f3f7fc;
 }
 .ex-browser-heading {
   display: flex;
@@ -215,7 +215,7 @@
   margin: 12px 0;
   padding: 16px;
   background: #fff;
-  border: 1px solid #e2dbed;
+  border: 1px solid #dae3ee;
   border-radius: 8px;
 }
 .ex-record-top,
@@ -244,14 +244,14 @@
   display: grid;
   gap: 7px;
   padding-top: 10px;
-  border-top: 1px solid #f1eff3;
+  border-top: 1px solid #eff1f3;
 }
 .ex-exact {
   padding: 14px;
-  border: 1px solid #e0d7ed;
+  border: 1px solid #d6e1ee;
   border-radius: 5px;
-  background: #f8f6fb;
-  color: #2a1646;
+  background: #f6f8fb;
+  color: #142c48;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font:
@@ -266,7 +266,7 @@
   max-height: 380px;
   overflow: auto;
   padding: 14px;
-  background: #f8f6fb;
+  background: #f6f8fb;
   border-radius: 5px;
   font:
     0.75rem/1.65 ui-monospace,
@@ -284,7 +284,7 @@
 .ex-shell input:focus-visible,
 .ex-shell select:focus-visible,
 .ex-shell summary:focus-visible {
-  outline: 3px solid #7555a5;
+  outline: 3px solid #527aa8;
   outline-offset: 3px;
 }
 .ex-shell a.button {
@@ -299,15 +299,15 @@
 }
 .ex-empty {
   padding: 22px;
-  border: 1px dashed #d2c6e3;
+  border: 1px dashed #c5d3e4;
   border-radius: 7px;
   line-height: 1.65;
-  color: #726a7c;
+  color: #6a727c;
 }
 .ex-summary {
   margin: 10px 0 20px;
   padding: 14px;
-  border: 1px solid #e2dbed;
+  border: 1px solid #dae3ee;
   border-radius: 7px;
 }
 .ex-summary summary {
@@ -318,8 +318,8 @@
 .ex-follow,
 .ex-profile-preview {
   padding: 14px;
-  background: #f8f5fc;
-  border: 1px solid #dfd4ef;
+  background: #f5f8fc;
+  border: 1px solid #d3e1f0;
   border-radius: 7px;
   overflow-wrap: anywhere;
 }

@@ -5,6 +5,8 @@ import "./extraction.css";
 import "./home.css";
 import "./auth.css";
 import "./theme.css";
+import "./polish.css";
+import "./insights.css";
 
 // Served from this app at build time: no request to Google at runtime.
 const inter = Inter({

@@ -163,7 +163,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       {covered && (
         <div className="auth-gate" aria-live="polite">
           <span className="auth-gate-mark" aria-hidden="true">
-            I
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img className="auth-gate-logo" src="/yokogawa-logo.svg" alt="Yokogawa" width={21} height={21} />
           </span>
           <p>
             {status === "leaving" ? "Redirecting to sign in…" : "Loading IDMS…"}

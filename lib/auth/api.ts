@@ -9,6 +9,13 @@ import type {
   UserCreate,
   UserUpdate,
 } from "../../types/auth";
+import type {
+  AuditEventPage,
+  ListEntry,
+  WorkflowItem,
+  WorkflowPage,
+  WorkflowTransition,
+} from "../../types/workflow";
 
 export const apiUrl = (
   process.env.NEXT_PUBLIC_IDMS_API_URL ?? "/api/v1"
@@ -215,3 +222,38 @@ export function initials(name: string, email: string): string {
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return email.slice(0, 2).toUpperCase();
 }
+
+/* Location master list (FRS 3.3). There is no delete: an entry is renamed or
+   deactivated, and people who have it keep it. */
+export const listLocations = () => send<ListEntry[]>("/locations");
+export const createLocation = (name: string) =>
+  post<ListEntry>("/locations", { name });
+export const updateLocation = (
+  id: string,
+  changes: { name?: string; is_active?: boolean },
+) =>
+  send<ListEntry>(`/locations/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(changes),
+  });
+
+/* Workflow and audit reads for the dashboard (FRS 4.1). The server already
+   limits every list to the projects the caller can see. */
+const QUEUE_PAGE = 500;
+
+/** Every document in the workflow that the caller can see, all pages. */
+export async function listWorkflowQueue(): Promise<WorkflowItem[]> {
+  const items: WorkflowItem[] = [];
+  for (let offset = 0; ; offset += QUEUE_PAGE) {
+    const page = await send<WorkflowPage>(
+      `/workflow/queue?sort=updated&limit=${QUEUE_PAGE}&offset=${offset}`,
+    );
+    items.push(...page.items);
+    if (page.items.length < QUEUE_PAGE || items.length >= page.total) break;
+  }
+  return items;
+}
+export const getWorkflowHistory = (documentId: string) =>
+  send<WorkflowTransition[]>(`/documents/${documentId}/workflow/history`);
+export const listAuditEvents = (limit = 20) =>
+  send<AuditEventPage>(`/audit?limit=${limit}`);

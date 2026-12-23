@@ -1,14 +1,14 @@
 /* Home dashboard. Uses the workspace palette: deep aubergine + royal purple, with a muted gold accent. */
 .home {
-  --h-navy: #1e0d2e;
-  --h-navy-2: #32174e;
-  --h-ink: #1c0f2a;
-  --h-muted: #696370;
-  --h-line: #eae3f2;
-  --h-soft: #f8f5fb;
-  --h-blue: #5c16b1;
-  --h-blue-dark: #4d1392;
-  --h-tint: #f5effc;
+  --h-navy: #0b4a94;
+  --h-navy-2: #083872;
+  --h-ink: #0e1c2b;
+  --h-muted: #636970;
+  --h-line: #e2eaf3;
+  --h-soft: #f5f8fb;
+  --h-blue: #105eb7;
+  --h-blue-dark: #0e4e97;
+  --h-tint: #eef5fd;
   min-height: 100vh;
   background: var(--h-soft);
   color: var(--h-ink);
@@ -58,7 +58,7 @@
 .home-brand small {
   display: block;
   margin-top: 1px;
-  color: #bab3c2;
+  color: #b3bac2;
   font-size: 12px;
 }
 .home-topbar-actions {
@@ -67,7 +67,7 @@
   gap: 18px;
 }
 .home-help {
-  color: #dfd5ea;
+  color: #d4dfeb;
   font-size: 14px;
   font-weight: 500;
   text-decoration: none;
@@ -81,7 +81,7 @@
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  background: #41245f;
+  background: #223f61;
   color: #fff;
   font-size: 13px;
   font-weight: 700;
@@ -101,7 +101,7 @@
 }
 .home-kicker {
   margin: 0 0 8px;
-  color: #c3a3e6;
+  color: #a0c2e9;
   font-size: 14px;
   font-weight: 600;
 }
@@ -115,7 +115,7 @@
 .home-lead {
   max-width: 640px;
   margin: 14px 0 0;
-  color: #d5c8e4;
+  color: #c7d5e5;
   font-size: 16px;
   line-height: 1.6;
 }
@@ -132,7 +132,7 @@
   background: rgba(255, 255, 255, 0.05);
 }
 .home-stats dt {
-  color: #bab3c2;
+  color: #b3bac2;
   font-size: 12px;
   font-weight: 600;
 }
@@ -152,7 +152,7 @@
 }
 .home-section-label {
   margin: 0 0 12px;
-  color: #e9dff4;
+  color: #dee9f5;
   font-size: 14px;
   font-weight: 600;
 }
@@ -170,7 +170,7 @@
   border: 1px solid var(--h-line);
   border-radius: 14px;
   background: #fff;
-  box-shadow: 0 10px 30px rgba(30, 13, 46, 0.08);
+  box-shadow: 0 10px 30px rgba(12, 28, 47, 0.08);
 }
 .home-path-primary {
   border-top: 3px solid var(--h-blue);
@@ -211,8 +211,8 @@
   text-transform: uppercase;
 }
 .home-tag-muted {
-  background: #f1f0f2;
-  color: #595260;
+  background: #f0f1f2;
+  color: #525960;
 }
 .home-path-text {
   margin: 14px 0 18px;
@@ -236,7 +236,7 @@
   height: 46px;
   margin: 0;
   padding: 0 14px;
-  border: 1px solid #d8d3dd;
+  border: 1px solid #d3d8dd;
   border-radius: 8px;
   background: #fff;
   font: inherit;
@@ -245,7 +245,7 @@
 .home-create-row input:focus {
   outline: none;
   border-color: var(--h-blue);
-  box-shadow: 0 0 0 3px rgba(92, 22, 177, 0.15);
+  box-shadow: 0 0 0 3px rgba(16, 94, 183, 0.15);
 }
 .home-path-points {
   display: grid;
@@ -253,7 +253,7 @@
   margin: 0 0 22px;
   padding: 0;
   list-style: none;
-  color: #484050;
+  color: #404750;
   font-size: 14px;
 }
 .home-path-points li {
@@ -304,7 +304,7 @@
   background: var(--h-blue-dark);
 }
 .home-btn-outline {
-  border-color: #d0bae9;
+  border-color: #b8d0eb;
   background: #fff;
   color: var(--h-blue);
 }
@@ -319,7 +319,7 @@
   font-size: 14px;
 }
 .home-btn-soft:hover {
-  background: #ece1f9;
+  background: #e0ecfa;
 }
 .home-note {
   margin: 12px 0 0;
@@ -464,7 +464,7 @@
   display: block;
   padding: 0;
   border: 0;
-  border-bottom: 1px solid #f2eef6;
+  border-bottom: 1px solid #eef2f6;
   border-radius: 0;
   background: transparent;
   box-shadow: none;
@@ -568,12 +568,12 @@
   border-radius: 8px;
   background: transparent;
   box-shadow: none;
-  color: #7a7381;
+  color: #737a81;
   font-size: 12px;
   letter-spacing: 1px;
 }
 .home .project-menu:hover {
-  background: #f2eef6;
+  background: #eef2f6;
   color: var(--h-ink);
 }
 .home .project-actions {
@@ -650,9 +650,9 @@
   gap: 8px 20px;
   margin: auto 0 0;
   padding: 18px 0 0;
-  border-top: 1px solid #f2eef6;
+  border-top: 1px solid #eef2f6;
   list-style: none;
-  color: #484050;
+  color: #404750;
   font-size: 13px;
 }
 .home-path-primary .home-create-row {

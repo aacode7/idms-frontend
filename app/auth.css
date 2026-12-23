@@ -1,15 +1,15 @@
 /* Sign-in pages, user menu, and the account / users / team screens.
    Same palette as the home dashboard (home.css). */
 :root {
-  --a-navy: #1e0d2e;
-  --a-navy-2: #32174e;
-  --a-ink: #1c0f2a;
-  --a-muted: #696370;
-  --a-line: #eae3f2;
-  --a-soft: #f8f5fb;
-  --a-blue: #5c16b1;
-  --a-blue-dark: #4d1392;
-  --a-tint: #f5effc;
+  --a-navy: #0b4a94;
+  --a-navy-2: #083872;
+  --a-ink: #0e1c2b;
+  --a-muted: #636970;
+  --a-line: #e2eaf3;
+  --a-soft: #f5f8fb;
+  --a-blue: #105eb7;
+  --a-blue-dark: #0e4e97;
+  --a-tint: #eef5fd;
   --a-red: #b42318;
   --a-green: #17603a;
 }
@@ -104,7 +104,7 @@
 }
 .auth-brand small {
   display: block;
-  color: #bab3c2;
+  color: #b3bac2;
   font-size: 12px;
 }
 .auth-aside-copy h2 {
@@ -121,7 +121,7 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  color: #d5c8e4;
+  color: #c7d5e5;
   font-size: 15px;
 }
 .auth-aside-copy li {
@@ -137,13 +137,13 @@
   height: 20px;
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.1);
-  color: #c3a3e6;
+  color: #a0c2e9;
   font-size: 11px;
   font-weight: 700;
 }
 .auth-aside-foot {
   margin: 0;
-  color: #958b9f;
+  color: #8b949f;
   font-size: 13px;
 }
 .auth-main {
@@ -182,7 +182,7 @@
 }
 .auth-notice {
   background: var(--a-tint);
-  color: #542389;
+  color: #1f528d;
 }
 .auth-notice-warn {
   background: #fff7e6;
@@ -206,7 +206,7 @@
   height: 46px;
   margin: 0 0 18px;
   padding: 0 14px;
-  border: 1px solid #d8d3dd;
+  border: 1px solid #d3d8dd;
   border-radius: 8px;
   background: #fff;
   font-size: 15px;
@@ -217,7 +217,7 @@
 .admin-page select:focus {
   outline: none;
   border-color: var(--a-blue);
-  box-shadow: 0 0 0 3px rgba(92, 22, 177, 0.15);
+  box-shadow: 0 0 0 3px rgba(16, 94, 183, 0.15);
 }
 .auth-label-row {
   display: flex;
@@ -294,7 +294,7 @@
   justify-content: center;
   gap: 10px;
   height: 46px;
-  border: 1px solid #d8d3dd;
+  border: 1px solid #d3d8dd;
   border-radius: 8px;
   color: var(--a-ink);
   font-size: 15px;
@@ -302,7 +302,7 @@
   text-decoration: none;
 }
 .auth-sso:hover {
-  border-color: #ada5b7;
+  border-color: #a5adb7;
   background: var(--a-soft);
 }
 .auth-sso svg {
@@ -314,7 +314,7 @@
   align-items: center;
   gap: 12px;
   margin: 20px 0;
-  color: #9992a0;
+  color: #9299a0;
   font-size: 13px;
 }
 .auth-divider::before,
@@ -356,11 +356,11 @@
   cursor: pointer;
 }
 .home-avatar.user-menu-trigger {
-  background: #41245f;
+  background: #223f61;
   color: #fff;
 }
 .user-menu-trigger:focus-visible {
-  outline: 2px solid #c3a3e6;
+  outline: 2px solid #a0c2e9;
   outline-offset: 2px;
 }
 .user-menu-panel {
@@ -374,7 +374,7 @@
   border: 1px solid var(--a-line);
   border-radius: 12px;
   background: #fff;
-  box-shadow: 0 16px 40px rgba(30, 13, 46, 0.16);
+  box-shadow: 0 16px 40px rgba(12, 28, 47, 0.16);
 }
 .user-menu-who {
   display: grid;
@@ -428,7 +428,7 @@
   display: inline-flex;
   margin-top: 12px;
   padding: 7px 12px;
-  border: 1px solid #dbcaee;
+  border: 1px solid #c9dbef;
   border-radius: 8px;
   background: #fff;
   color: var(--a-blue);
@@ -442,7 +442,7 @@
 .home-note-info {
   margin: 0 0 4px;
   background: var(--a-tint);
-  color: #542389;
+  color: #1f528d;
   line-height: 1.5;
 }
 
@@ -524,7 +524,7 @@
   padding: 11px 14px;
   border-radius: 8px;
   background: var(--a-tint);
-  color: #542389;
+  color: #1f528d;
   font-size: 14px;
   line-height: 1.5;
 }
@@ -584,7 +584,7 @@
   height: 42px;
   margin: 0;
   padding: 0 12px;
-  border: 1px solid #d8d3dd;
+  border: 1px solid #d3d8dd;
   border-radius: 8px;
   background: #fff;
   color: var(--a-ink);
@@ -655,9 +655,14 @@
   border: 1px solid var(--a-line);
   border-radius: 999px;
   background: #fff;
-  color: #484050;
+  color: #404750;
   font-size: 13px;
   font-weight: 600;
+}
+.admin-page .admin-filters button:hover:not([aria-pressed="true"]) {
+  border-color: #b9cde4;
+  background: var(--a-tint);
+  color: var(--a-blue);
 }
 .admin-page .admin-filters button[aria-pressed="true"] {
   border-color: var(--a-blue);
@@ -685,7 +690,7 @@
 }
 .admin-table td {
   padding: 12px;
-  border-bottom: 1px solid #f2eef6;
+  border-bottom: 1px solid #eef2f6;
   vertical-align: middle;
 }
 .admin-table tr:last-child td {
@@ -709,13 +714,13 @@
   margin-left: 8px;
   padding: 1px 7px;
   border-radius: 999px;
-  background: #f1f0f2;
-  color: #595260;
+  background: #f0f1f2;
+  color: #525960;
   font-size: 11px;
   font-weight: 700;
 }
 .admin-role {
-  color: #484050;
+  color: #404750;
 }
 .admin-status {
   display: inline-flex;
@@ -746,8 +751,8 @@
   color: #8a4b00;
 }
 .admin-status-inactive {
-  background: #f1f0f2;
-  color: #696370;
+  background: #f0f1f2;
+  color: #636970;
 }
 .admin-date {
   color: var(--a-muted);
@@ -765,12 +770,12 @@
   padding: 0;
   border-radius: 8px;
   background: transparent;
-  color: #7a7381;
+  color: #737a81;
   font-size: 12px;
   letter-spacing: 1px;
 }
 .admin-page button.admin-menu-button:hover {
-  background: #f2eef6;
+  background: #eef2f6;
 }
 .admin-menu {
   position: absolute;
@@ -783,7 +788,7 @@
   border: 1px solid var(--a-line);
   border-radius: 10px;
   background: #fff;
-  box-shadow: 0 16px 40px rgba(30, 13, 46, 0.16);
+  box-shadow: 0 16px 40px rgba(12, 28, 47, 0.16);
   text-align: left;
 }
 .admin-page .admin-menu button {
@@ -818,7 +823,7 @@
   justify-content: space-between;
   height: 42px;
   padding: 0 6px 0 12px;
-  border: 1px solid #d8d3dd;
+  border: 1px solid #d3d8dd;
   border-radius: 8px;
   background: var(--a-soft);
 }
@@ -847,7 +852,7 @@
   border: 1px solid var(--a-line);
   border-radius: 10px;
   background: #fff;
-  box-shadow: 0 16px 40px rgba(30, 13, 46, 0.16);
+  box-shadow: 0 16px 40px rgba(12, 28, 47, 0.16);
   list-style: none;
 }
 .admin-page .team-results button {

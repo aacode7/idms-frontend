@@ -5,7 +5,8 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
     <main className="auth-page">
       <aside className="auth-aside" aria-hidden="true">
         <div className="auth-brand">
-          <span className="auth-brand-mark">I</span>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img className="auth-brand-logo" src="/yokogawa-logo.svg" alt="Yokogawa" width={21} height={21} />
           <span>
             <strong>IDMS</strong>
             <small>Document Composition Workspace</small>

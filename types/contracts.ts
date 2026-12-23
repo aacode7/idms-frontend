@@ -5,6 +5,10 @@ export type Project = {
   created_at: string;
   updated_at: string;
   document_count: number;
+  /** FRS 3.5 project status and customer type. Servers that do not send a
+   * status yet treat every project as Active, as the backend default does. */
+  status?: "active" | "on_hold" | "completed";
+  customer_type_name?: string | null;
   /** With sign-in: the caller's role in this project (null for an Admin who
    * is not a member) and what the server lets them do here. */
   my_role?: import("./auth").ProjectRole | null;
