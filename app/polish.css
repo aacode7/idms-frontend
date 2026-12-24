@@ -1854,3 +1854,245 @@ a.admin-primary.button {
   flex: 1;
   min-height: 0;
 }
+
+/* Workflow */
+.wf-done {
+  align-self: center;
+  color: #17723b;
+  font-size: 13px;
+  font-weight: 600;
+}
+button.wf-danger {
+  color: #b42318;
+}
+.wf-history {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wf-history li {
+  display: grid;
+  grid-template-columns: 18px 1fr;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid #edf1f5;
+}
+.wf-history li:last-child {
+  border-bottom: 0;
+}
+.wf-dot {
+  width: 10px;
+  height: 10px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: #0b4a94;
+  box-shadow: 0 0 0 3px #e3ecf7;
+}
+.wf-history p {
+  margin: 2px 0 0;
+}
+.wf-history blockquote {
+  margin: 6px 0 0;
+  padding: 6px 10px;
+  border-left: 3px solid #d4dde8;
+  background: #f7f9fb;
+  color: #34465a;
+  white-space: pre-wrap;
+}
+
+/* Comments */
+.cm-filters {
+  align-items: center;
+  margin: 0;
+}
+.cm-status-filter {
+  margin: 0;
+}
+.cm-form {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding: 12px;
+  border: 1px solid #e1e8f0;
+  border-radius: 12px;
+  background: #fafbfd;
+}
+.cm-form-compact {
+  margin: 8px 0 0;
+  padding: 8px;
+}
+.cm-form textarea {
+  width: 100%;
+  resize: vertical;
+}
+.cm-form-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: end;
+}
+.cm-form-row label {
+  display: grid;
+  gap: 3px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #34465a;
+}
+.cm-form-row select {
+  min-width: 140px;
+}
+.cm-form-buttons {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.cm-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cm-chip {
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 999px;
+  background: #e8f0fa;
+  color: #0b4a94;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.cm-threads {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cm-thread {
+  padding: 12px 14px;
+  border: 1px solid #e1e8f0;
+  border-left: 4px solid #d97706;
+  border-radius: 12px;
+  background: #fff;
+}
+.cm-thread.cm-addressed {
+  border-left-color: #0b4a94;
+}
+.cm-thread.cm-closed {
+  border-left-color: #9aa8b8;
+  background: #fafbfc;
+}
+.cm-thread-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+.cm-thread-actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+.cm-thread-actions button {
+  padding: 4px 10px;
+  font-size: 12.5px;
+}
+.cm-status,
+.cm-severity {
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.cm-status-open {
+  background: #fff4e0;
+  color: #92400e;
+}
+.cm-status-addressed {
+  background: #e8f0fa;
+  color: #0b4a94;
+}
+.cm-status-closed {
+  background: #eef0f3;
+  color: #4d5866;
+}
+.cm-severity-major {
+  background: #fdecea;
+  color: #b42318;
+}
+.cm-severity-minor {
+  background: #f3effc;
+  color: #5b3fa0;
+}
+.cm-severity-info {
+  background: #eef0f3;
+  color: #4d5866;
+}
+.cm-item header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 13px;
+}
+.cm-own {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.cm-body {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+}
+.cm-mentions {
+  display: flex;
+  gap: 6px;
+  margin: 4px 0 0;
+  color: #0b4a94;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.cm-trail {
+  margin: 6px 0 0;
+  font-size: 12px;
+}
+.cm-replies {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 0 14px;
+  padding: 0 0 0 12px;
+  border-left: 2px solid #e5eaf0;
+  list-style: none;
+}
+button.cm-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #0b4a94;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: none;
+}
+button.cm-link:hover {
+  text-decoration: underline;
+}
+button.cm-delete {
+  color: #b42318;
+}
+.cm-reply {
+  margin-top: 8px;
+}
+.work-table td:first-child {
+  min-width: 220px;
+}
+.admin-head-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.work-table .project-link {
+  text-decoration: none;
+  font-weight: 600;
+}

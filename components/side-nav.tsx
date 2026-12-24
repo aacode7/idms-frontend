@@ -121,6 +121,30 @@ export const navIcons = {
       <path d="M8 8h8M8 12h5" />
     </>,
   ),
+  inbox: svg(
+    <>
+      <path d="M3 13h5l1.5 3h5L16 13h5" />
+      <path d="M5.5 5h13L21 13v6H3v-6Z" />
+    </>,
+  ),
+  review: svg(
+    <>
+      <circle cx="11" cy="11" r="6" />
+      <path d="m20 20-4.5-4.5" />
+    </>,
+  ),
+  approve: svg(
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="m8 12 3 3 5-6" />
+    </>,
+  ),
+  clock: svg(
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
+    </>,
+  ),
   collapse: svg(<path d="m14.5 6-6 6 6 6" />),
   expand: svg(<path d="m9.5 6 6 6-6 6" />),
   account: svg(

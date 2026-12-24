@@ -1,0 +1,235 @@
+import { expect, test, type Page } from "@playwright/test";
+import { meFor } from "./support/users";
+import { detail, documentRow, members, now } from "./support/v2-fixtures";
+
+type Role = "admin" | "project_manager" | "editor" | "reviewer" | "approver";
+type Call = { method: string; path: string; query: string; body: unknown };
+
+const ids: Record<Role, string> = { admin: "u-admin", project_manager: "u-pm", editor: "u-ed", reviewer: "u-rv", approver: "u-ap" };
+const full = { scope: "own", view: true, create: true, edit: true, delete: false, approve: true };
+
+function person(role: Role) {
+  const grant = {
+    project_id: "p1", role_id: `r-${role}`, role_name: role, workflow_role: role,
+    permissions: { workflow: full, comments: full, document_list: { ...full, approve: false }, document_content: full },
+  };
+  return meFor(role, { id: ids[role], name: { admin: "Temporary Admin", project_manager: "Priya PM", editor: "Ravi Kumar", reviewer: "Mia Chen", approver: "Omar Haddad" }[role], project_roles: role === "admin" ? [] : [grant] });
+}
+
+const stages = {
+  editing: { workflow_stage: "editing", assigned_to_id: "u-ed", assigned_to: "Ravi Kumar", assigned_from_id: "u-pm" },
+  review: { workflow_stage: "review", assigned_to_id: "u-rv", assigned_to: "Mia Chen", assigned_from_id: "u-ed", opened_at: null },
+  approval: { workflow_stage: "approval", assigned_to_id: "u-ap", assigned_to: "Omar Haddad", assigned_from_id: "u-rv" },
+  approved: { workflow_stage: "approved", assigned_to_id: "u-ed", assigned_to: "Ravi Kumar", assigned_from_id: "u-ap" },
+};
+
+const comment = (id: string, extra: Record<string, unknown> = {}) => ({
+  id, document_id: "d1", revision_id: "d1-r1", section_id: null, parent_id: null, author_id: "u-rv", author: "Mia Chen",
+  body: "Check the cabinet count.", severity: "major", status: "open", addressed_by: null, addressed_at: null, closed_by: null,
+  closed_at: null, mentions: [], created_at: now, updated_at: now, ...extra,
+});
+
+async function mockApi(page: Page, role: Role, stage: keyof typeof stages) {
+  const calls: Call[] = [];
+  let row: Record<string, unknown> = documentRow("d1", "Instrument Datasheet", stages[stage]);
+  let comments: Record<string, unknown>[] = [comment("c1"), comment("c2", { parent_id: "c1", author_id: "u-ed", author: "Ravi Kumar", body: "Updated to three.", severity: null })];
+  await page.route("**/api/v1/**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname.replace(/^\/api\/v1/, "");
+    const method = request.method();
+    const body = request.postData() ? JSON.parse(request.postData()!) : null;
+    calls.push({ method, path, query: url.search, body });
+    const json = (value: unknown, status = 200) =>
+      route.fulfill({ status, contentType: "application/json", body: JSON.stringify(value) });
+    if (path === "/auth/me") return json(person(role));
+    if (path === "/documents/d1") return json(detail(row as ReturnType<typeof documentRow>, { can_edit_content: role === "editor" && stage === "editing" }));
+    if (path === "/projects/p1") return json({ id: "p1", name: "Habshan Upgrade" });
+    if (path === "/projects/p1/members") return json([...members, { user_id: "u-rv2", name: "Lena Ortiz", email: "l@example.test", is_active: true, role_id: "r-rv", role_name: "Reviewer", workflow_role: "reviewer", added_at: now }]);
+    if (path === "/revisions/d1-r1/sections") return json([{ id: "s1", level: 1, number: "1", title: "Hardware", is_front_matter: false, edit_count: 0, updated_at: now }]);
+    if (path.startsWith("/documents/d1/workflow/")) {
+      const action = path.split("/").pop();
+      if (action === "send_for_review") row = { ...row, ...stages.review, assigned_to_id: body.to_user_id, assigned_to: body.to_user_id === "u-rv2" ? "Lena Ortiz" : "Mia Chen" };
+      if (action === "reject") row = { ...row, ...stages.editing };
+      if (action === "close") row = { ...row, workflow_stage: "closed", assigned_to_id: null, assigned_to: null };
+      row = { ...row, updated_at: `${now}-${calls.length}` };
+      return json(row);
+    }
+    if (path === "/documents/d1/history")
+      return json([
+        { action: "send_for_review", from_stage: "editing", to_stage: "review", revision: "A", actor: "Ravi Kumar", from_user: "Ravi Kumar", to_user: "Mia Chen", reason: "Ready", occurred_at: now },
+        { action: "create", from_stage: null, to_stage: "editing", revision: "A", actor: "Priya PM", from_user: null, to_user: "Ravi Kumar", reason: null, occurred_at: now },
+      ]);
+    if (path === "/documents/d1/comments" && method === "GET") return json(comments);
+    if (path === "/documents/d1/comments" && method === "POST") {
+      const created = comment(`c${comments.length + 1}`, { author_id: ids[role], author: person(role).name, body: body.body, severity: body.severity ?? null, section_id: body.section_id ?? null, parent_id: body.parent_id ?? null, mentions: body.mention_ids.map((id: string) => ({ user_id: id, name: members.find((m) => m.user_id === id)?.name })) });
+      comments = [...comments, created];
+      return json(created, 201);
+    }
+    const statusMatch = path.match(/^\/comments\/(\w+)\/(address|close|reopen)$/);
+    if (statusMatch) {
+      const to = { address: "addressed", close: "closed", reopen: "open" }[statusMatch[2]];
+      comments = comments.map((item) => (item.id === statusMatch[1] ? { ...item, status: to!, addressed_by: to === "addressed" ? "Ravi Kumar" : null, addressed_at: to === "addressed" ? now : null } : item));
+      return json(comments.find((item) => item.id === statusMatch[1]));
+    }
+    if (path === "/comments/c2" && method === "DELETE") return route.fulfill({ status: 204 });
+    if (path === "/my-work") return json(url.searchParams.get("tab") === "sent" ? [{ ...documentRow("d5", "Sent Doc", stages.review), project: "Habshan Upgrade" }] : [{ ...documentRow("d1", "Instrument Datasheet", stages.editing), project: "Habshan Upgrade" }]);
+    if (path === "/queues/review") return json([{ ...documentRow("d1", "Instrument Datasheet", stages.review), project: "Habshan Upgrade", age_days: 2, days_remaining: -1 }]);
+    if (path === "/queues/approval") return json([{ ...documentRow("d1", "Instrument Datasheet", stages.approval), project: "Habshan Upgrade", reviewer: "Mia Chen", open_comments: 2, closed_comments: 5, days_waiting: 3 }]);
+    if (path === "/workflow/pending")
+      return json([
+        { ...documentRow("d1", "Instrument Datasheet", stages.review), project: "Habshan Upgrade", days_in_stage: 4 },
+        { ...documentRow("d2", "Cable Schedule", stages.editing), project: "Habshan Upgrade", days_in_stage: 1 },
+      ]);
+    return json([]);
+  });
+  return calls;
+}
+
+const header = (page: Page) => page.locator(".admin-head-actions");
+
+test("the Editor sends for review to the default Reviewer or another one", async ({ page }) => {
+  const calls = await mockApi(page, "editor", "editing");
+  await page.goto("/documents/d1");
+  await expect(header(page).getByRole("button", { name: "Recall" })).toHaveCount(0);
+  await header(page).getByRole("button", { name: "Send for review" }).click();
+  const dialog = page.getByRole("dialog", { name: "Send for review" });
+  await expect(dialog.getByLabel("Reviewer", { exact: true })).toHaveValue("u-rv");
+  await expect(dialog.getByLabel("Reviewer", { exact: true }).locator("option")).toHaveText(["Choose a person", "Mia Chen (Reviewer)", "Lena Ortiz (Reviewer)"]);
+  await dialog.getByLabel("Reviewer", { exact: true }).selectOption("u-rv2");
+  await dialog.getByLabel("Note for the Reviewer").fill("Ready for you");
+  await dialog.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByText("Sent for review. It is now with Lena Ortiz.")).toBeVisible();
+  expect(calls.find((call) => call.path === "/documents/d1/workflow/send_for_review")?.body).toEqual({ to_user_id: "u-rv2", reason: "Ready for you" });
+  await expect(header(page).getByRole("button", { name: "Send for review" })).toHaveCount(0);
+});
+
+test("the Reviewer forwards or returns; the sender can recall before it is opened", async ({ page }) => {
+  await mockApi(page, "reviewer", "review");
+  await page.goto("/documents/d1");
+  await expect(header(page).getByRole("button", { name: "Forward for approval" })).toBeVisible();
+  await expect(header(page).getByRole("button", { name: "Return to Editor" })).toBeVisible();
+  await expect(header(page).getByRole("button", { name: "Approve" })).toHaveCount(0);
+});
+
+test("the Editor who sent it may recall it while unopened", async ({ page }) => {
+  const calls = await mockApi(page, "editor", "review");
+  await page.goto("/documents/d1");
+  await header(page).getByRole("button", { name: "Recall" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Recall" }).click();
+  await expect.poll(() => calls.some((call) => call.path === "/documents/d1/workflow/recall")).toBe(true);
+});
+
+test("the Approver must give a reason to reject and chooses where it goes", async ({ page }) => {
+  const calls = await mockApi(page, "approver", "approval");
+  await page.goto("/documents/d1");
+  await header(page).getByRole("button", { name: "Reject" }).click();
+  const dialog = page.getByRole("dialog", { name: "Reject this document" });
+  await expect(dialog.getByRole("button", { name: "Reject" })).toBeDisabled();
+  await dialog.getByLabel("Send it back to").selectOption("reviewer");
+  await dialog.getByLabel("Reason for the rejection").fill("Section 2 is missing the loop list.");
+  await dialog.getByRole("button", { name: "Reject" }).click();
+  await expect(page.getByText(/^Rejected\./)).toBeVisible();
+  expect(calls.find((call) => call.path === "/documents/d1/workflow/reject")?.body).toEqual({
+    to_user_id: undefined, reason: "Section 2 is missing the loop list.", to: "reviewer",
+  });
+});
+
+test("after approval the Editor finalizes", async ({ page }) => {
+  const calls = await mockApi(page, "editor", "approved");
+  await page.goto("/documents/d1");
+  await header(page).getByRole("button", { name: "Finalize" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Finalize" }).click();
+  await expect.poll(() => calls.some((call) => call.path === "/documents/d1/workflow/finalize")).toBe(true);
+});
+
+test("an Admin can reassign, remind and close with a reason", async ({ page }) => {
+  const calls = await mockApi(page, "admin", "review");
+  await page.goto("/documents/d1");
+  await header(page).getByRole("button", { name: "Reassign" }).click();
+  const reassign = page.getByRole("dialog", { name: "Reassign the Reviewer" });
+  await expect(reassign.getByLabel("Reviewer", { exact: true }).locator("option")).toHaveText(["Choose a person", "Lena Ortiz (Reviewer)"]);
+  await reassign.getByRole("button", { name: "Cancel" }).click();
+  await header(page).getByRole("button", { name: "Close workflow" }).click();
+  await page.getByLabel("Reason for closing").fill("Customer cancelled this document.");
+  await page.getByRole("dialog").getByRole("button", { name: "Close workflow" }).click();
+  await expect(page.getByText("Closed.")).toBeVisible();
+  expect(calls.find((call) => call.path === "/documents/d1/workflow/close")?.body).toMatchObject({ reason: "Customer cancelled this document." });
+});
+
+test("the history tab lists each step with its reason", async ({ page }) => {
+  await mockApi(page, "editor", "review");
+  await page.goto("/documents/d1");
+  await page.getByRole("tab", { name: "History" }).click();
+  const history = page.getByRole("list", { name: "Workflow history" });
+  await expect(history.getByRole("listitem").first()).toContainText("Sent for review · Editing → Review · Rev A");
+  await expect(history.getByRole("listitem").first()).toContainText("Ravi Kumar → Mia Chen");
+  await expect(history).toContainText("Ready");
+});
+
+test("the Reviewer comments on a section with a severity and a mention", async ({ page }) => {
+  const calls = await mockApi(page, "reviewer", "review");
+  await page.goto("/documents/d1");
+  await page.getByRole("tab", { name: "Comments" }).click();
+  await expect(page.getByRole("button", { name: "Open 1" })).toBeVisible();
+  await page.getByLabel("New comment").fill("Tag numbers do not match the P&ID.");
+  await page.getByLabel("Severity").selectOption("minor");
+  await page.getByLabel("Section", { exact: true }).selectOption("s1");
+  await page.getByLabel("Mention someone").selectOption("u-ed");
+  await expect(page.getByRole("button", { name: "Remove mention of Ravi Kumar" })).toBeVisible();
+  await page.getByRole("button", { name: "Add comment" }).click();
+  const thread = page.getByRole("listitem").filter({ hasText: "Tag numbers do not match" }).first();
+  await expect(thread).toContainText("On 1 Hardware");
+  await expect(thread).toContainText("@Ravi Kumar");
+  expect(calls.find((call) => call.method === "POST" && call.path === "/documents/d1/comments")?.body).toEqual({
+    body: "Tag numbers do not match the P&ID.", severity: "minor", section_id: "s1", mention_ids: ["u-ed"],
+  });
+  await page.getByRole("button", { name: "Open 2" }).click();
+  await expect(page.getByRole("list", { name: "Comment threads" }).locator(":scope > li")).toHaveCount(2);
+});
+
+test("the Editor replies, marks addressed, and deletes their own reply", async ({ page }) => {
+  const calls = await mockApi(page, "editor", "editing");
+  await page.goto("/documents/d1");
+  await page.getByRole("tab", { name: "Comments" }).click();
+  const thread = page.getByRole("list", { name: "Comment threads" }).locator(":scope > li").first();
+  await expect(thread).toContainText("Major");
+  await thread.getByRole("button", { name: "Mark addressed" }).click();
+  await expect(thread).toContainText("Addressed by Ravi Kumar");
+  await expect(thread.getByRole("button", { name: "Reopen" })).toBeVisible();
+  await thread.getByRole("button", { name: "Delete comment by Ravi Kumar" }).click();
+  await thread.getByRole("button", { name: "Delete it" }).click();
+  await expect(thread).not.toContainText("Updated to three.");
+  expect(calls.some((call) => call.method === "DELETE" && call.path === "/comments/c2")).toBe(true);
+  await thread.getByRole("button", { name: "Reply" }).click();
+  await thread.getByLabel("Reply").fill("Fixed in 2.1");
+  await thread.getByRole("button", { name: "Reply" }).last().click();
+  await expect(thread).toContainText("Fixed in 2.1");
+  expect(calls.find((call) => call.method === "POST" && call.path === "/documents/d1/comments")?.body).toEqual({
+    body: "Fixed in 2.1", parent_id: "c1", mention_ids: [],
+  });
+});
+
+test("my work switches tabs and the sidebar shows the queues for the role", async ({ page }) => {
+  const calls = await mockApi(page, "reviewer", "review");
+  await page.goto("/my-work");
+  await expect(page.getByRole("table", { name: "Assigned to me" })).toContainText("Instrument Datasheet");
+  await page.getByRole("tab", { name: "Sent by me" }).click();
+  await expect(page.getByRole("table", { name: "Sent by me" })).toContainText("Sent Doc");
+  expect(calls.filter((call) => call.path === "/my-work").map((call) => call.query)).toEqual(["?tab=assigned", "?tab=sent"]);
+  await expect(page.getByRole("link", { name: "Review queue" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Approval queue" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Pending workflow" })).toHaveCount(0);
+});
+
+test("the queues show waiting time, comments and lateness", async ({ page }) => {
+  await mockApi(page, "admin", "review");
+  await page.goto("/queues/review");
+  await expect(page.getByRole("row", { name: /Instrument Datasheet/ })).toContainText("1 day late");
+  await page.goto("/queues/approval");
+  await expect(page.getByRole("row", { name: /Instrument Datasheet/ })).toContainText("2 open · 5 closed");
+  await page.goto("/workflow/pending");
+  await page.getByRole("button", { name: "Editing 1" }).click();
+  await expect(page.getByRole("table", { name: "Pending workflow" }).getByRole("row")).toHaveCount(2);
+  await expect(page.getByRole("table", { name: "Pending workflow" })).toContainText("Cable Schedule");
+});

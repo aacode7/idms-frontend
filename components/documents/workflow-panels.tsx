@@ -1,0 +1,271 @@
+"use client";
+
+import { FormEvent, useEffect, useState } from "react";
+import { errorText } from "../../lib/api/client";
+import type { DocumentDetail, DocumentRow } from "../../lib/api/documents";
+import { listMembers, type ProjectMember } from "../../lib/api/team";
+import {
+  actionLabels,
+  availableActions,
+  takeAction,
+  workflowHistory,
+  type HistoryRow,
+  type WorkflowAction,
+} from "../../lib/api/workflow";
+import { useAuth } from "../../lib/auth/session";
+import { Dialog, timeText } from "./doc-ui";
+
+type Spec = {
+  button: string;
+  title: string;
+  confirm: string;
+  /** The project role the chosen person must hold. */
+  person?: "editor" | "reviewer" | "approver";
+  reason: "none" | "optional" | "required";
+  reasonLabel?: string;
+  primary?: boolean;
+  danger?: boolean;
+  text?: string;
+};
+
+const stageRole = { editing: "editor", review: "reviewer", approval: "approver" } as const;
+
+function spec(action: WorkflowAction, document: DocumentRow): Spec {
+  const stage = document.workflow_stage;
+  switch (action) {
+    case "send_for_review":
+      return { button: "Send for review", title: "Send for review", confirm: "Send", person: "reviewer", reason: "optional", reasonLabel: "Note for the Reviewer", primary: true, text: "Your open sections are closed and the Reviewer is told." };
+    case "forward_for_approval":
+      return { button: "Forward for approval", title: "Forward for approval", confirm: "Forward", person: "approver", reason: "optional", reasonLabel: "Note for the Approver", primary: true };
+    case "return_to_editor":
+      return { button: "Return to Editor", title: "Return to the Editor", confirm: "Return", reason: "optional", reasonLabel: "What should change", text: `${document.editor ?? "The Editor"} gets the document back with your comments.` };
+    case "approve":
+      return { button: "Approve", title: "Approve this document", confirm: "Approve", reason: "optional", reasonLabel: "Note", primary: true, text: "The Editor can then finalize it." };
+    case "reject":
+      return { button: "Reject", title: "Reject this document", confirm: "Reject", reason: "required", reasonLabel: "Reason for the rejection", danger: true };
+    case "finalize":
+      return { button: "Finalize", title: "Finalize this revision", confirm: "Finalize", reason: "none", primary: true, text: "The revision is locked. It can then be exported and submitted to the customer." };
+    case "recall":
+      return { button: "Recall", title: "Recall to editing", confirm: "Recall", reason: "optional", reasonLabel: "Reason", text: `The document goes back to ${document.editor ?? "the Editor"}.` };
+    case "reassign":
+      return { button: "Reassign", title: `Reassign the ${stage === "editing" ? "Editor" : stage === "review" ? "Reviewer" : "Approver"}`, confirm: "Reassign", person: stage && stage in stageRole ? stageRole[stage as keyof typeof stageRole] : "editor", reason: "optional", reasonLabel: "Reason" };
+    case "remind":
+      return { button: "Remind", title: `Remind ${document.assigned_to ?? "the holder"}`, confirm: "Send reminder", reason: "optional", reasonLabel: "Message (optional)" };
+    case "close":
+      return { button: "Close workflow", title: "Close this workflow", confirm: "Close workflow", reason: "required", reasonLabel: "Reason for closing", danger: true, text: "Nobody holds the document afterwards. This is for documents that will not be completed." };
+  }
+}
+
+/** The workflow buttons in the document header. */
+export function WorkflowActions({ document, onDone }: { document: DocumentDetail; onDone: () => void }) {
+  const { user, can } = useAuth();
+  const [open, setOpen] = useState<WorkflowAction | null>(null);
+  const [done, setDone] = useState("");
+  const actions = availableActions(document, user, can("workflow", "approve", document.project_id));
+  if (!actions.length && !done) return null;
+  return (
+    <>
+      {done && (
+        <span className="wf-done" role="status">
+          {done}
+        </span>
+      )}
+      {actions.map((action) => {
+        const item = spec(action, document);
+        return (
+          <button
+            key={action}
+            type="button"
+            className={item.primary ? "admin-primary" : item.danger ? "secondary wf-danger" : "secondary"}
+            onClick={() => {
+              setDone("");
+              setOpen(action);
+            }}
+          >
+            {item.button}
+          </button>
+        );
+      })}
+      {open && (
+        <ActionDialog
+          document={document}
+          action={open}
+          onClose={() => setOpen(null)}
+          onDone={(message) => {
+            setOpen(null);
+            setDone(message);
+            onDone();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function ActionDialog({
+  document,
+  action,
+  onClose,
+  onDone,
+}: {
+  document: DocumentDetail;
+  action: WorkflowAction;
+  onClose: () => void;
+  onDone: (message: string) => void;
+}) {
+  const item = spec(action, document);
+  const [members, setMembers] = useState<ProjectMember[] | null>(null);
+  const preset =
+    action === "send_for_review" ? document.reviewer_id : action === "forward_for_approval" ? document.approver_id : null;
+  const [person, setPerson] = useState(preset ?? "");
+  const [reason, setReason] = useState("");
+  const [rejectTo, setRejectTo] = useState<"editor" | "reviewer">("editor");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!item.person) return;
+    listMembers(document.project_id)
+      .then(setMembers)
+      .catch((failure) => setError(errorText(failure, "The project team could not be loaded.")));
+  }, [document.project_id, item.person]);
+
+  const choices = (members ?? []).filter(
+    (member) => member.is_active && member.workflow_role === item.person && !(action === "reassign" && member.user_id === document.assigned_to_id),
+  );
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const row = await takeAction(document.id, action, {
+        to_user_id: item.person ? person || null : undefined,
+        reason: reason.trim() || null,
+        ...(action === "reject" ? { to: rejectTo } : {}),
+      });
+      const label = actionLabels[action] ?? item.button;
+      onDone(row.assigned_to ? `${label}. It is now with ${row.assigned_to}.` : `${label}.`);
+    } catch (failure) {
+      setError(errorText(failure, "The action could not be completed."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog title={item.title} onClose={onClose}>
+      <form onSubmit={submit}>
+        {item.text && <p>{item.text}</p>}
+        <div className="admin-form">
+          {item.person && (
+            <>
+              <label htmlFor="wf-person">{item.person === "reviewer" ? "Reviewer" : item.person === "approver" ? "Approver" : "Editor"}</label>
+              <select id="wf-person" value={person} onChange={(event) => setPerson(event.target.value)} required>
+                <option value="">{members ? "Choose a person" : "Loading the team…"}</option>
+                {choices.map((member) => (
+                  <option key={member.user_id} value={member.user_id}>
+                    {member.name} ({member.role_name})
+                  </option>
+                ))}
+              </select>
+              {members && choices.length === 0 && (
+                <small className="admin-muted">Nobody on the team holds this role. Add one on the Team page first.</small>
+              )}
+            </>
+          )}
+          {action === "reject" && document.reviewer_id && (
+            <>
+              <label htmlFor="wf-to">Send it back to</label>
+              <select id="wf-to" value={rejectTo} onChange={(event) => setRejectTo(event.target.value as "editor" | "reviewer")}>
+                <option value="editor">The Editor ({document.editor ?? "editor"})</option>
+                <option value="reviewer">The Reviewer</option>
+              </select>
+            </>
+          )}
+          {item.reason !== "none" && (
+            <>
+              <label htmlFor="wf-reason">{item.reasonLabel}</label>
+              <textarea
+                id="wf-reason"
+                rows={3}
+                maxLength={4000}
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+                required={item.reason === "required"}
+              />
+            </>
+          )}
+        </div>
+        {error && (
+          <p className="delete-error" role="alert">
+            {error}
+          </p>
+        )}
+        <div>
+          <button type="button" className="secondary" disabled={busy} onClick={onClose}>
+            Cancel
+          </button>
+          <button className={item.danger ? "danger" : "admin-primary"} disabled={busy || (item.reason === "required" && !reason.trim())}>
+            {busy ? "Working…" : item.confirm}
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+const stageText: Record<string, string> = {
+  editing: "Editing",
+  review: "Review",
+  approval: "Approval",
+  approved: "Approved",
+  finalized: "Finalized",
+  closed: "Closed",
+};
+
+/** Every workflow step, newest first (FRS 3.8). */
+export function HistoryPanel({ document }: { document: DocumentDetail }) {
+  const [rows, setRows] = useState<HistoryRow[] | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    workflowHistory(document.id)
+      .then(setRows)
+      .catch((failure) => setError(errorText(failure, "The history could not be loaded.")));
+  }, [document.id, document.updated_at]);
+
+  if (error)
+    return (
+      <p className="admin-notice admin-notice-error" role="alert">
+        {error}
+      </p>
+    );
+  if (!rows) return <p className="admin-muted">Loading the history…</p>;
+  if (!rows.length) return <p className="loc-empty">No workflow steps yet.</p>;
+  return (
+    <ol className="wf-history" aria-label="Workflow history">
+      {rows.map((row, index) => (
+        <li key={index}>
+          <span className="wf-dot" aria-hidden="true" />
+          <div>
+            <strong>{actionLabels[row.action] ?? row.action.replace(/_/g, " ")}</strong>
+            {row.from_stage !== row.to_stage && row.to_stage && (
+              <span className="admin-muted">
+                {" "}
+                · {row.from_stage ? `${stageText[row.from_stage] ?? row.from_stage} → ` : ""}
+                {stageText[row.to_stage] ?? row.to_stage}
+              </span>
+            )}
+            {row.revision && <span className="admin-muted"> · Rev {row.revision}</span>}
+            <p>
+              {row.actor ?? "Someone"}
+              {row.to_user && row.to_user !== row.actor ? ` → ${row.to_user}` : ""}
+              <span className="admin-muted"> · {timeText(row.occurred_at)}</span>
+            </p>
+            {row.reason && <blockquote>{row.reason}</blockquote>}
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}

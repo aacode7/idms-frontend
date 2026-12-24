@@ -62,6 +62,27 @@ export function AppBar({ children }: { children?: ReactNode }) {
       ? [link("/admin/settings", "Settings", navIcons.settings)]
       : []),
   ];
+  // Workflow lists (FRS 3.8): queues only for people who hold that role.
+  const roles = new Set([
+    user?.workflow_role,
+    ...(user?.project_roles ?? []).map((grant) => grant.workflow_role),
+  ]);
+  const admin = user?.workflow_role === "admin";
+  const workLinks =
+    mode === "enabled" && user
+      ? [
+          link("/my-work", "My work", navIcons.inbox),
+          ...(admin || roles.has("reviewer")
+            ? [link("/queues/review", "Review queue", navIcons.review)]
+            : []),
+          ...(admin || roles.has("approver")
+            ? [link("/queues/approval", "Approval queue", navIcons.approve)]
+            : []),
+          ...(admin || roles.has("project_manager")
+            ? [link("/workflow/pending", "Pending workflow", navIcons.clock)]
+            : []),
+        ]
+      : [];
   const groups: NavGroup[] = [
     {
       label: "Workspace",
@@ -72,6 +93,7 @@ export function AppBar({ children }: { children?: ReactNode }) {
           : []),
       ],
     },
+    { label: "Workflow", links: workLinks },
     { label: "Master data", links: masterLinks },
     { label: "Document setup", links: setupLinks },
     { label: "Admin", links: adminLinks },
