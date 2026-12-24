@@ -8,7 +8,7 @@ import {
   listWorkflowQueue,
 } from "../../lib/auth/api";
 import { useAuth } from "../../lib/auth/session";
-import { listProjects } from "../../lib/api/projects";
+import { listProjects } from "../../lib/api/legacy-projects";
 import {
   averageDaysPerStage,
   commentTotals,

@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { ApiError, listDirectory, listRoles } from "../../lib/auth/api";
-import { getProject } from "../../lib/api/projects";
+import { getProject, type Project } from "../../lib/api/projects";
 import {
   listMembers,
   removeMember,
@@ -11,13 +11,13 @@ import {
   type ProjectMember,
 } from "../../lib/api/team";
 import { useAuth } from "../../lib/auth/session";
+import { ScopeDefaults } from "./scope-defaults";
 import {
   projectRoles,
   type DirectoryUser,
   type ProjectRole,
   type Role,
 } from "../../types/auth";
-import type { Project } from "../../types/contracts";
 
 type RoleChoice = Pick<Role, "id" | "name" | "workflow_role">;
 import { ConfirmDialog, errorText, PageFrame } from "../admin/page-frame";
@@ -406,6 +406,10 @@ export function ProjectTeam() {
             </table>
           )}
         </section>
+      )}
+
+      {state === "ready" && (
+        <ScopeDefaults projectId={projectId} members={members} canManage={canManage} />
       )}
 
       {toRemove && (

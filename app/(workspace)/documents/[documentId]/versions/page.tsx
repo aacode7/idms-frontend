@@ -9,7 +9,7 @@ import {
   getJob,
   listVersions,
   restoreVersion,
-} from "../../../../../lib/api/projects";
+} from "../../../../../lib/api/legacy-projects";
 import type {
   DocumentVersion,
   VersionComparison,

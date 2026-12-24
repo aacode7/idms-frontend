@@ -1,301 +1,188 @@
-import type {
-  Document,
-  DocumentVersion,
-  Job,
-  MergePreview,
-  MergeResult,
-  OutlineNode,
-  Project,
-  ProjectCreate,
-  UploadIntent,
-  VersionComparison,
-} from "../../types/contracts";
+// Projects (FRS 3.5): the project record, its status, clone and archive,
+// scope defaults and section replacements. The team is in ./team.
 
-const apiUrl =
-  process.env.NEXT_PUBLIC_IDMS_API_URL ?? "http://localhost:8000/api/v1";
+import { del, fileUrl, get, post, put, upload } from "./client";
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${apiUrl}${path}`, {
-    ...init,
-    headers: { "Content-Type": "application/json", ...init?.headers },
+export type ProjectStatus = "active" | "on_hold" | "completed";
+export type CoverSheetMode = "generic" | "project" | "skip";
+
+export type Project = {
+  id: string;
+  name: string;
+  project_number: string;
+  customer_name: string;
+  customer_type_id: string | null;
+  customer_type: string | null;
+  revision_pattern_id: string;
+  revision_pattern: string | null;
+  end_user_name: string;
+  end_user_location_id: string | null;
+  end_user_location: string | null;
+  company_id: string;
+  affiliate: string;
+  affiliate_location: string | null;
+  po_number: string;
+  remarks: string | null;
+  status: ProjectStatus;
+  archived_at: string | null;
+  cloned_from_id: string | null;
+  cover_sheet_mode: CoverSheetMode;
+  cover_sheet_id: string | null;
+  section_replacement: boolean;
+  placeholder_replacement: boolean;
+  member_count: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ProjectInput = {
+  name: string;
+  project_number: string;
+  customer_name: string;
+  customer_type_id: string | null;
+  revision_pattern_id: string;
+  end_user_name: string;
+  end_user_location_id: string | null;
+  company_id: string;
+  po_number: string;
+  remarks: string | null;
+  cover_sheet_mode: CoverSheetMode;
+  cover_sheet_id: string | null;
+  section_replacement: boolean;
+  placeholder_replacement: boolean;
+};
+
+export type ProjectFilters = {
+  status?: ProjectStatus | "";
+  archived?: boolean;
+  customer_type_id?: string;
+  q?: string;
+};
+
+export type StatusChange = {
+  from_status: ProjectStatus;
+  to_status: ProjectStatus;
+  reason: string;
+  changed_by: string | null;
+  changed_at: string;
+};
+
+export type ScopeDefault = {
+  scope_id: string;
+  scope: string | null;
+  default_editor_id: string | null;
+  default_editor: string | null;
+  default_reviewer_id: string | null;
+  default_reviewer: string | null;
+  default_approver_id: string | null;
+  default_approver: string | null;
+};
+
+export type ScopeDefaultInput = {
+  scope_id: string;
+  default_editor_id: string | null;
+  default_reviewer_id: string | null;
+  default_approver_id: string | null;
+};
+
+export type SectionReplacement = {
+  id: string;
+  project_id: string;
+  document_id: string | null;
+  section_title: string;
+  url: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export const statusLabels: Record<ProjectStatus, string> = {
+  active: "Active",
+  on_hold: "On hold",
+  completed: "Completed",
+};
+
+export const coverSheetLabels: Record<CoverSheetMode, string> = {
+  generic: "Generic cover sheet",
+  project: "This project's own cover sheet",
+  skip: "No cover sheet",
+};
+
+const filterQuery = (filters: ProjectFilters) => ({
+  status: filters.status || undefined,
+  archived: filters.archived ? "true" : undefined,
+  customer_type_id: filters.customer_type_id || undefined,
+  q: filters.q?.trim() || undefined,
+});
+
+export const listProjects = (filters: ProjectFilters = {}) =>
+  get<Project[]>("/projects", filterQuery(filters));
+export const exportProjectsUrl = (filters: ProjectFilters = {}) =>
+  fileUrl("/projects/export", {
+    status: filters.status || undefined,
+    archived: filters.archived ? "true" : undefined,
   });
-  if (!response.ok) {
-    const payload = (await response.json().catch(() => null)) as {
-      detail?: string;
-    } | null;
-    throw new Error(payload?.detail ?? `IDMS API returned ${response.status}`);
-  }
-  return response.json() as Promise<T>;
-}
+export const getProject = (id: string) => get<Project>(`/projects/${id}`);
+export const createProject = (body: ProjectInput) =>
+  post<Project>("/projects", body);
+export const updateProject = (id: string, body: ProjectInput) =>
+  put<Project>(`/projects/${id}`, body);
+export const deleteProject = (id: string) => del(`/projects/${id}`);
 
-export const listProjects = () =>
-  request<Project[]>("/projects", { cache: "no-store" });
-export const createProject = (project: ProjectCreate) =>
-  request<Project>("/projects", {
-    method: "POST",
-    body: JSON.stringify(project),
-  });
-export const getProject = (projectId: string) =>
-  request<Project>(`/projects/${projectId}`, { cache: "no-store" });
-export async function deleteProject(projectId: string): Promise<void> {
-  const response = await fetch(`${apiUrl}/projects/${projectId}`, {
-    method: "DELETE",
-  });
-  // A repeated click can arrive after the first DELETE completed. In that
-  // case a 404 means the intended end state has already been reached.
-  if (!response.ok && response.status !== 404) {
-    const payload = (await response.json().catch(() => null)) as {
-      detail?: string;
-    } | null;
-    throw new Error(payload?.detail ?? `IDMS API returned ${response.status}`);
-  }
-}
+/** A reason is required for every status change. */
+export const changeStatus = (
+  id: string,
+  status: ProjectStatus,
+  reason: string,
+) => post<Project>(`/projects/${id}/status`, { status, reason });
+export const statusHistory = (id: string) =>
+  get<StatusChange[]>(`/projects/${id}/status-history`);
 
-/** A DELETE response can be lost while the API is restarting. Verify the
- * requested end state before showing the user a failure they cannot act on. */
-export async function confirmProjectDeleted(
-  projectId: string,
-): Promise<boolean> {
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    try {
-      const response = await fetch(`${apiUrl}/projects/${projectId}`, {
-        cache: "no-store",
-      });
-      if (response.status === 404) return true;
-      if (response.ok) return false;
-    } catch {
-      // The API may be transitioning between containers; retry briefly.
-    }
-    await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)));
-  }
-  return false;
-}
-export const listDocuments = (projectId: string) =>
-  request<Document[]>(`/projects/${projectId}/documents`, {
-    cache: "no-store",
-  });
-export async function deleteDocument(
-  projectId: string,
-  documentId: string,
-): Promise<void> {
-  const response = await fetch(
-    `${apiUrl}/projects/${projectId}/documents/${documentId}`,
-    { method: "DELETE" },
-  );
-  // A duplicate click after a completed delete means the intended state has
-  // already been reached, so treat 404 as a successful idempotent delete.
-  if (!response.ok && response.status !== 404) {
-    throw new Error(`IDMS API returned ${response.status}`);
-  }
-}
-export async function deleteGeneratedMerge(
-  projectId: string,
-  documentId: string,
-): Promise<void> {
-  const response = await fetch(
-    `${apiUrl}/projects/${projectId}/merged-documents/${documentId}`,
-    { method: "DELETE" },
-  );
-  // Deleting an already-deleted generated merge has reached the same end
-  // state; a repeated browser event must not turn that into an error.
-  if (!response.ok && response.status !== 404) {
-    throw new Error(`IDMS API returned ${response.status}`);
-  }
-}
+/** Copies the details, team and scope defaults, not the documents. */
+export const cloneProject = (
+  id: string,
+  body: { name: string; project_number: string },
+) => post<Project>(`/projects/${id}/clone`, body);
+export const archiveProject = (id: string) =>
+  post<Project>(`/projects/${id}/archive`);
+export const unarchiveProject = (id: string) =>
+  post<Project>(`/projects/${id}/unarchive`);
 
-export const createUploadIntent = (
-  projectId: string,
+export const listScopeDefaults = (id: string) =>
+  get<ScopeDefault[]>(`/projects/${id}/scope-defaults`);
+export const setScopeDefault = (id: string, body: ScopeDefaultInput) =>
+  put<ScopeDefault[]>(`/projects/${id}/scope-defaults`, body);
+export const removeScopeDefault = (id: string, scopeId: string) =>
+  del(`/projects/${id}/scope-defaults/${scopeId}`);
+
+export const listReplacements = (id: string) =>
+  get<SectionReplacement[]>(`/projects/${id}/section-replacements`);
+/** Uploading a title that already has a replacement replaces its file. */
+export const addReplacement = (
+  id: string,
   file: File,
-  checksum_sha256: string,
-  role: "master_candidate" | "source",
+  sectionTitle: string,
+  documentId?: string,
 ) =>
-  request<UploadIntent>(`/projects/${projectId}/documents/uploads`, {
-    method: "POST",
-    body: JSON.stringify({
-      filename: file.name,
-      size_bytes: file.size,
-      checksum_sha256,
-      role,
-    }),
+  upload<SectionReplacement>(`/projects/${id}/section-replacements`, file, {
+    section_title: sectionTitle,
+    ...(documentId ? { document_id: documentId } : {}),
   });
+export const removeReplacement = (id: string, replacementId: string) =>
+  del(`/projects/${id}/section-replacements/${replacementId}`);
 
-export async function uploadDocx(
-  file: File,
-  intent: UploadIntent,
-): Promise<Document> {
-  async function retry<T>(operation: () => Promise<T>): Promise<T> {
-    let last: unknown;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        return await operation();
-      } catch (error) {
-        last = error;
-        if (attempt < 2)
-          await new Promise((resolve) =>
-            setTimeout(resolve, 500 * (attempt + 1)),
-          );
-      }
-    }
-    throw last;
-  }
-  try {
-    if (intent.upload_required !== false)
-      await retry(async () => {
-        const upload = await fetch(intent.upload_url, {
-          method: "PUT",
-          headers: {
-            "Content-Type":
-              file.type ||
-              (file.name.toLowerCase().endsWith(".pdf")
-                ? "application/pdf"
-                : "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
-          },
-          body: file,
-        });
-        if (!upload.ok)
-          throw new Error(
-            `File transfer failed (${upload.status}). Choose the same file to retry.`,
-          );
-      });
-    return await retry(() =>
-      request<Document>(`/documents/${intent.document_id}/uploads/complete`, {
-        method: "POST",
-        body: "{}",
-      }),
-    );
-  } catch (error) {
-    // Preserve the intent for a retry; never delete a successfully stored file.
-    await fetch(`${apiUrl}/documents/${intent.document_id}/uploads/failed`, {
-      method: "POST",
-      keepalive: true,
-    }).catch(() => undefined);
-    throw error;
-  }
-}
-export const convertPdf = (documentId: string) =>
-  request<Job>(`/documents/${documentId}/convert-pdf`, {
-    method: "POST",
-    body: "{}",
-  });
-
-export const selectMaster = (projectId: string, documentId: string) =>
-  request<Document[]>(`/projects/${projectId}/master-document`, {
-    method: "PUT",
-    body: JSON.stringify({ document_id: documentId }),
-  });
-export const removeMaster = (projectId: string) =>
-  request<Document[]>(`/projects/${projectId}/master-document`, {
-    method: "PUT",
-    body: JSON.stringify({ document_id: null }),
-  });
-export const getOutline = (documentId: string) =>
-  request<OutlineNode[]>(`/documents/${documentId}/outline`, {
-    cache: "no-store",
-  });
-export const createMergeJob = (
-  projectId: string,
-  operations: Array<{
-    source_version_id: string;
-    source_node_key: string;
-    included_sections?: import("../../types/contracts").SourceSectionChoice[];
-    destination_node_key: string | null;
-    position: "before" | "after";
-    sort_order: number;
-    resolution_options: {
-      inherit_heading_format: boolean;
-      adopt_heading_style: boolean;
-      adopt_heading_font: boolean;
-      adopt_heading_size: boolean;
-      adopt_heading_colour: boolean;
-      adopt_heading_emphasis: boolean;
-      adopt_heading_paragraph_format: boolean;
-      renumber_manual_headings: boolean;
-      promote_to_parent_level?: boolean;
-      promote_to_top_level?: boolean;
-      normalise_tables: boolean;
-    };
-  }>,
-  metadata?: {
-    master_version_id?: string;
-    master_edit_sections?: import("../../types/contracts").SourceSectionChoice[];
-    generated_filename?: string;
-    initial_description?: string;
-  },
-) =>
-  request<Job>(`/projects/${projectId}/merge-jobs`, {
-    method: "POST",
-    body: JSON.stringify({ operations, ...metadata }),
-  });
-export const previewMerge = (
-  projectId: string,
-  operations: Array<{
-    source_version_id: string;
-    source_node_key: string;
-    included_sections?: import("../../types/contracts").SourceSectionChoice[];
-    destination_node_key: string | null;
-    position: "before" | "after";
-    sort_order: number;
-    resolution_options: {
-      inherit_heading_format: boolean;
-      adopt_heading_style: boolean;
-      adopt_heading_font: boolean;
-      adopt_heading_size: boolean;
-      adopt_heading_colour: boolean;
-      adopt_heading_emphasis: boolean;
-      adopt_heading_paragraph_format: boolean;
-      renumber_manual_headings: boolean;
-      promote_to_parent_level?: boolean;
-      promote_to_top_level?: boolean;
-      normalise_tables: boolean;
-    };
-  }>,
-  masterEditing?: {
-    master_version_id?: string;
-    master_edit_sections?: import("../../types/contracts").SourceSectionChoice[];
-  },
-) =>
-  request<MergePreview>(`/projects/${projectId}/merge-preview`, {
-    method: "POST",
-    body: JSON.stringify({ operations, ...masterEditing }),
-  });
-export const getMergeResults = (projectId: string) =>
-  request<MergeResult[]>(`/projects/${projectId}/merge-results`, {
-    cache: "no-store",
-  });
-export const startAnalysis = (documentId: string) =>
-  request<Job>(`/documents/${documentId}/analysis`, {
-    method: "POST",
-    body: "{}",
-  });
-export const getJob = (jobId: string) =>
-  request<Job>(`/jobs/${jobId}`, { cache: "no-store" });
-export const exportVersionPdf = (versionId: string) =>
-  request<Job>(`/versions/${versionId}/exports`, {
-    method: "POST",
-    body: "{}",
-  });
-export const listVersions = (documentId: string) =>
-  request<DocumentVersion[]>(`/documents/${documentId}/versions`, {
-    cache: "no-store",
-  });
-export const restoreVersion = (
-  versionId: string,
-  body: {
-    expected_latest_version_id?: string;
-    description?: string;
-    created_by?: string;
-  },
-) =>
-  request<DocumentVersion>(`/versions/${versionId}/restore`, {
-    method: "POST",
-    body: JSON.stringify(body),
-  });
-export const compareVersions = (
-  documentId: string,
-  baseVersionId: string,
-  targetVersionId: string,
-) =>
-  request<VersionComparison>(
-    `/documents/${documentId}/versions/compare?base_version_id=${baseVersionId}&target_version_id=${targetVersionId}`,
-    { cache: "no-store" },
-  );
+export const projectInput = (project: Project): ProjectInput => ({
+  name: project.name,
+  project_number: project.project_number,
+  customer_name: project.customer_name,
+  customer_type_id: project.customer_type_id,
+  revision_pattern_id: project.revision_pattern_id,
+  end_user_name: project.end_user_name,
+  end_user_location_id: project.end_user_location_id,
+  company_id: project.company_id,
+  po_number: project.po_number,
+  remarks: project.remarks,
+  cover_sheet_mode: project.cover_sheet_mode,
+  cover_sheet_id: project.cover_sheet_id,
+  section_replacement: project.section_replacement,
+  placeholder_replacement: project.placeholder_replacement,
+});

@@ -1,0 +1,171 @@
+import { expect, test, type Page } from "@playwright/test";
+import { meFor } from "./support/users";
+
+type Call = { method: string; path: string; query: string; body: unknown };
+const now = "2026-12-24T10:00:00+00:00";
+
+const project = (id: string, name: string, extra: Record<string, unknown> = {}) => ({
+  id, name, project_number: `P-${id}`, customer_name: "ADNOC", customer_type_id: "ct1",
+  customer_type: "EPC", revision_pattern_id: "rp1", revision_pattern: "Letters",
+  end_user_name: "ADNOC Onshore", end_user_location_id: "l1", end_user_location: "Abu Dhabi",
+  company_id: "c1", affiliate: "Yokogawa Middle East", affiliate_location: "Bahrain",
+  po_number: "PO-7", remarks: null, status: "active", archived_at: null, cloned_from_id: null,
+  cover_sheet_mode: "generic", cover_sheet_id: null, section_replacement: true,
+  placeholder_replacement: true, member_count: 3, created_at: now, updated_at: now, ...extra,
+});
+
+async function mockApi(page: Page, role: Parameters<typeof meFor>[0] = "admin") {
+  const calls: Call[] = [];
+  let projects = [project("p1", "Habshan Upgrade"), project("p2", "Ruwais Expansion", { status: "on_hold" })];
+  const members = [
+    { user_id: "u2", name: "Ravi Kumar", email: "ravi@example.test", is_active: true, role_id: "r-ed", role_name: "Editor", workflow_role: "editor", added_at: now },
+    { user_id: "u3", name: "Mia Chen", email: "mia@example.test", is_active: true, role_id: "r-rv", role_name: "Reviewer", workflow_role: "reviewer", added_at: now },
+  ];
+  let defaults: unknown[] = [];
+  await page.route("**/api/v1/**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname.replace(/^\/api\/v1/, "");
+    const method = request.method();
+    let body: unknown = null;
+    try { body = request.postData() ? JSON.parse(request.postData()!) : null; } catch { body = "multipart"; }
+    calls.push({ method, path, query: url.search, body });
+    const json = (value: unknown, status = 200) =>
+      route.fulfill({ status, contentType: "application/json", body: JSON.stringify(value) });
+    if (path === "/auth/me") return json(meFor(role));
+    if (path === "/projects" && method === "GET") {
+      const q = url.searchParams.get("q")?.toLowerCase();
+      return json(projects.filter((row) => !q || row.name.toLowerCase().includes(q)));
+    }
+    if (path === "/projects" && method === "POST") {
+      const row = project("p9", (body as { name: string }).name, body as Record<string, unknown>);
+      projects = [row, ...projects];
+      return json(row, 201);
+    }
+    if (path === "/projects/p1" && method === "GET") return json(projects[0]);
+    if (path === "/projects/p1/archive") return json({ ...projects[0], archived_at: now });
+    if (path === "/projects/p1/status")
+      return json({ ...projects[0], status: (body as { status: string }).status });
+    if (path === "/projects/p1/status-history")
+      return json(calls.some((call) => call.path === "/projects/p1/status")
+        ? [{ from_status: "active", to_status: "on_hold", reason: "Waiting for client", changed_by: "Temporary Admin", changed_at: now }]
+        : []);
+    if (path === "/projects/p1/clone") return json(project("p5", (body as { name: string }).name), 201);
+    if (path === "/projects/p1/section-replacements" && method === "GET") return json([]);
+    if (path === "/projects/p1/section-replacements" && method === "POST")
+      return json({ id: "sr1", project_id: "p1", document_id: null, section_title: "Scope of Supply", url: "/files/sr1", created_at: now, updated_at: now }, 201);
+    if (path === "/projects/p1/members") return json(members);
+    if (path === "/projects/p1/scope-defaults" && method === "GET") return json(defaults);
+    if (path === "/projects/p1/scope-defaults" && method === "PUT") {
+      defaults = [{ scope_id: "s1", scope: "Instrumentation", default_editor_id: "u2", default_editor: "Ravi Kumar", default_reviewer_id: "u3", default_reviewer: "Mia Chen", default_approver_id: null, default_approver: null }];
+      return json(defaults);
+    }
+    if (path === "/master-data/customer-types") return json([{ id: "ct1", name: "EPC", is_active: true }]);
+    if (path === "/master-data/locations") return json([{ id: "l1", name: "Abu Dhabi", is_active: true }]);
+    if (path === "/master-data/companies") return json([{ id: "c1", code: "YME", affiliate: "Yokogawa Middle East", location_id: null, address: null, is_active: true }]);
+    if (path === "/master-data/revision-patterns") return json([{ id: "rp1", name: "Letters", labels: ["A", "B", "C"], is_active: true }]);
+    if (path === "/master-data/scopes") return json([{ id: "s1", name: "Instrumentation", is_active: true }]);
+    if (path === "/cover-sheets") return json([]);
+    if (path === "/roles") return json({ modules: [], roles: [] });
+    if (path === "/users/directory") return json([]);
+    return json([]);
+  });
+  return calls;
+}
+
+test("the project list shows v2 rows and filters by search", async ({ page }) => {
+  const calls = await mockApi(page);
+  await page.goto("/dashboard");
+  const row = page.getByRole("row", { name: /Habshan Upgrade/ });
+  await expect(row).toContainText("Yokogawa Middle East");
+  await expect(row).toContainText("Active");
+  await expect(page.getByRole("row", { name: /Ruwais/ })).toContainText("On hold");
+  await page.getByPlaceholder("Search by name or number…").fill("ruw");
+  await expect(page.getByRole("row", { name: /Habshan/ })).toHaveCount(0);
+  expect(calls.some((call) => call.path === "/projects" && call.query.includes("q=ruw"))).toBe(true);
+});
+
+test("a new project is created with every required field", async ({ page }) => {
+  const calls = await mockApi(page);
+  await page.goto("/dashboard");
+  await page.getByRole("button", { name: "＋ New project" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Project name", { exact: true }).fill("Das Island");
+  await dialog.getByLabel("Project number").fill("P-100");
+  await dialog.getByLabel("PO number").fill("PO-1");
+  await dialog.getByLabel("Customer name").fill("ADNOC");
+  await dialog.getByLabel("End user name").fill("ADNOC Offshore");
+  await dialog.getByLabel("Yokogawa affiliate").selectOption("c1");
+  await dialog.getByRole("button", { name: "Create project" }).click();
+  await expect(page).toHaveURL(/\/projects\/p9$/);
+  const sent = calls.find((call) => call.method === "POST" && call.path === "/projects")?.body;
+  expect(sent).toMatchObject({
+    name: "Das Island", project_number: "P-100", po_number: "PO-1", company_id: "c1",
+    revision_pattern_id: "rp1", cover_sheet_mode: "generic", cover_sheet_id: null,
+    section_replacement: true, placeholder_replacement: true, remarks: null,
+  });
+});
+
+test("a status change needs a reason and appears in the history", async ({ page }) => {
+  const calls = await mockApi(page);
+  await page.goto("/projects/p1");
+  await expect(page.getByRole("heading", { name: "Habshan Upgrade" })).toBeVisible();
+  await page.getByRole("button", { name: "Change status" }).click();
+  await page.getByLabel("New status").selectOption("on_hold");
+  await page.getByLabel("Reason").fill("Waiting for client");
+  await page.getByRole("button", { name: "Change status" }).last().click();
+  await expect(page.getByText("Waiting for client")).toBeVisible();
+  expect(calls.find((call) => call.path === "/projects/p1/status")?.body).toEqual({
+    status: "on_hold", reason: "Waiting for client",
+  });
+});
+
+test("archiving and cloning from the project page", async ({ page }) => {
+  const calls = await mockApi(page);
+  await page.goto("/projects/p1");
+  await page.getByRole("button", { name: "Archive" }).click();
+  await expect(page.getByText(/It is hidden from the project list/)).toBeVisible();
+  await page.getByRole("button", { name: "Clone" }).click();
+  await page.getByLabel("Project number").fill("P-200");
+  await page.getByRole("button", { name: "Clone project" }).click();
+  await expect(page).toHaveURL(/\/projects\/p5$/);
+  expect(calls.find((call) => call.path === "/projects/p1/clone")?.body).toEqual({
+    name: "Habshan Upgrade (copy)", project_number: "P-200",
+  });
+});
+
+test("a section replacement is uploaded as a Word file", async ({ page }) => {
+  const calls = await mockApi(page);
+  await page.goto("/projects/p1");
+  await page.getByLabel("Section title").fill("Scope of Supply");
+  await page.getByLabel("Word file (.docx)").setInputFiles({
+    name: "scope.docx",
+    mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    buffer: Buffer.from("PK"),
+  });
+  await page.getByRole("button", { name: "Upload replacement" }).click();
+  await expect(page.getByRole("row", { name: /Scope of Supply/ })).toContainText("Every document");
+  expect(calls.some((call) => call.method === "POST" && call.path === "/projects/p1/section-replacements")).toBe(true);
+});
+
+test("scope defaults pick people from the team", async ({ page }) => {
+  const calls = await mockApi(page);
+  await page.goto("/projects/p1/team");
+  const form = page.getByRole("form", { name: "Set scope defaults" });
+  await form.getByLabel("Scope").selectOption("s1");
+  await form.getByLabel("Editor").selectOption("u2");
+  await form.getByLabel("Reviewer").selectOption("u3");
+  await form.getByRole("button", { name: "Save defaults" }).click();
+  await expect(page.getByRole("row", { name: /Instrumentation/ })).toContainText("Mia Chen");
+  expect(calls.find((call) => call.method === "PUT" && call.path === "/projects/p1/scope-defaults")?.body).toEqual({
+    scope_id: "s1", default_editor_id: "u2", default_reviewer_id: "u3", default_approver_id: null,
+  });
+});
+
+test("people who only view projects see no project actions", async ({ page }) => {
+  await mockApi(page, "editor");
+  await page.goto("/dashboard");
+  await expect(page.getByRole("row", { name: /Habshan/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "＋ New project" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Archive" })).toHaveCount(0);
+});

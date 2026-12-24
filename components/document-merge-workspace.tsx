@@ -13,7 +13,7 @@ import {
   mergeStageLabel,
   startDocumentMerge,
 } from "../lib/api/document-merges";
-import { createUploadIntent, uploadDocx } from "../lib/api/projects";
+import { createUploadIntent, uploadDocx } from "../lib/api/legacy-projects";
 import { fileSha256 } from "../lib/file-checksum";
 import type { DocumentMerge } from "../types/document-merges";
 import { AppBar } from "./app-bar";

@@ -23,12 +23,6 @@ export function AppBar({ children }: { children?: ReactNode }) {
       active: path.startsWith("/overview") || path === "/documents",
       icon: navIcons.dashboard,
     },
-    {
-      href: "/document-merges/new",
-      label: "Merge documents",
-      active: path.startsWith("/document-merges"),
-      icon: navIcons.merge,
-    },
   ];
   const link = (
     href: string,

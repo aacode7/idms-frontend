@@ -1,0 +1,326 @@
+"use client";
+
+import { FormEvent, useEffect, useState } from "react";
+import { errorText } from "../../lib/api/client";
+import { listCoverSheets, type CoverSheet } from "../../lib/api/cover-sheets";
+import {
+  listCompanies,
+  listCustomerTypes,
+  listLocations,
+  listRevisionPatterns,
+  type Company,
+  type RevisionPattern,
+  type SimpleEntry,
+} from "../../lib/api/master-data";
+import {
+  coverSheetLabels,
+  createProject,
+  projectInput,
+  updateProject,
+  type CoverSheetMode,
+  type Project,
+  type ProjectInput,
+} from "../../lib/api/projects";
+
+type Lists = {
+  customerTypes: SimpleEntry[];
+  locations: SimpleEntry[];
+  companies: Company[];
+  patterns: RevisionPattern[];
+  covers: CoverSheet[];
+};
+
+const blank: ProjectInput = {
+  name: "",
+  project_number: "",
+  customer_name: "",
+  customer_type_id: null,
+  revision_pattern_id: "",
+  end_user_name: "",
+  end_user_location_id: null,
+  company_id: "",
+  po_number: "",
+  remarks: null,
+  cover_sheet_mode: "generic",
+  cover_sheet_id: null,
+  section_replacement: true,
+  placeholder_replacement: true,
+};
+
+/** Inactive entries stay choosable only when the project already uses them. */
+const usable = <T extends { id: string; is_active: boolean }>(
+  rows: T[],
+  current: string | null,
+) => rows.filter((row) => row.is_active || row.id === current);
+
+/** Create or edit a project with every FRS 3.5 field. */
+export function ProjectForm({
+  project,
+  onCancel,
+  onSaved,
+}: {
+  project: Project | null;
+  onCancel: () => void;
+  onSaved: (project: Project) => void;
+}) {
+  const [draft, setDraft] = useState<ProjectInput>(
+    project ? projectInput(project) : blank,
+  );
+  const [lists, setLists] = useState<Lists | null>(null);
+  const [loadError, setLoadError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    Promise.all([
+      listCustomerTypes(),
+      listLocations(),
+      listCompanies(),
+      listRevisionPatterns(),
+      // Cover sheets are only listed for roles that may see them; others
+      // keep the generic cover sheet or none.
+      listCoverSheets({ kind: "project" }).catch(() => [] as CoverSheet[]),
+    ])
+      .then(([customerTypes, locations, companies, patterns, covers]) => {
+        setLists({ customerTypes, locations, companies, patterns, covers });
+        if (!project) {
+          setDraft((current) => ({
+            ...current,
+            revision_pattern_id:
+              current.revision_pattern_id ||
+              patterns.find((row) => row.is_active)?.id ||
+              "",
+          }));
+        }
+      })
+      .catch((failure) =>
+        setLoadError(errorText(failure, "The lists for this form could not be loaded.")),
+      );
+  }, [project]);
+
+  const set = (change: Partial<ProjectInput>) =>
+    setDraft((current) => ({ ...current, ...change }));
+  const text = (key: keyof ProjectInput) => ({
+    value: (draft[key] as string | null) ?? "",
+    onChange: (event: { target: { value: string } }) =>
+      set({ [key]: event.target.value } as Partial<ProjectInput>),
+  });
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    setError("");
+    const body: ProjectInput = {
+      ...draft,
+      remarks: draft.remarks?.trim() ? draft.remarks.trim() : null,
+      cover_sheet_id:
+        draft.cover_sheet_mode === "project" ? draft.cover_sheet_id : null,
+    };
+    try {
+      onSaved(project ? await updateProject(project.id, body) : await createProject(body));
+    } catch (failure) {
+      setError(errorText(failure, "The project could not be saved."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const covers = lists ? usable(lists.covers, project?.cover_sheet_id ?? null) : [];
+
+  return (
+    <div className="delete-backdrop" role="presentation">
+      <form
+        className="delete-dialog admin-dialog project-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="project-form-title"
+        onSubmit={save}
+      >
+        <h2 id="project-form-title">
+          {project ? `Edit ${project.name}` : "New project"}
+        </h2>
+        {loadError && (
+          <p className="delete-error" role="alert">
+            {loadError}
+          </p>
+        )}
+        {!lists && !loadError && <p className="admin-muted">Loading…</p>}
+        {lists && (
+          <>
+            <fieldset className="project-fields">
+              <legend>Project</legend>
+              <label>
+                Project name
+                <input {...text("name")} maxLength={300} required autoFocus />
+              </label>
+              <label>
+                Project number
+                <input {...text("project_number")} maxLength={100} required />
+              </label>
+              <label>
+                PO number
+                <input {...text("po_number")} maxLength={100} required />
+              </label>
+              <label>
+                Revision pattern
+                <select
+                  value={draft.revision_pattern_id}
+                  onChange={(event) => set({ revision_pattern_id: event.target.value })}
+                  required
+                >
+                  <option value="" disabled>
+                    Choose a pattern
+                  </option>
+                  {usable(lists.patterns, project?.revision_pattern_id ?? null).map((row) => (
+                    <option key={row.id} value={row.id}>
+                      {row.name} ({row.labels.slice(0, 4).join(", ")}
+                      {row.labels.length > 4 ? ", …" : ""})
+                    </option>
+                  ))}
+                </select>
+                {project && (
+                  <small>It cannot change once the project has documents.</small>
+                )}
+              </label>
+            </fieldset>
+
+            <fieldset className="project-fields">
+              <legend>Customer</legend>
+              <label>
+                Customer name
+                <input {...text("customer_name")} maxLength={300} required />
+              </label>
+              <label>
+                Customer type
+                <select
+                  value={draft.customer_type_id ?? ""}
+                  onChange={(event) => set({ customer_type_id: event.target.value || null })}
+                >
+                  <option value="">Not set</option>
+                  {usable(lists.customerTypes, project?.customer_type_id ?? null).map((row) => (
+                    <option key={row.id} value={row.id}>
+                      {row.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                End user name
+                <input {...text("end_user_name")} maxLength={300} required />
+              </label>
+              <label>
+                End user location
+                <select
+                  value={draft.end_user_location_id ?? ""}
+                  onChange={(event) => set({ end_user_location_id: event.target.value || null })}
+                >
+                  <option value="">Not set</option>
+                  {usable(lists.locations, project?.end_user_location_id ?? null).map((row) => (
+                    <option key={row.id} value={row.id}>
+                      {row.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </fieldset>
+
+            <fieldset className="project-fields">
+              <legend>Yokogawa</legend>
+              <label>
+                Yokogawa affiliate
+                <select
+                  value={draft.company_id}
+                  onChange={(event) => set({ company_id: event.target.value })}
+                  required
+                >
+                  <option value="" disabled>
+                    Choose an affiliate
+                  </option>
+                  {usable(lists.companies, project?.company_id ?? null).map((row) => (
+                    <option key={row.id} value={row.id}>
+                      {row.affiliate} ({row.code})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="project-wide">
+                Remarks
+                <textarea {...text("remarks")} rows={2} />
+              </label>
+            </fieldset>
+
+            <fieldset className="project-fields">
+              <legend>Output</legend>
+              <div className="project-wide project-radios" role="radiogroup" aria-label="Cover sheet">
+                {(Object.keys(coverSheetLabels) as CoverSheetMode[]).map((mode) => (
+                  <label key={mode} className="admin-check">
+                    <input
+                      type="radio"
+                      name="cover-sheet-mode"
+                      value={mode}
+                      checked={draft.cover_sheet_mode === mode}
+                      disabled={mode === "project" && covers.length === 0}
+                      onChange={() =>
+                        set({
+                          cover_sheet_mode: mode,
+                          cover_sheet_id:
+                            mode === "project" ? draft.cover_sheet_id ?? covers[0]?.id ?? null : null,
+                        })
+                      }
+                    />
+                    {coverSheetLabels[mode]}
+                  </label>
+                ))}
+              </div>
+              {draft.cover_sheet_mode === "project" && (
+                <label className="project-wide">
+                  Project cover sheet
+                  <select
+                    value={draft.cover_sheet_id ?? ""}
+                    onChange={(event) => set({ cover_sheet_id: event.target.value || null })}
+                    required
+                  >
+                    {covers.map((row) => (
+                      <option key={row.id} value={row.id}>
+                        {row.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <label className="admin-check project-wide">
+                <input
+                  type="checkbox"
+                  checked={draft.section_replacement}
+                  onChange={(event) => set({ section_replacement: event.target.checked })}
+                />
+                Swap in section replacements in the final output
+              </label>
+              <label className="admin-check project-wide">
+                <input
+                  type="checkbox"
+                  checked={draft.placeholder_replacement}
+                  onChange={(event) => set({ placeholder_replacement: event.target.checked })}
+                />
+                Fill in placeholders such as {"{{Project Name}}"}
+              </label>
+            </fieldset>
+          </>
+        )}
+        {error && (
+          <p className="delete-error" role="alert">
+            {error}
+          </p>
+        )}
+        <div>
+          <button className="secondary" type="button" disabled={saving} onClick={onCancel}>
+            Cancel
+          </button>
+          <button className="admin-primary" disabled={saving || !lists}>
+            {saving ? "Saving…" : project ? "Save project" : "Create project"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

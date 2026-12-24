@@ -1,0 +1,350 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { errorText } from "../../lib/api/client";
+import { listCustomerTypes, type SimpleEntry } from "../../lib/api/master-data";
+import {
+  archiveProject,
+  deleteProject,
+  exportProjectsUrl,
+  listProjects,
+  statusLabels,
+  unarchiveProject,
+  type Project,
+  type ProjectFilters,
+  type ProjectStatus,
+} from "../../lib/api/projects";
+import { useAuth } from "../../lib/auth/session";
+import { ConfirmDialog } from "../admin/page-frame";
+import { CloneDialog } from "./project-dialogs";
+import { ProjectForm } from "./project-form";
+
+export const dateText = (value: string | null | undefined) =>
+  value
+    ? new Date(value).toLocaleDateString(undefined, {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      })
+    : "—";
+
+export function StatusPill({ project }: { project: Project }) {
+  if (project.archived_at)
+    return <span className="project-status project-status-archived">Archived</span>;
+  return (
+    <span className={`project-status project-status-${project.status}`}>
+      {statusLabels[project.status]}
+    </span>
+  );
+}
+
+/** The project list (FRS 3.5): filters, Excel export and project actions. */
+export function ProjectsList() {
+  const { mode, can } = useAuth();
+  const [filters, setFilters] = useState<ProjectFilters>({ status: "", archived: false, q: "" });
+  const [search, setSearch] = useState("");
+  const [projects, setProjects] = useState<Project[] | null>(null);
+  const [customerTypes, setCustomerTypes] = useState<SimpleEntry[]>([]);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [editing, setEditing] = useState<Project | "new" | null>(null);
+  const [cloning, setCloning] = useState<Project | null>(null);
+  const [toDelete, setToDelete] = useState<Project | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const canCreate = can("projects", "create");
+
+  useEffect(() => {
+    if (mode === "checking") return;
+    listCustomerTypes()
+      .then(setCustomerTypes)
+      .catch(() => setCustomerTypes([]));
+  }, [mode]);
+
+  // The search box waits for a pause in typing before asking again.
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => setFilters((current) => (current.q === search ? current : { ...current, q: search })),
+      300,
+    );
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
+    if (mode === "checking") return;
+    let cancelled = false;
+    setError("");
+    listProjects(filters)
+      .then((rows) => !cancelled && setProjects(rows))
+      .catch((failure) => {
+        if (cancelled) return;
+        setProjects([]);
+        setError(errorText(failure, "Projects could not be loaded."));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, filters]);
+
+  const replace = (saved: Project) =>
+    setProjects((rows) => {
+      const list = rows ?? [];
+      // A project that no longer matches the archive filter leaves the list.
+      if (Boolean(saved.archived_at) !== Boolean(filters.archived))
+        return list.filter((row) => row.id !== saved.id);
+      return list.some((row) => row.id === saved.id)
+        ? list.map((row) => (row.id === saved.id ? saved : row))
+        : [saved, ...list];
+    });
+
+  async function toggleArchive(project: Project) {
+    setBusyId(project.id);
+    setNotice("");
+    setError("");
+    try {
+      const saved = project.archived_at
+        ? await unarchiveProject(project.id)
+        : await archiveProject(project.id);
+      replace(saved);
+      setNotice(
+        saved.archived_at
+          ? `${saved.name} was archived. Find it under “Show archived”.`
+          : `${saved.name} is back in the project list.`,
+      );
+    } catch (failure) {
+      setError(errorText(failure, "That could not be changed."));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function confirmDelete() {
+    if (!toDelete) return;
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      await deleteProject(toDelete.id);
+      setProjects((rows) => (rows ?? []).filter((row) => row.id !== toDelete.id));
+      setNotice(`${toDelete.name} was deleted.`);
+      setToDelete(null);
+    } catch (failure) {
+      setDeleteError(errorText(failure, "The project could not be deleted."));
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  const emptyText = filters.q || filters.status || filters.customer_type_id
+    ? "No project matches these filters."
+    : filters.archived
+      ? "No project is archived."
+      : canCreate
+        ? "No projects yet. Create the first one."
+        : "You are not on any project yet. When a Project Manager adds you, it appears here.";
+
+  return (
+    <section className="projects-card" aria-labelledby="projects-title">
+      <div className="loc-head projects-head">
+        <h2 id="projects-title">Projects</h2>
+        <div className="loc-head-actions">
+          {projects && projects.length > 0 && (
+            <a className="button secondary" href={exportProjectsUrl(filters)}>
+              Export to Excel
+            </a>
+          )}
+          {canCreate && (
+            <button type="button" className="admin-primary" onClick={() => setEditing("new")}>
+              ＋ New project
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="loc-toolbar projects-toolbar">
+        <label className="loc-search">
+          <span className="sr-only">Search projects</span>
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search by name or number…"
+          />
+        </label>
+        <select
+          aria-label="Status"
+          value={filters.status ?? ""}
+          onChange={(event) =>
+            setFilters({ ...filters, status: event.target.value as ProjectStatus | "" })
+          }
+        >
+          <option value="">All statuses</option>
+          {(Object.keys(statusLabels) as ProjectStatus[]).map((status) => (
+            <option key={status} value={status}>
+              {statusLabels[status]}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Customer type"
+          value={filters.customer_type_id ?? ""}
+          onChange={(event) => setFilters({ ...filters, customer_type_id: event.target.value })}
+        >
+          <option value="">All customer types</option>
+          {customerTypes.map((row) => (
+            <option key={row.id} value={row.id}>
+              {row.name}
+            </option>
+          ))}
+        </select>
+        <label className="admin-check">
+          <input
+            type="checkbox"
+            checked={Boolean(filters.archived)}
+            onChange={(event) => setFilters({ ...filters, archived: event.target.checked })}
+          />
+          Show archived
+        </label>
+      </div>
+
+      {error && (
+        <p className="admin-notice admin-notice-error" role="alert">
+          {error}
+        </p>
+      )}
+      {notice && (
+        <p className="admin-notice admin-notice-ok" role="status">
+          {notice}
+        </p>
+      )}
+      {!projects && <p className="admin-muted">Loading projects…</p>}
+      {projects && projects.length === 0 && !error && <p className="loc-empty">{emptyText}</p>}
+      {projects && projects.length > 0 && (
+        <div className="projects-table-wrap">
+          <table className="loc-table projects-table">
+            <thead>
+              <tr>
+                <th scope="col">Project</th>
+                <th scope="col">Customer</th>
+                <th scope="col">Yokogawa affiliate</th>
+                <th scope="col">Status</th>
+                <th scope="col">Team</th>
+                <th scope="col">Updated</th>
+                <th scope="col">
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {projects.map((project) => {
+                const canEdit = can("projects", "edit", project.id);
+                const canDelete = can("projects", "delete", project.id);
+                return (
+                  <tr key={project.id}>
+                    <td>
+                      <a className="projects-name" href={`/projects/${project.id}`}>
+                        {project.name}
+                      </a>
+                      <small className="loc-muted">{project.project_number}</small>
+                    </td>
+                    <td>
+                      {project.customer_name}
+                      {project.customer_type && (
+                        <small className="loc-muted">{project.customer_type}</small>
+                      )}
+                    </td>
+                    <td>{project.affiliate}</td>
+                    <td>
+                      <StatusPill project={project} />
+                    </td>
+                    <td>{project.member_count}</td>
+                    <td>{dateText(project.updated_at)}</td>
+                    <td className="admin-actions-cell">
+                      <div className="admin-row-actions">
+                        {canEdit && (
+                          <button type="button" className="secondary" onClick={() => setEditing(project)}>
+                            Edit
+                          </button>
+                        )}
+                        {canCreate && (
+                          <button type="button" className="secondary" onClick={() => setCloning(project)}>
+                            Clone
+                          </button>
+                        )}
+                        {canEdit && (
+                          <button
+                            type="button"
+                            className="secondary"
+                            disabled={busyId === project.id}
+                            onClick={() => void toggleArchive(project)}
+                          >
+                            {project.archived_at ? "Unarchive" : "Archive"}
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button
+                            type="button"
+                            className="danger-link"
+                            onClick={() => {
+                              setDeleteError("");
+                              setToDelete(project);
+                            }}
+                          >
+                            Delete
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {editing && (
+        <ProjectForm
+          project={editing === "new" ? null : editing}
+          onCancel={() => setEditing(null)}
+          onSaved={(saved) => {
+            const created = editing === "new";
+            setEditing(null);
+            if (created) {
+              window.location.assign(`/projects/${saved.id}`);
+              return;
+            }
+            replace(saved);
+            setNotice(`${saved.name} was saved.`);
+          }}
+        />
+      )}
+      {cloning && (
+        <CloneDialog
+          project={cloning}
+          onCancel={() => setCloning(null)}
+          onSaved={(saved) => window.location.assign(`/projects/${saved.id}`)}
+        />
+      )}
+      {toDelete && (
+        <ConfirmDialog
+          title={`Delete ${toDelete.name}?`}
+          confirmLabel="Delete permanently"
+          busyLabel="Deleting…"
+          danger
+          busy={deleting}
+          error={deleteError}
+          onCancel={() => setToDelete(null)}
+          onConfirm={() => void confirmDelete()}
+        >
+          <p>
+            This permanently deletes the project with its documents, revisions
+            and files. It cannot be undone. To keep it out of the way instead,
+            archive it.
+          </p>
+        </ConfirmDialog>
+      )}
+    </section>
+  );
+}
