@@ -144,6 +144,7 @@ test("the Editor is asked for the document numbers and sees a duplicate", async 
 test("revisions compare and export a PDF after polling the job", async ({ page }) => {
   const calls = await mockApi(page);
   await page.goto("/documents/d3");
+  await page.getByRole("tab", { name: "Revisions" }).click();
   await page.getByRole("button", { name: "Compare", exact: true }).click();
   await expect(page.getByRole("row", { name: /2.1 Hardware/ })).toContainText("Three cabinets");
   expect(calls.find((call) => call.path === "/documents/d3/compare")?.query).toBe("?from_revision_id=r-a&to_revision_id=r-b");
@@ -157,6 +158,7 @@ test("revisions compare and export a PDF after polling the job", async ({ page }
 test("the next revision can keep the highlights", async ({ page }) => {
   const calls = await mockApi(page);
   await page.goto("/documents/d3");
+  await page.getByRole("tab", { name: "Revisions" }).click();
   await page.getByRole("button", { name: "＋ Start the next revision" }).click();
   await page.getByLabel("Keep the previous highlights").check();
   await page.getByRole("button", { name: "Start revision" }).click();
