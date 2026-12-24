@@ -18,6 +18,7 @@ import {
 } from "../../lib/api/projects";
 import { useAuth } from "../../lib/auth/session";
 import { PageFrame } from "../admin/page-frame";
+import { ProjectDocuments } from "../documents/project-documents";
 import { CloneDialog, StatusDialog } from "./project-dialogs";
 import { ProjectForm } from "./project-form";
 import { dateText, StatusPill } from "./projects-list";
@@ -247,6 +248,8 @@ export function ProjectPage({ projectId }: { projectId: string }) {
               )}
             </section>
           </div>
+
+          <ProjectDocuments project={project} />
 
           <section className="admin-card project-wide" aria-labelledby="replacements-title">
             <h2 id="replacements-title">Section replacements</h2>
