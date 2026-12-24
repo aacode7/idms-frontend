@@ -69,6 +69,30 @@ type Shapes = {
   "revision-patterns": [RevisionPattern, RevisionPatternInput];
 };
 
+/** One master list, as the IDMS 1.x screens showed it (FRS 3.3). */
+export const masterKinds: Record<
+  MasterKind,
+  { title: string; singular: string; placeholder: string }
+> = {
+  locations: { title: "Location", singular: "Location", placeholder: "e.g. Abu Dhabi" },
+  scopes: { title: "Scope", singular: "Scope", placeholder: "e.g. DCS" },
+  "customer-types": {
+    title: "Customer Type",
+    singular: "Customer Type",
+    placeholder: "e.g. EPC",
+  },
+  companies: {
+    title: "Yokogawa Affiliate",
+    singular: "Company",
+    placeholder: "e.g. Yokogawa India",
+  },
+  "revision-patterns": {
+    title: "Revision Pattern",
+    singular: "Revision Pattern",
+    placeholder: "e.g. Letters then numbers",
+  },
+};
+
 const base = (kind: MasterKind) => `/master-data/${kind}`;
 
 export const listMaster = <K extends MasterKind>(kind: K, active?: boolean) =>

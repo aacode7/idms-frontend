@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { useAuth } from "../lib/auth/session";
 import { UserMenu } from "./auth/user-menu";
-import { SideNav, navIcons } from "./side-nav";
+import { SideNav, navIcons, type NavGroup } from "./side-nav";
 
 /** The one top bar used by every workspace page except the editor. */
 export function AppBar({ children }: { children?: ReactNode }) {
@@ -29,44 +29,50 @@ export function AppBar({ children }: { children?: ReactNode }) {
       active: path.startsWith("/document-merges"),
       icon: navIcons.merge,
     },
-    ...(mode === "enabled" && can("roles_users", "view")
-      ? [
-          {
-            href: "/admin/users",
-            label: "Users",
-            active: path.startsWith("/admin"),
-            icon: navIcons.users,
-          },
-        ]
-      : []),
   ];
-  // Master data (FRS 3.3): shown to roles that may see it.
+  const link = (
+    href: string,
+    label: string,
+    icon: ReactNode,
+    active = path.startsWith(href),
+  ) => ({ href, label, icon, active });
+  // Master data and admin screens (FRS 3.3), shown to roles that may see them.
   const masterLinks = can("master_data", "view")
     ? [
-        {
-          href: "/locations",
-          label: "Location",
-          active: path.startsWith("/locations"),
-          icon: navIcons.location,
-        },
+        link("/master-data/locations", "Location", navIcons.location),
+        link("/master-data/scopes", "Scope", navIcons.scope),
+        link("/master-data/customer-types", "Customer Type", navIcons.tag),
+        link("/master-data/companies", "Yokogawa Affiliate", navIcons.building),
+        link("/master-data/revision-patterns", "Revision Pattern", navIcons.revision),
       ]
     : [];
-  const sideLinks =
-    mode === "enabled" && user
+  const adminLinks = [
+    ...(can("roles_users", "view")
       ? [
-          ...links,
-          ...masterLinks,
-          {
-            href: "/account",
-            label: "My account",
-            active: path.startsWith("/account"),
-            icon: navIcons.account,
-          },
+          link("/admin/users", "Users", navIcons.users),
+          link("/admin/roles", "Roles", navIcons.shield),
         ]
-      : [...links, ...masterLinks];
+      : []),
+    ...(can("audit_settings", "view")
+      ? [link("/admin/settings", "Settings", navIcons.settings)]
+      : []),
+  ];
+  const groups: NavGroup[] = [
+    {
+      label: "Workspace",
+      links: [
+        ...links,
+        ...(mode === "enabled" && user
+          ? [link("/account", "My account", navIcons.account)]
+          : []),
+      ],
+    },
+    { label: "Master data", links: masterLinks },
+    { label: "Admin", links: adminLinks },
+  ];
   return (
     <>
-      <SideNav links={sideLinks} />
+      <SideNav groups={groups} />
       <header className="app-bar">
         <a className="app-bar-brand" href="/dashboard" aria-label="IDMS home">
           {/* eslint-disable-next-line @next/next/no-img-element */}

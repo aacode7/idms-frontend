@@ -1,7 +1,6 @@
-import { LocationsAdmin } from "../../../components/admin/locations-admin";
+import { redirect } from "next/navigation";
 
-export const metadata = { title: "Location · IDMS" };
-
+/** The Location master moved under Master data. */
 export default function LocationsPage() {
-  return <LocationsAdmin />;
+  redirect("/master-data/locations");
 }

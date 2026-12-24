@@ -11,6 +11,8 @@ export type NavLink = {
   icon: ReactNode;
 };
 
+export type NavGroup = { label: string; links: NavLink[] };
+
 const svg = (d: ReactNode) => (
   <svg
     viewBox="0 0 24 24"
@@ -63,6 +65,42 @@ export const navIcons = {
       <path d="M18 14.5a6.5 6.5 0 0 1 3.5 5.5" />
     </>,
   ),
+  scope: svg(
+    <>
+      <path d="M4 6h16M4 12h16M4 18h10" />
+    </>,
+  ),
+  tag: svg(
+    <>
+      <path d="M3 12V4h8l10 10-8 8L3 12Z" />
+      <circle cx="7.5" cy="8.5" r="1.5" />
+    </>,
+  ),
+  building: svg(
+    <>
+      <path d="M4 21V5l8-2v18M12 9h8v12M4 21h17" />
+      <path d="M8 8h1M8 12h1M8 16h1M16 13h1M16 17h1" />
+    </>,
+  ),
+  revision: svg(
+    <>
+      <path d="M4 12a8 8 0 1 0 3-6.2" />
+      <path d="M4 4v4h4" />
+      <path d="M12 8v4l3 2" />
+    </>,
+  ),
+  shield: svg(
+    <>
+      <path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6l-8-3Z" />
+      <path d="m9 12 2 2 4-4" />
+    </>,
+  ),
+  settings: svg(
+    <>
+      <circle cx="12" cy="12" r="3" />
+      <path d="M12 2v3M12 19v3M4.9 4.9 7 7M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1" />
+    </>,
+  ),
   collapse: svg(<path d="m14.5 6-6 6 6 6" />),
   expand: svg(<path d="m9.5 6 6 6-6 6" />),
   account: svg(
@@ -76,7 +114,7 @@ export const navIcons = {
 
 /** Left-hand navigation shown beside every page that carries the top bar.
  * It can be collapsed to an icon rail; the choice is kept in this browser. */
-export function SideNav({ links }: { links: NavLink[] }) {
+export function SideNav({ groups }: { groups: NavGroup[] }) {
   const [collapsed, setCollapsed] = useState(false);
 
   useEffect(() => {
@@ -131,20 +169,28 @@ export function SideNav({ links }: { links: NavLink[] }) {
         </span>
       </a>
       <div className="side-nav-rule" aria-hidden="true" />
-      <p className="side-nav-label">Workspace</p>
-      <nav className="side-nav-links">
-        {links.map((link) => (
-          <a
-            key={link.href}
-            href={link.href}
-            aria-current={link.active ? "page" : undefined}
-            title={collapsed ? link.label : undefined}
-          >
-            <span className="side-nav-icon">{link.icon}</span>
-            <span className="side-nav-text">{link.label}</span>
-          </a>
-        ))}
-      </nav>
+      <div className="side-nav-scroll">
+        {groups
+          .filter((group) => group.links.length > 0)
+          .map((group) => (
+            <div className="side-nav-group" key={group.label}>
+              <p className="side-nav-label">{group.label}</p>
+              <nav className="side-nav-links" aria-label={group.label}>
+                {group.links.map((link) => (
+                  <a
+                    key={link.href}
+                    href={link.href}
+                    aria-current={link.active ? "page" : undefined}
+                    title={collapsed ? link.label : undefined}
+                  >
+                    <span className="side-nav-icon">{link.icon}</span>
+                    <span className="side-nav-text">{link.label}</span>
+                  </a>
+                ))}
+              </nav>
+            </div>
+          ))}
+      </div>
       <div className="side-nav-foot">
         <span className="side-nav-foot-dot" aria-hidden="true" />
         <span className="side-nav-text">
