@@ -37,6 +37,12 @@ function responseHeaders(upstream: Response) {
   headers.delete("content-length");
   headers.delete("transfer-encoding");
   headers.delete("connection");
+  // The sign-in callback sets the session cookie and clears the flow cookie
+  // in one response: pass every Set-Cookie through as its own header.
+  headers.delete("set-cookie");
+  for (const cookie of upstream.headers.getSetCookie()) {
+    headers.append("set-cookie", cookie);
+  }
   return headers;
 }
 

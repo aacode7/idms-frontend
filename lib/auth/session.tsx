@@ -8,21 +8,33 @@ import {
   useMemo,
   useState,
 } from "react";
-import type { CurrentUser } from "../../types/auth";
+import {
+  canDo,
+  type CurrentUser,
+  type PermissionAction,
+  type PermissionModule,
+} from "../../types/auth";
 import { apiUrl, checkSession, logout } from "./api";
 
 type AuthState = {
   /**
    * "checking": the first session check has not answered yet.
-   * "enabled": the server has sign-in and this user is signed in.
-   * "unavailable": the server has no sign-in yet; the app works as before.
+   * "enabled": this user is signed in.
+   * "unavailable": the server could not be reached; pages show their own
+   * errors and the server still decides every permission.
    */
   mode: "checking" | "enabled" | "unavailable";
   user: CurrentUser | null;
-  /** Global permission check, e.g. can("users.manage"). Without sign-in on
-   * the server every check passes and the server decides. */
-  can: (permission: string) => boolean;
+  /** Whether to show a control, e.g. can("projects", "create"). Pass the
+   * project to check the person's role inside it. */
+  can: (
+    module: PermissionModule,
+    action: PermissionAction,
+    projectId?: string,
+  ) => boolean;
   signOut: () => Promise<void>;
+  /** Reads the signed-in person again, e.g. after a profile change. */
+  refresh: () => Promise<void>;
 };
 
 const AuthContext = createContext<AuthState>({
@@ -30,6 +42,7 @@ const AuthContext = createContext<AuthState>({
   user: null,
   can: () => true,
   signOut: async () => {},
+  refresh: async () => {},
 });
 
 export const useAuth = () => useContext(AuthContext);
@@ -140,8 +153,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             ? "unavailable"
             : "checking",
       user,
-      can: (permission) =>
-        status !== "enabled" || Boolean(user?.permissions.includes(permission)),
+      can: (module, action, projectId) =>
+        status !== "enabled" ||
+        (user !== null && canDo(user, module, action, projectId)),
       signOut: async () => {
         leaving = true;
         setStatus("leaving");
@@ -151,6 +165,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           // The cookie may already be gone; the login page is still right.
         }
         window.location.assign("/login?reason=signed-out");
+      },
+      refresh: async () => {
+        const result = await checkSession();
+        if (result.kind === "signed-in") setUser(result.user);
       },
     }),
     [status, user],

@@ -793,3 +793,60 @@ textarea:focus {
   width: 26px;
   height: 26px;
 }
+
+/* Controls added with Microsoft sign-in (users, account). */
+.admin-inline {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.admin-inline input {
+  flex: 1;
+  min-width: 0;
+}
+.admin-check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 4px;
+  font-weight: 500;
+}
+.admin-check input {
+  width: auto;
+}
+.admin-row-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+  white-space: nowrap;
+}
+.admin-row-actions button {
+  padding: 6px 12px;
+  font-size: 13px;
+}
+button.danger-link {
+  border: 1px solid #f1c4c4;
+  background: #fff;
+  color: #b42318;
+}
+button.danger-link:hover {
+  background: #fdecec;
+}
+.account-signature {
+  display: block;
+  max-width: 260px;
+  max-height: 120px;
+  margin: 8px 0;
+  border: 1px solid #dfe6ee;
+  border-radius: 10px;
+  background: #fff;
+  object-fit: contain;
+}
+.account-signature-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+.account-signature-actions label.button {
+  cursor: pointer;
+}

@@ -1,13 +1,18 @@
+// Sign-in, the signed-in person, users and roles (backend rewrite/schema-v2).
+// Sign-in is Microsoft only: the browser goes to /auth/login, Microsoft sends
+// it back to /auth/callback, and the API sets the session cookie.
+
+import { apiUrl, del, get, post, put, send, upload } from "../api/client";
 import type {
-  AuthProviders,
   CurrentUser,
+  DirectoryLookup,
   DirectoryUser,
   ManagedUser,
-  PasswordTokenInfo,
-  ProjectMember,
-  ProjectRole,
-  UserCreate,
-  UserUpdate,
+  PermissionMap,
+  ProfileInput,
+  Role,
+  RoleInput,
+  UserInput,
 } from "../../types/auth";
 import type {
   AuditEventPage,
@@ -17,72 +22,7 @@ import type {
   WorkflowTransition,
 } from "../../types/workflow";
 
-export const apiUrl = (
-  process.env.NEXT_PUBLIC_IDMS_API_URL ?? "/api/v1"
-).replace(/\/$/, "");
-
-/** An API failure with the HTTP status and the server's machine-readable code. */
-export class ApiError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-    readonly code: string | null = null,
-    readonly data: Record<string, unknown> = {},
-  ) {
-    super(message);
-    this.name = "ApiError";
-  }
-}
-
-/** Accepts `{detail: "text"}`, `{detail: {code, message}}` and `{code, detail}`. */
-async function toApiError(response: Response): Promise<ApiError> {
-  const payload = (await response.json().catch(() => null)) as Record<
-    string,
-    unknown
-  > | null;
-  const detail = payload?.detail;
-  let message = `IDMS API returned ${response.status}`;
-  let code: string | null =
-    typeof payload?.code === "string" ? payload.code : null;
-  let data: Record<string, unknown> = payload ?? {};
-  if (typeof detail === "string") {
-    message = detail;
-  } else if (detail && typeof detail === "object" && !Array.isArray(detail)) {
-    const inner = detail as Record<string, unknown>;
-    if (typeof inner.message === "string") message = inner.message;
-    if (typeof inner.code === "string") code = inner.code;
-    data = inner;
-  } else if (Array.isArray(detail)) {
-    message = "Some fields are not valid. Check them and try again.";
-    code = code ?? "validation_error";
-  }
-  return new ApiError(message, response.status, code, data);
-}
-
-async function send<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(`${apiUrl}${path}`, {
-    cache: "no-store",
-    credentials: "same-origin",
-    ...init,
-    headers: {
-      Accept: "application/json",
-      ...(init.body ? { "Content-Type": "application/json" } : {}),
-      ...init.headers,
-    },
-  });
-  if (!response.ok) throw await toApiError(response);
-  if (response.status === 204 || response.status === 202) {
-    // 202 bodies are optional in the contract; ignore them.
-    return (await response.json().catch(() => undefined)) as T;
-  }
-  return (await response.json()) as T;
-}
-
-const post = <T>(path: string, body?: unknown) =>
-  send<T>(path, {
-    method: "POST",
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+export { ApiError, apiUrl } from "../api/client";
 
 /** True when the value has the shape of a signed-in user. Guards against
  * catch-all responses being mistaken for a session. */
@@ -93,14 +33,14 @@ export function isCurrentUser(value: unknown): value is CurrentUser {
     typeof user.id === "string" &&
     typeof user.email === "string" &&
     typeof user.name === "string" &&
-    typeof user.role === "string"
+    typeof user.workflow_role === "string"
   );
 }
 
 export type SessionCheck =
   | { kind: "signed-in"; user: CurrentUser }
   | { kind: "signed-out" }
-  /** The server has no sign-in yet (endpoint missing) or could not answer. */
+  /** The server could not answer (down, or not reachable in time). */
   | { kind: "unavailable" };
 
 /** A server that does not answer in time is treated as unavailable, so a
@@ -125,8 +65,12 @@ export async function checkSession(): Promise<SessionCheck> {
           kind: "signed-in",
           user: {
             ...user,
-            permissions: Array.isArray(user.permissions)
-              ? user.permissions
+            permissions:
+              user.permissions && typeof user.permissions === "object"
+                ? (user.permissions as PermissionMap)
+                : {},
+            project_roles: Array.isArray(user.project_roles)
+              ? user.project_roles
               : [],
           },
         };
@@ -140,65 +84,48 @@ export async function checkSession(): Promise<SessionCheck> {
   return { kind: "unavailable" };
 }
 
-export async function getProviders(): Promise<AuthProviders | null> {
-  try {
-    const value = await send<AuthProviders>("/auth/providers");
-    return {
-      password: value?.password !== false,
-      microsoft: { enabled: Boolean(value?.microsoft?.enabled) },
-    };
-  } catch {
-    return null;
-  }
-}
+/** A full-page link that starts Microsoft sign-in. Not a fetch: the answer is
+ * a redirect to Microsoft. */
+export const signInUrl = (next: string) =>
+  `${apiUrl}/auth/login?next=${encodeURIComponent(safeNextPath(next))}`;
 
-export const login = (email: string, password: string) =>
-  post<CurrentUser>("/auth/login", { email, password });
+/** Signs out of IDMS only, not out of Microsoft. */
 export const logout = () => post<void>("/auth/logout");
-export const forgotPassword = (email: string) =>
-  post<void>("/auth/forgot-password", { email });
-export const inspectPasswordToken = (token: string) =>
-  post<PasswordTokenInfo>("/auth/password-tokens/inspect", { token });
-export const resetPassword = (token: string, password: string) =>
-  post<void>("/auth/reset-password", { token, password });
-export const changePassword = (
-  current_password: string,
-  new_password: string,
-) => post<void>("/auth/change-password", { current_password, new_password });
 
-/** Full URL that starts Microsoft sign-in in the browser. */
-export const microsoftStartUrl = (next: string) =>
-  `${apiUrl}/auth/microsoft/start?next=${encodeURIComponent(next)}`;
+/* ---------- The signed-in person ---------- */
 
-export const listUsers = () => send<ManagedUser[]>("/users");
-export const createUser = (user: UserCreate) =>
+export const updateProfile = (profile: ProfileInput) =>
+  put<CurrentUser>("/me", profile);
+export const getSignature = () => get<{ url: string }>("/me/signature");
+export const uploadSignature = (file: File) =>
+  upload<{ url: string }>("/me/signature", file);
+export const removeSignature = () => del("/me/signature");
+
+/* ---------- Users (Admin) ---------- */
+
+export const listUsers = (
+  query: { active?: boolean; role_id?: string; q?: string } = {},
+) => get<ManagedUser[]>("/users", query);
+export const createUser = (user: UserInput) =>
   post<ManagedUser>("/users", user);
-export const updateUser = (id: string, changes: UserUpdate) =>
-  send<ManagedUser>(`/users/${id}`, {
-    method: "PATCH",
-    body: JSON.stringify(changes),
-  });
-export const unlockUser = (id: string) =>
-  post<ManagedUser>(`/users/${id}/unlock`);
-export const sendPasswordReset = (id: string) =>
-  post<void>(`/users/${id}/password-reset`);
-export const resendInvite = (id: string) => post<void>(`/users/${id}/invite`);
-export const searchDirectory = (query: string) =>
-  send<DirectoryUser[]>(`/users/directory?q=${encodeURIComponent(query)}`);
+export const updateUser = (id: string, user: UserInput) =>
+  put<ManagedUser>(`/users/${id}`, user);
+/** Name and email from Microsoft. 404 when the lookup is switched off. */
+export const lookupUser = (email: string) =>
+  get<DirectoryLookup>("/users/lookup", { email });
+/** Every active person, for pickers. */
+export const listDirectory = () => get<DirectoryUser[]>("/users/directory");
 
-export const listMembers = (projectId: string) =>
-  send<ProjectMember[]>(`/projects/${projectId}/members`);
-export const setMember = (
-  projectId: string,
-  userId: string,
-  role: ProjectRole,
-) =>
-  send<ProjectMember>(`/projects/${projectId}/members/${userId}`, {
-    method: "PUT",
-    body: JSON.stringify({ role }),
-  });
-export const removeMember = (projectId: string, userId: string) =>
-  send<void>(`/projects/${projectId}/members/${userId}`, { method: "DELETE" });
+/* ---------- Roles (Admin) ---------- */
+
+export const listRoles = () =>
+  get<{ modules: string[]; roles: Role[] }>("/roles");
+export const createRole = (role: RoleInput) => post<Role>("/roles", role);
+export const updateRole = (id: string, role: RoleInput) =>
+  put<Role>(`/roles/${id}`, role);
+export const deleteRole = (id: string) => del(`/roles/${id}`);
+
+/* ---------- Helpers ---------- */
 
 /** Only same-site paths are allowed after sign-in, never another origin. */
 export function safeNextPath(value: string | null | undefined): string {
@@ -209,10 +136,7 @@ export function safeNextPath(value: string | null | undefined): string {
     return "/dashboard";
   }
   const path = value.split(/[?#]/)[0];
-  const authPages = ["/login", "/forgot-password", "/reset-password"];
-  if (authPages.some((page) => path === page || path.startsWith(`${page}/`))) {
-    return "/dashboard";
-  }
+  if (path === "/login" || path.startsWith("/login/")) return "/dashboard";
   return value;
 }
 
@@ -223,8 +147,8 @@ export function initials(name: string, email: string): string {
   return email.slice(0, 2).toUpperCase();
 }
 
-/* Location master list (FRS 3.3). There is no delete: an entry is renamed or
-   deactivated, and people who have it keep it. */
+/* ---------- Kept until their parts move to the v2 API ---------- */
+
 export const listLocations = () => send<ListEntry[]>("/locations");
 export const createLocation = (name: string) =>
   post<ListEntry>("/locations", { name });
@@ -237,11 +161,8 @@ export const updateLocation = (
     body: JSON.stringify(changes),
   });
 
-/* Workflow and audit reads for the dashboard (FRS 4.1). The server already
-   limits every list to the projects the caller can see. */
 const QUEUE_PAGE = 500;
 
-/** Every document in the workflow that the caller can see, all pages. */
 export async function listWorkflowQueue(): Promise<WorkflowItem[]> {
   const items: WorkflowItem[] = [];
   for (let offset = 0; ; offset += QUEUE_PAGE) {

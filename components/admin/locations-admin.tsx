@@ -20,7 +20,7 @@ type SortKey = "name" | "status";
  * is renamed or deactivated, never deleted: people who have it keep it. */
 export function LocationsAdmin() {
   const { mode, can } = useAuth();
-  const canManage = can("users.manage");
+  const canManage = can("master_data", "edit");
   const [entries, setEntries] = useState<ListEntry[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState("");

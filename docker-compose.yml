@@ -27,7 +27,6 @@ services:
       - ../idms-backend/.local/local-settings.env
     volumes:
       - ../idms-backend/storage/objects:/data/objects
-      - ../idms-backend/.local/extraction-profiles.json:/data/config/extraction-profiles.json:ro
     environment:
       # Containers reach the database as postgres:5432. Left empty, the app stops at startup
       # with "Missing required IDMS environment settings: DATABASE_URL".
@@ -37,8 +36,8 @@ services:
       IDMS_API_INTERNAL_URL: http://127.0.0.1:8000
       # ONLYOFFICE reaches the API through Next.js on the Docker network.
       ONLYOFFICE_URL: /onlyoffice
+      # Also builds the ONLYOFFICE save callback URL.
       ONLYOFFICE_API_INTERNAL_URL: http://web:9000
-      ONLYOFFICE_CALLBACK_URL: http://web:9000/api/v1/integrations/onlyoffice/callback
     restart: unless-stopped
     networks: [idms]
 

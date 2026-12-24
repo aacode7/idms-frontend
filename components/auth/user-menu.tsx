@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import { initials } from "../../lib/auth/api";
 import { useAuth } from "../../lib/auth/session";
-import { roleLabels } from "../../types/auth";
 
 /** The signed-in person's avatar and menu. Before the server has sign-in
  * it shows the same placeholder avatar as before. */
@@ -54,15 +53,15 @@ export function UserMenu({ avatarClassName }: { avatarClassName: string }) {
           <div className="user-menu-who">
             <strong>{user.name}</strong>
             <span>{user.email}</span>
-            <em>{roleLabels[user.role] ?? user.role}</em>
+            <em>{user.role}</em>
           </div>
-          {can("users.manage") && (
+          {can("roles_users", "view") && (
             <a role="menuitem" href="/admin/users">
               Manage users
             </a>
           )}
           <a role="menuitem" href="/account">
-            Account and password
+            My account
           </a>
           <button
             type="button"

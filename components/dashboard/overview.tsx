@@ -94,7 +94,7 @@ const dueParts: { key: DueState; color: string; icon: ReactNode }[] = [
 export function DashboardOverview() {
   const { user, mode } = useAuth();
   // Without sign-in on the server every widget shows (the server decides access).
-  const role: UserRole = mode === "enabled" && user ? user.role : "admin";
+  const role: UserRole = mode === "enabled" && user ? user.workflow_role : "admin";
   const widgets = useMemo(() => {
     const list = widgetsFor(role);
     return user ? list : list.filter((id) => id !== "my-queue");
@@ -227,7 +227,7 @@ export function DashboardOverview() {
             <h1>{firstName ? `Welcome back, ${firstName}` : "Dashboard"}</h1>
             <p className="insights-lead">
               {mode === "enabled" && user
-                ? `${roleLabels[user.role] ?? user.role} view · limited to your own projects and documents. Click any widget to open the matching document list.`
+                ? `${user.role} view · limited to your own projects and documents. Click any widget to open the matching document list.`
                 : "Click any widget to open the matching document list."}
             </p>
           </div>
@@ -545,7 +545,7 @@ export function DashboardOverview() {
                 columns: ["Role", "People"],
                 rows: ALL_ROLES.map((key) => [
                   roleLabels[key],
-                  (users.data ?? []).filter((person) => person.role === key)
+                  (users.data ?? []).filter((person) => person.workflow_role === key)
                     .length,
                 ]),
               })}
@@ -556,7 +556,7 @@ export function DashboardOverview() {
                   key,
                   label: roleLabels[key],
                   value: (users.data ?? []).filter(
-                    (person) => person.role === key,
+                    (person) => person.workflow_role === key,
                   ).length,
                   href: "/admin/users",
                 }))}

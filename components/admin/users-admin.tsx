@@ -4,20 +4,19 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import {
   ApiError,
   createUser,
+  listRoles,
   listUsers,
-  resendInvite,
-  sendPasswordReset,
-  unlockUser,
+  lookupUser,
   updateUser,
 } from "../../lib/auth/api";
-import { useAuth } from "../../lib/auth/session";
 import {
-  roleLabels,
-  userRoles,
-  type ManagedUser,
-  type UserRole,
-  type UserStatus,
-} from "../../types/auth";
+  listCompanies,
+  listLocations,
+  type Company,
+  type SimpleEntry,
+} from "../../lib/api/master-data";
+import { useAuth } from "../../lib/auth/session";
+import type { ManagedUser, Role, UserInput } from "../../types/auth";
 import {
   ConfirmDialog,
   errorText,
@@ -25,56 +24,71 @@ import {
   PageFrame,
 } from "./page-frame";
 
-const statusLabels: Record<UserStatus, string> = {
+type StatusFilter = "all" | "active" | "inactive" | "never";
+const filterLabels: Record<StatusFilter, string> = {
+  all: "All",
   active: "Active",
-  invited: "Invited",
-  locked: "Locked",
   inactive: "Deactivated",
+  never: "Not signed in yet",
 };
 
-type Editing = {
-  user: ManagedUser | null;
-  name: string;
-  email: string;
-  role: UserRole;
-};
-type Pending = {
-  kind: "deactivate" | "activate" | "reset" | "invite";
-  user: ManagedUser;
-} | null;
+type Editing = { user: ManagedUser | null } & UserInput;
+
+const toInput = (user: ManagedUser): UserInput => ({
+  email: user.email,
+  name: user.name,
+  role_id: user.role_id,
+  company_id: user.company_id,
+  location_id: user.location_id,
+  is_active: user.is_active,
+});
 
 export function UsersAdmin() {
   const { mode, user: me, can } = useAuth();
   const [users, setUsers] = useState<ManagedUser[]>([]);
+  const [roles, setRoles] = useState<Role[]>([]);
+  const [companies, setCompanies] = useState<Company[]>([]);
+  const [locations, setLocations] = useState<SimpleEntry[]>([]);
   const [state, setState] = useState<
-    "loading" | "ready" | "forbidden" | "unavailable" | "error"
+    "loading" | "ready" | "forbidden" | "error"
   >("loading");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<UserStatus | "all">("all");
-  const [menuUserId, setMenuUserId] = useState<string | null>(null);
+  const [filter, setFilter] = useState<StatusFilter>("all");
   const [editing, setEditing] = useState<Editing | null>(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
-  const [pending, setPending] = useState<Pending>(null);
+  const [lookupOn, setLookupOn] = useState(true);
+  const [lookingUp, setLookingUp] = useState(false);
+  const [pending, setPending] = useState<ManagedUser | null>(null);
   const [pendingBusy, setPendingBusy] = useState(false);
   const [pendingError, setPendingError] = useState("");
 
+  const canView = can("roles_users", "view");
+  const canCreate = can("roles_users", "create");
+  const canEdit = can("roles_users", "edit");
+
   useEffect(() => {
-    if (mode !== "enabled") {
-      setState("unavailable");
-      return;
-    }
-    if (!can("users.manage")) {
+    if (mode === "checking") return;
+    if (!canView) {
       setState("forbidden");
       return;
     }
     let cancelled = false;
-    listUsers()
-      .then((values) => {
+    Promise.all([
+      listUsers(),
+      listRoles(),
+      // Master data may be closed to this role; the form still works.
+      listCompanies().catch(() => [] as Company[]),
+      listLocations().catch(() => [] as SimpleEntry[]),
+    ])
+      .then(([people, roleList, companyList, locationList]) => {
         if (cancelled) return;
-        setUsers(values);
+        setUsers(people);
+        setRoles(roleList.roles);
+        setCompanies(companyList);
+        setLocations(locationList);
         setState("ready");
       })
       .catch((failure) => {
@@ -89,69 +103,127 @@ export function UsersAdmin() {
     return () => {
       cancelled = true;
     };
-  }, [mode, can]);
+  }, [mode, canView]);
+
+  const counts = useMemo(
+    () => ({
+      all: users.length,
+      active: users.filter((user) => user.is_active).length,
+      inactive: users.filter((user) => !user.is_active).length,
+      never: users.filter((user) => !user.sso_linked).length,
+    }),
+    [users],
+  );
 
   const visible = useMemo(() => {
     const text = search.trim().toLowerCase();
     return users
-      .filter((user) => statusFilter === "all" || user.status === statusFilter)
+      .filter((user) =>
+        filter === "all"
+          ? true
+          : filter === "active"
+            ? user.is_active
+            : filter === "inactive"
+              ? !user.is_active
+              : !user.sso_linked,
+      )
       .filter(
         (user) =>
           !text ||
           user.name.toLowerCase().includes(text) ||
-          user.email.toLowerCase().includes(text),
-      )
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }, [users, search, statusFilter]);
+          user.email.toLowerCase().includes(text) ||
+          user.role_name.toLowerCase().includes(text),
+      );
+  }, [users, search, filter]);
 
-  const counts = useMemo(() => {
-    const result: Record<UserStatus, number> = {
-      active: 0,
-      invited: 0,
-      locked: 0,
-      inactive: 0,
-    };
-    for (const user of users) result[user.status] += 1;
-    return result;
-  }, [users]);
+  const companyName = (id: string | null) =>
+    companies.find((company) => company.id === id)?.affiliate ?? "—";
+  const locationName = (id: string | null) =>
+    locations.find((location) => location.id === id)?.name ?? "—";
 
   const replace = (saved: ManagedUser) =>
-    setUsers((current) => {
-      const exists = current.some((user) => user.id === saved.id);
-      return exists
+    setUsers((current) =>
+      current.some((user) => user.id === saved.id)
         ? current.map((user) => (user.id === saved.id ? saved : user))
-        : [...current, saved];
-    });
+        : [...current, saved].sort((a, b) => a.name.localeCompare(b.name)),
+    );
+
+  const openEditor = (user: ManagedUser | null) => {
+    setFormError("");
+    const firstRole =
+      roles.find((role) => role.is_active && role.workflow_role === "editor") ??
+      roles.find((role) => role.is_active);
+    setEditing(
+      user
+        ? { user, ...toInput(user) }
+        : {
+            user: null,
+            email: "",
+            name: "",
+            role_id: firstRole?.id ?? "",
+            company_id: null,
+            location_id: null,
+            is_active: true,
+          },
+    );
+  };
+
+  async function lookup() {
+    if (!editing || !editing.email.includes("@")) {
+      setFormError("Type the work email first.");
+      return;
+    }
+    setLookingUp(true);
+    setFormError("");
+    try {
+      const found = await lookupUser(editing.email.trim());
+      setEditing({
+        ...editing,
+        name: found.name ?? editing.name,
+        email: found.email ?? editing.email,
+      });
+    } catch (failure) {
+      if (
+        failure instanceof ApiError &&
+        failure.status === 404 &&
+        /switched off/i.test(failure.message)
+      ) {
+        setLookupOn(false);
+      }
+      setFormError(errorText(failure, "The directory could not be searched."));
+    } finally {
+      setLookingUp(false);
+    }
+  }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!editing) return;
+    const { user, ...input } = editing;
+    const body: UserInput = {
+      ...input,
+      email: input.email.trim(),
+      name: input.name.trim(),
+    };
     setSaving(true);
     setFormError("");
     try {
-      if (editing.user) {
-        const saved = await updateUser(editing.user.id, {
-          name: editing.name.trim(),
-          role: editing.role,
-        });
+      if (user) {
+        const saved = await updateUser(user.id, body);
         replace(saved);
         setNotice(`${saved.name} was updated.`);
       } else {
-        const saved = await createUser({
-          name: editing.name.trim(),
-          email: editing.email.trim(),
-          role: editing.role,
-        });
+        const saved = await createUser(body);
         replace(saved);
         setNotice(
-          `${saved.name} was invited. They will get an email at ${saved.email} to set their password.`,
+          `${saved.name} was added. They can now sign in with Microsoft using ${saved.email}.`,
         );
       }
       setEditing(null);
     } catch (failure) {
       setFormError(
         failure instanceof ApiError && failure.status === 409
-          ? "A user with this email already exists."
+          ? "Someone with this email is already in IDMS."
           : errorText(failure, "The user could not be saved."),
       );
     } finally {
@@ -159,37 +231,21 @@ export function UsersAdmin() {
     }
   }
 
-  async function unlock(user: ManagedUser) {
-    setMenuUserId(null);
-    setError("");
-    try {
-      replace(await unlockUser(user.id));
-      setNotice(`${user.name} can sign in again.`);
-    } catch (failure) {
-      setError(errorText(failure, "The account could not be unlocked."));
-    }
-  }
-
-  async function runPending() {
+  async function toggleActive() {
     if (!pending) return;
     setPendingBusy(true);
     setPendingError("");
-    const { kind, user } = pending;
     try {
-      if (kind === "deactivate" || kind === "activate") {
-        replace(await updateUser(user.id, { is_active: kind === "activate" }));
-        setNotice(
-          kind === "activate"
-            ? `${user.name} was reactivated.`
-            : `${user.name} was deactivated and signed out everywhere.`,
-        );
-      } else if (kind === "reset") {
-        await sendPasswordReset(user.id);
-        setNotice(`A password reset link was sent to ${user.email}.`);
-      } else {
-        await resendInvite(user.id);
-        setNotice(`A new invitation was sent to ${user.email}.`);
-      }
+      const saved = await updateUser(pending.id, {
+        ...toInput(pending),
+        is_active: !pending.is_active,
+      });
+      replace(saved);
+      setNotice(
+        saved.is_active
+          ? `${saved.name} can sign in again.`
+          : `${saved.name} was deactivated and signed out at once.`,
+      );
       setPending(null);
     } catch (failure) {
       setPendingError(errorText(failure, "That did not work. Try again."));
@@ -198,77 +254,33 @@ export function UsersAdmin() {
     }
   }
 
-  const openEditor = (user: ManagedUser | null) => {
-    setMenuUserId(null);
-    setFormError("");
-    setEditing(
-      user
-        ? { user, name: user.name, email: user.email, role: user.role }
-        : { user: null, name: "", email: "", role: "editor" },
-    );
-  };
-
-  const pendingCopy =
-    pending &&
-    {
-      deactivate: {
-        title: `Deactivate ${pending.user.name}?`,
-        body: "They are signed out at once and can no longer sign in. Their projects, documents and history stay. You can reactivate them later.",
-        confirm: "Deactivate",
-        busy: "Deactivating…",
-        danger: true,
-      },
-      activate: {
-        title: `Reactivate ${pending.user.name}?`,
-        body: "They can sign in again with their existing password and see the projects they belong to.",
-        confirm: "Reactivate",
-        busy: "Reactivating…",
-        danger: false,
-      },
-      reset: {
-        title: `Send a password reset to ${pending.user.name}?`,
-        body: `An email with a one-time link goes to ${pending.user.email}. Their current password keeps working until they set a new one.`,
-        confirm: "Send reset link",
-        busy: "Sending…",
-        danger: false,
-      },
-      invite: {
-        title: `Resend the invitation to ${pending.user.name}?`,
-        body: `A new invitation goes to ${pending.user.email}. Earlier invitation links stop working.`,
-        confirm: "Resend invitation",
-        busy: "Sending…",
-        danger: false,
-      },
-    }[pending.kind];
+  const editingSelf = editing?.user?.id === me?.id;
+  const assignableRoles = roles.filter(
+    (role) => role.is_active || role.id === editing?.role_id,
+  );
 
   return (
     <PageFrame
       back={{ href: "/dashboard", label: "Dashboard" }}
       eyebrow="ADMIN"
       title="Users"
-      lead="Invite people, set their main role, and control who can sign in. Project roles are set on each project's Team page."
+      lead="Add people by their work email. They sign in with their company Microsoft account. Project roles are set on each project's Team page."
       actions={
-        state === "ready" ? (
+        state === "ready" && canCreate ? (
           <button
             type="button"
             className="admin-primary"
             onClick={() => openEditor(null)}
           >
-            ＋ Invite user
+            ＋ Add user
           </button>
         ) : undefined
       }
     >
       {state === "loading" && <p className="admin-muted">Loading users…</p>}
-      {state === "unavailable" && (
-        <p className="admin-notice">
-          User management becomes available when sign-in is switched on for this
-          server.
-        </p>
-      )}
       {state === "forbidden" && (
         <p className="admin-notice admin-notice-error" role="alert">
-          Only Admins can manage users.
+          Your role cannot see users.
         </p>
       )}
       {notice && (
@@ -288,22 +300,20 @@ export function UsersAdmin() {
             <input
               type="search"
               aria-label="Search users"
-              placeholder="Search by name or email"
+              placeholder="Search by name, email or role"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
             />
             <div className="admin-filters" role="group" aria-label="Status">
-              {(
-                ["all", "active", "invited", "locked", "inactive"] as const
-              ).map((value) => (
+              {(Object.keys(filterLabels) as StatusFilter[]).map((value) => (
                 <button
                   key={value}
                   type="button"
-                  aria-pressed={statusFilter === value}
-                  onClick={() => setStatusFilter(value)}
+                  aria-pressed={filter === value}
+                  onClick={() => setFilter(value)}
                 >
-                  {value === "all" ? "All" : statusLabels[value]}
-                  <span>{value === "all" ? users.length : counts[value]}</span>
+                  {filterLabels[value]}
+                  <span>{counts[value]}</span>
                 </button>
               ))}
             </div>
@@ -316,7 +326,9 @@ export function UsersAdmin() {
               <thead>
                 <tr>
                   <th scope="col">Name</th>
-                  <th scope="col">Main role</th>
+                  <th scope="col">Role</th>
+                  <th scope="col">Company</th>
+                  <th scope="col">Location</th>
                   <th scope="col">Status</th>
                   <th scope="col">Last sign-in</th>
                   <th scope="col">
@@ -335,105 +347,44 @@ export function UsersAdmin() {
                         <small>{user.email}</small>
                       </td>
                       <td>
-                        <span className="admin-role">
-                          {roleLabels[user.role] ?? user.role}
-                        </span>
+                        <span className="admin-role">{user.role_name}</span>
                       </td>
+                      <td>{companyName(user.company_id)}</td>
+                      <td>{locationName(user.location_id)}</td>
                       <td>
                         <span
-                          className={`admin-status admin-status-${user.status}`}
+                          className={`admin-status admin-status-${user.is_active ? "active" : "inactive"}`}
                         >
-                          {statusLabels[user.status] ?? user.status}
+                          {user.is_active ? "Active" : "Deactivated"}
                         </span>
                       </td>
                       <td className="admin-date">
-                        {user.status === "invited"
-                          ? "Not yet"
-                          : formatDateTime(user.last_login_at)}
+                        {user.sso_linked
+                          ? formatDateTime(user.last_login_at)
+                          : "Not signed in yet"}
                       </td>
                       <td className="admin-actions-cell">
-                        <button
-                          type="button"
-                          className="admin-menu-button"
-                          aria-label={`Actions for ${user.name}`}
-                          aria-expanded={menuUserId === user.id}
-                          onClick={() =>
-                            setMenuUserId((current) =>
-                              current === user.id ? null : user.id,
-                            )
-                          }
-                        >
-                          •••
-                        </button>
-                        {menuUserId === user.id && (
-                          <div className="admin-menu" role="menu">
+                        {canEdit && (
+                          <div className="admin-row-actions">
                             <button
                               type="button"
-                              role="menuitem"
+                              className="secondary"
                               onClick={() => openEditor(user)}
                             >
-                              Edit name and role
+                              Edit
                             </button>
-                            {user.status === "locked" && (
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={() => void unlock(user)}
-                              >
-                                Unlock account
-                              </button>
-                            )}
-                            {user.status === "invited" ? (
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={() => {
-                                  setMenuUserId(null);
-                                  setPendingError("");
-                                  setPending({ kind: "invite", user });
-                                }}
-                              >
-                                Resend invitation
-                              </button>
-                            ) : (
-                              user.status !== "inactive" && (
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  onClick={() => {
-                                    setMenuUserId(null);
-                                    setPendingError("");
-                                    setPending({ kind: "reset", user });
-                                  }}
-                                >
-                                  Send password reset
-                                </button>
-                              )
-                            )}
                             {!self && (
                               <button
                                 type="button"
-                                role="menuitem"
                                 className={
-                                  user.status === "inactive"
-                                    ? ""
-                                    : "admin-menu-danger"
+                                  user.is_active ? "danger-link" : "secondary"
                                 }
                                 onClick={() => {
-                                  setMenuUserId(null);
                                   setPendingError("");
-                                  setPending({
-                                    kind:
-                                      user.status === "inactive"
-                                        ? "activate"
-                                        : "deactivate",
-                                    user,
-                                  });
+                                  setPending(user);
                                 }}
                               >
-                                {user.status === "inactive"
-                                  ? "Reactivate"
-                                  : "Deactivate"}
+                                {user.is_active ? "Deactivate" : "Reactivate"}
                               </button>
                             )}
                           </div>
@@ -458,15 +409,45 @@ export function UsersAdmin() {
             onSubmit={save}
           >
             <h2 id="user-form-title">
-              {editing.user ? `Edit ${editing.user.name}` : "Invite a user"}
+              {editing.user ? `Edit ${editing.user.name}` : "Add a user"}
             </h2>
             {!editing.user && (
               <p>
-                They get an email with a link to set their own password. You
-                never see or choose it.
+                No email is sent. Once added, they sign in with their company
+                Microsoft account using this email.
               </p>
             )}
             <div className="admin-form">
+              <label htmlFor="user-email">Work email</label>
+              <div className="admin-inline">
+                <input
+                  id="user-email"
+                  type="email"
+                  value={editing.email}
+                  onChange={(event) =>
+                    setEditing({ ...editing, email: event.target.value })
+                  }
+                  disabled={Boolean(editing.user?.sso_linked)}
+                  required
+                  autoFocus={!editing.user}
+                />
+                {!editing.user && lookupOn && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={lookingUp}
+                    onClick={() => void lookup()}
+                  >
+                    {lookingUp ? "Looking up…" : "Look up in Microsoft"}
+                  </button>
+                )}
+              </div>
+              {editing.user?.sso_linked && (
+                <p className="admin-field-hint">
+                  They have signed in with Microsoft, so the email comes from
+                  their Microsoft account.
+                </p>
+              )}
               <label htmlFor="user-name">Full name</label>
               <input
                 id="user-name"
@@ -474,46 +455,89 @@ export function UsersAdmin() {
                 onChange={(event) =>
                   setEditing({ ...editing, name: event.target.value })
                 }
-                maxLength={120}
-                required
-                autoFocus
-              />
-              <label htmlFor="user-email">Work email</label>
-              <input
-                id="user-email"
-                type="email"
-                value={editing.email}
-                onChange={(event) =>
-                  setEditing({ ...editing, email: event.target.value })
-                }
-                disabled={Boolean(editing.user)}
+                maxLength={200}
                 required
               />
-              <label htmlFor="user-role">Main role</label>
+              <label htmlFor="user-role">Role</label>
               <select
                 id="user-role"
-                value={editing.role}
-                disabled={editing.user?.id === me?.id}
+                value={editing.role_id}
+                disabled={editingSelf}
                 onChange={(event) =>
-                  setEditing({
-                    ...editing,
-                    role: event.target.value as UserRole,
-                  })
+                  setEditing({ ...editing, role_id: event.target.value })
                 }
+                required
               >
-                {userRoles.map((role) => (
-                  <option key={role} value={role}>
-                    {roleLabels[role]}
+                {assignableRoles.map((role) => (
+                  <option key={role.id} value={role.id}>
+                    {role.name}
+                    {role.is_active ? "" : " (deactivated)"}
                   </option>
                 ))}
               </select>
-              <p className="admin-field-hint">
-                {editing.user?.id === me?.id
-                  ? "You cannot change your own role."
-                  : editing.role === "admin"
-                    ? "Admins manage users, projects and teams across IDMS."
-                    : "The default role. Each project can still give them a different role."}
-              </p>
+              {editingSelf && (
+                <p className="admin-field-hint">
+                  You cannot change your own role.
+                </p>
+              )}
+              <label htmlFor="user-company">Company</label>
+              <select
+                id="user-company"
+                value={editing.company_id ?? ""}
+                onChange={(event) =>
+                  setEditing({
+                    ...editing,
+                    company_id: event.target.value || null,
+                  })
+                }
+              >
+                <option value="">None</option>
+                {companies
+                  .filter(
+                    (company) =>
+                      company.is_active || company.id === editing.company_id,
+                  )
+                  .map((company) => (
+                    <option key={company.id} value={company.id}>
+                      {company.affiliate} ({company.code})
+                    </option>
+                  ))}
+              </select>
+              <label htmlFor="user-location">Location</label>
+              <select
+                id="user-location"
+                value={editing.location_id ?? ""}
+                onChange={(event) =>
+                  setEditing({
+                    ...editing,
+                    location_id: event.target.value || null,
+                  })
+                }
+              >
+                <option value="">None</option>
+                {locations
+                  .filter(
+                    (location) =>
+                      location.is_active ||
+                      location.id === editing.location_id,
+                  )
+                  .map((location) => (
+                    <option key={location.id} value={location.id}>
+                      {location.name}
+                    </option>
+                  ))}
+              </select>
+              <label className="admin-check">
+                <input
+                  type="checkbox"
+                  checked={editing.is_active}
+                  disabled={editingSelf}
+                  onChange={(event) =>
+                    setEditing({ ...editing, is_active: event.target.checked })
+                  }
+                />
+                Active (can sign in)
+              </label>
             </div>
             {formError && (
               <p className="delete-error" role="alert">
@@ -530,29 +554,33 @@ export function UsersAdmin() {
                 Cancel
               </button>
               <button className="admin-primary" disabled={saving}>
-                {saving
-                  ? "Saving…"
-                  : editing.user
-                    ? "Save changes"
-                    : "Send invitation"}
+                {saving ? "Saving…" : editing.user ? "Save changes" : "Add user"}
               </button>
             </div>
           </form>
         </div>
       )}
 
-      {pending && pendingCopy && (
+      {pending && (
         <ConfirmDialog
-          title={pendingCopy.title}
-          confirmLabel={pendingCopy.confirm}
-          busyLabel={pendingCopy.busy}
-          danger={pendingCopy.danger}
+          title={
+            pending.is_active
+              ? `Deactivate ${pending.name}?`
+              : `Reactivate ${pending.name}?`
+          }
+          confirmLabel={pending.is_active ? "Deactivate" : "Reactivate"}
+          busyLabel="Saving…"
+          danger={pending.is_active}
           busy={pendingBusy}
           error={pendingError}
           onCancel={() => setPending(null)}
-          onConfirm={() => void runPending()}
+          onConfirm={() => void toggleActive()}
         >
-          <p>{pendingCopy.body}</p>
+          <p>
+            {pending.is_active
+              ? "They are signed out at once and can no longer sign in. Their projects, documents and history stay."
+              : "They can sign in with Microsoft again and see the projects they belong to."}
+          </p>
         </ConfirmDialog>
       )}
     </PageFrame>

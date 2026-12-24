@@ -38,7 +38,7 @@ const steps = [
 
 export function Dashboard() {
   const { user, can } = useAuth();
-  const canCreate = can("projects.create");
+  const canCreate = can("projects", "create");
   const [projects, setProjects] = useState<Project[]>([]);
   const [showAll, setShowAll] = useState(false);
   const [name, setName] = useState("");

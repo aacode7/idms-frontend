@@ -2,23 +2,24 @@
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
+import { ApiError, listDirectory, listRoles } from "../../lib/auth/api";
+import { getProject } from "../../lib/api/projects";
 import {
-  ApiError,
   listMembers,
   removeMember,
-  searchDirectory,
   setMember,
-} from "../../lib/auth/api";
-import { getProject } from "../../lib/api/projects";
+  type ProjectMember,
+} from "../../lib/api/team";
 import { useAuth } from "../../lib/auth/session";
 import {
   projectRoles,
-  roleLabels,
   type DirectoryUser,
-  type ProjectMember,
   type ProjectRole,
+  type Role,
 } from "../../types/auth";
-import { projectCan, type Project } from "../../types/contracts";
+import type { Project } from "../../types/contracts";
+
+type RoleChoice = Pick<Role, "id" | "name" | "workflow_role">;
 import { ConfirmDialog, errorText, PageFrame } from "../admin/page-frame";
 
 const roleHelp: Record<ProjectRole, string> = {
@@ -30,9 +31,11 @@ const roleHelp: Record<ProjectRole, string> = {
 
 export function ProjectTeam() {
   const { projectId } = useParams<{ projectId: string }>();
-  const { mode, user } = useAuth();
+  const { mode, user, can } = useAuth();
   const [project, setProject] = useState<Project | null>(null);
   const [members, setMembers] = useState<ProjectMember[]>([]);
+  const [roles, setRoles] = useState<RoleChoice[]>([]);
+  const [directory, setDirectory] = useState<DirectoryUser[]>([]);
   const [state, setState] = useState<
     "loading" | "ready" | "unavailable" | "error"
   >("loading");
@@ -45,19 +48,57 @@ export function ProjectTeam() {
 
   // Add-member form
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<DirectoryUser[]>([]);
-  const [searching, setSearching] = useState(false);
   const [picked, setPicked] = useState<DirectoryUser | null>(null);
-  const [newRole, setNewRole] = useState<ProjectRole>("editor");
+  const [newRole, setNewRole] = useState("");
   const [adding, setAdding] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([getProject(projectId), listMembers(projectId)])
-      .then(([loadedProject, loadedMembers]) => {
+    Promise.all([
+      getProject(projectId),
+      listMembers(projectId),
+      // The role list is open to roles that manage users. Others choose
+      // among the roles already used on this project.
+      listRoles()
+        .then((value) => value.roles)
+        .catch(() => null),
+      listDirectory().catch(() => [] as DirectoryUser[]),
+    ])
+      .then(([loadedProject, loadedMembers, loadedRoles, people]) => {
         if (cancelled) return;
         setProject(loadedProject);
         setMembers(loadedMembers);
+        setDirectory(people);
+        const choices: RoleChoice[] = loadedRoles
+          ? loadedRoles.filter(
+              (role) => role.is_active && role.workflow_role !== "admin",
+            )
+          : [
+              ...new Map(
+                loadedMembers.map((member) => [
+                  member.role_id,
+                  {
+                    id: member.role_id,
+                    name: member.role_name,
+                    workflow_role: member.workflow_role,
+                  },
+                ]),
+              ).values(),
+            ];
+        setRoles(
+          choices.sort(
+            (a, b) =>
+              projectRoles.indexOf(a.workflow_role as ProjectRole) -
+                projectRoles.indexOf(b.workflow_role as ProjectRole) ||
+              a.name.localeCompare(b.name),
+          ),
+        );
+        setNewRole(
+          (
+            choices.find((role) => role.workflow_role === "editor") ??
+            choices[0]
+          )?.id ?? "",
+        );
         setState("ready");
       })
       .catch((failure) => {
@@ -75,39 +116,24 @@ export function ProjectTeam() {
     };
   }, [projectId, mode]);
 
-  const canManage =
-    mode === "enabled" && projectCan(project, "project.team.manage");
+  const canManage = can("project_team", "edit", projectId);
   const memberIds = useMemo(
-    () => new Set(members.map((member) => member.user.id)),
+    () => new Set(members.map((member) => member.user_id)),
     [members],
   );
-
-  useEffect(() => {
-    if (!canManage || picked) return;
-    const text = query.trim();
-    if (text.length < 2) {
-      setResults([]);
-      return;
-    }
-    let cancelled = false;
-    setSearching(true);
-    const timer = setTimeout(() => {
-      searchDirectory(text)
-        .then((found) => {
-          if (!cancelled) setResults(found);
-        })
-        .catch(() => {
-          if (!cancelled) setResults([]);
-        })
-        .finally(() => {
-          if (!cancelled) setSearching(false);
-        });
-    }, 250);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [query, canManage, picked]);
+  const roleName = (id: string) =>
+    roles.find((role) => role.id === id)?.name ?? "the chosen role";
+  const results = useMemo(() => {
+    const text = query.trim().toLowerCase();
+    if (text.length < 2) return [];
+    return directory
+      .filter(
+        (person) =>
+          person.name.toLowerCase().includes(text) ||
+          person.email.toLowerCase().includes(text),
+      )
+      .slice(0, 12);
+  }, [directory, query]);
 
   async function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -116,15 +142,10 @@ export function ProjectTeam() {
     setError("");
     setNotice("");
     try {
-      const member = await setMember(projectId, picked.id, newRole);
-      setMembers((current) => [
-        ...current.filter((item) => item.user.id !== member.user.id),
-        member,
-      ]);
-      setNotice(`${picked.name} was added as ${roleLabels[newRole]}.`);
+      setMembers(await setMember(projectId, picked.id, newRole));
+      setNotice(`${picked.name} was added as ${roleName(newRole)}.`);
       setPicked(null);
       setQuery("");
-      setResults([]);
     } catch (failure) {
       setError(errorText(failure, "The member could not be added."));
     } finally {
@@ -132,16 +153,13 @@ export function ProjectTeam() {
     }
   }
 
-  async function changeRole(member: ProjectMember, role: ProjectRole) {
-    setSavingUserId(member.user.id);
+  async function changeRole(member: ProjectMember, roleId: string) {
+    setSavingUserId(member.user_id);
     setError("");
     setNotice("");
     try {
-      const saved = await setMember(projectId, member.user.id, role);
-      setMembers((current) =>
-        current.map((item) => (item.user.id === saved.user.id ? saved : item)),
-      );
-      setNotice(`${member.user.name} is now ${roleLabels[role]}.`);
+      setMembers(await setMember(projectId, member.user_id, roleId));
+      setNotice(`${member.name} is now ${roleName(roleId)}.`);
     } catch (failure) {
       setError(errorText(failure, "The role could not be changed."));
     } finally {
@@ -154,12 +172,12 @@ export function ProjectTeam() {
     setRemoving(true);
     setRemoveError("");
     try {
-      await removeMember(projectId, toRemove.user.id);
+      await removeMember(projectId, toRemove.user_id);
       setMembers((current) =>
-        current.filter((item) => item.user.id !== toRemove.user.id),
+        current.filter((item) => item.user_id !== toRemove.user_id),
       );
-      setNotice(`${toRemove.user.name} was removed from the project.`);
-      const removedSelf = toRemove.user.id === user?.id;
+      setNotice(`${toRemove.name} was removed from the project.`);
+      const removedSelf = toRemove.user_id === user?.id;
       setToRemove(null);
       if (removedSelf) window.location.assign("/dashboard");
     } catch (failure) {
@@ -171,8 +189,9 @@ export function ProjectTeam() {
 
   const sorted = [...members].sort(
     (a, b) =>
-      projectRoles.indexOf(a.role) - projectRoles.indexOf(b.role) ||
-      a.user.name.localeCompare(b.user.name),
+      projectRoles.indexOf(a.workflow_role as ProjectRole) -
+        projectRoles.indexOf(b.workflow_role as ProjectRole) ||
+      a.name.localeCompare(b.name),
   );
 
   return (
@@ -239,12 +258,9 @@ export function ProjectTeam() {
                   role="listbox"
                   aria-label="Matching people"
                 >
-                  {searching && (
-                    <li className="team-results-note">Searching…</li>
-                  )}
-                  {!searching && results.length === 0 && (
+                  {results.length === 0 && (
                     <li className="team-results-note">
-                      No active user matches. Admins can invite new users.
+                      No active user matches. An Admin can add new users.
                     </li>
                   )}
                   {results.map((person) => {
@@ -273,22 +289,36 @@ export function ProjectTeam() {
               <select
                 id="member-role"
                 value={newRole}
-                onChange={(event) =>
-                  setNewRole(event.target.value as ProjectRole)
-                }
+                onChange={(event) => setNewRole(event.target.value)}
               >
-                {projectRoles.map((role) => (
-                  <option key={role} value={role}>
-                    {roleLabels[role]}
+                {roles.map((role) => (
+                  <option key={role.id} value={role.id}>
+                    {role.name}
                   </option>
                 ))}
               </select>
             </div>
-            <button className="admin-primary" disabled={!picked || adding}>
+            <button
+              className="admin-primary"
+              disabled={!picked || !newRole || adding}
+            >
               {adding ? "Adding…" : "Add to project"}
             </button>
           </div>
-          <p className="admin-muted team-role-help">{roleHelp[newRole]}.</p>
+          {roleHelp[
+            roles.find((role) => role.id === newRole)
+              ?.workflow_role as ProjectRole
+          ] && (
+            <p className="admin-muted team-role-help">
+              {
+                roleHelp[
+                  roles.find((role) => role.id === newRole)
+                    ?.workflow_role as ProjectRole
+                ]
+              }
+              .
+            </p>
+          )}
         </form>
       )}
 
@@ -318,37 +348,42 @@ export function ProjectTeam() {
               </thead>
               <tbody>
                 {sorted.map((member) => (
-                  <tr key={member.user.id}>
+                  <tr key={member.user_id}>
                     <td>
-                      <strong>{member.user.name}</strong>
-                      {member.user.id === user?.id && (
+                      <strong>{member.name}</strong>
+                      {member.user_id === user?.id && (
                         <span className="admin-you">You</span>
                       )}
-                      <small>{member.user.email}</small>
+                      {!member.is_active && (
+                        <span className="admin-status admin-status-inactive">
+                          Deactivated
+                        </span>
+                      )}
+                      <small>{member.email}</small>
                     </td>
                     <td>
                       {canManage ? (
                         <select
-                          aria-label={`Project role for ${member.user.name}`}
-                          value={member.role}
-                          disabled={savingUserId === member.user.id}
+                          aria-label={`Project role for ${member.name}`}
+                          value={member.role_id}
+                          disabled={savingUserId === member.user_id}
                           onChange={(event) =>
-                            void changeRole(
-                              member,
-                              event.target.value as ProjectRole,
-                            )
+                            void changeRole(member, event.target.value)
                           }
                         >
-                          {projectRoles.map((role) => (
-                            <option key={role} value={role}>
-                              {roleLabels[role]}
+                          {!roles.some((role) => role.id === member.role_id) && (
+                            <option value={member.role_id}>
+                              {member.role_name}
+                            </option>
+                          )}
+                          {roles.map((role) => (
+                            <option key={role.id} value={role.id}>
+                              {role.name}
                             </option>
                           ))}
                         </select>
                       ) : (
-                        <span className="admin-role">
-                          {roleLabels[member.role]}
-                        </span>
+                        <span className="admin-role">{member.role_name}</span>
                       )}
                     </td>
                     {canManage && (
@@ -375,7 +410,7 @@ export function ProjectTeam() {
 
       {toRemove && (
         <ConfirmDialog
-          title={`Remove ${toRemove.user.name}?`}
+          title={`Remove ${toRemove.name}?`}
           confirmLabel="Remove from project"
           busyLabel="Removing…"
           danger
@@ -385,9 +420,9 @@ export function ProjectTeam() {
           onConfirm={() => void confirmRemove()}
         >
           <p>
-            {toRemove.user.id === user?.id
+            {toRemove.user_id === user?.id
               ? "You are removing yourself. You will lose access to this project."
-              : `${toRemove.user.name} will no longer see this project or its documents. Their past work and versions stay.`}
+              : `${toRemove.name} will no longer see this project or its documents. Their past work and versions stay.`}
           </p>
         </ConfirmDialog>
       )}

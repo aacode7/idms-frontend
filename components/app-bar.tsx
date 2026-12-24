@@ -29,7 +29,7 @@ export function AppBar({ children }: { children?: ReactNode }) {
       active: path.startsWith("/document-merges"),
       icon: navIcons.merge,
     },
-    ...(mode === "enabled" && can("users.manage")
+    ...(mode === "enabled" && can("roles_users", "view")
       ? [
           {
             href: "/admin/users",
@@ -40,8 +40,8 @@ export function AppBar({ children }: { children?: ReactNode }) {
         ]
       : []),
   ];
-  // Master data (FRS 3.3) is managed by Admins; the server allows no one else.
-  const masterLinks = can("users.manage")
+  // Master data (FRS 3.3): shown to roles that may see it.
+  const masterLinks = can("master_data", "view")
     ? [
         {
           href: "/locations",
