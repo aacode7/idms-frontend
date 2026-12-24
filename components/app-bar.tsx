@@ -40,6 +40,17 @@ export function AppBar({ children }: { children?: ReactNode }) {
         link("/master-data/revision-patterns", "Revision Pattern", navIcons.revision),
       ]
     : [];
+  const setupLinks = [
+    ...(can("templates", "view")
+      ? [
+          link("/admin/templates", "Source templates", navIcons.template),
+          link("/admin/mappings", "Document mappings", navIcons.mapping),
+        ]
+      : []),
+    ...(can("cover_sheets", "view")
+      ? [link("/admin/cover-sheets", "Cover sheets", navIcons.cover)]
+      : []),
+  ];
   const adminLinks = [
     ...(can("roles_users", "view")
       ? [
@@ -62,6 +73,7 @@ export function AppBar({ children }: { children?: ReactNode }) {
       ],
     },
     { label: "Master data", links: masterLinks },
+    { label: "Document setup", links: setupLinks },
     { label: "Admin", links: adminLinks },
   ];
   return (

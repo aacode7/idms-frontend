@@ -1,6 +1,7 @@
 // Cover sheets (FRS 3.4). A project uses the generic one, its own, or none.
 
-import { get } from "./client";
+import { del, get, put, upload } from "./client";
+import type { ViewerConfig } from "./office";
 
 export type CoverSheetKind = "generic" | "project";
 
@@ -27,3 +28,29 @@ export const listCoverSheets = (
     customer_type_id: filters.customer_type_id,
     active: filters.active === undefined ? undefined : String(filters.active),
   });
+
+export type CoverSheetInput = {
+  name: string;
+  customer_type_id: string | null;
+  is_active: boolean;
+};
+
+export const uploadCoverSheet = (
+  file: File,
+  body: { name: string; kind: CoverSheetKind; customer_type_id?: string | null },
+) =>
+  upload<CoverSheet>("/cover-sheets", file, {
+    name: body.name,
+    kind: body.kind,
+    ...(body.customer_type_id ? { customer_type_id: body.customer_type_id } : {}),
+  });
+export const replaceCoverFile = (id: string, file: File) =>
+  upload<CoverSheet>(`/cover-sheets/${id}/file`, file);
+export const updateCoverSheet = (id: string, body: CoverSheetInput) =>
+  put<CoverSheet>(`/cover-sheets/${id}`, body);
+export const deleteCoverSheet = (id: string) => del(`/cover-sheets/${id}`);
+/** The placeholder names IDMS fills, such as {{Project Name}}. */
+export const listPlaceholders = () => get<string[]>("/cover-sheets/placeholders");
+/** With a project, the preview has that project's values filled in. */
+export const previewCoverSheet = (id: string, projectId?: string) =>
+  get<ViewerConfig>(`/cover-sheets/${id}/preview`, { project_id: projectId });

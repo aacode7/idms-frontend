@@ -26,16 +26,6 @@ type EditableSection = {
   block_index: number;
 };
 
-declare global {
-  interface Window {
-    DocsAPI?: {
-      DocEditor: new (
-        id: string,
-        config: object,
-      ) => { destroyEditor?: () => void };
-    };
-  }
-}
 
 type FieldPolicy = {
   count: number;

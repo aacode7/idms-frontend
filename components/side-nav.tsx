@@ -101,6 +101,26 @@ export const navIcons = {
       <path d="M12 2v3M12 19v3M4.9 4.9 7 7M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1" />
     </>,
   ),
+  template: svg(
+    <>
+      <path d="M6 3h8l4 4v14H6z" />
+      <path d="M14 3v4h4M9 12h6M9 16h6" />
+    </>,
+  ),
+  mapping: svg(
+    <>
+      <rect x="3" y="4" width="6" height="5" rx="1" />
+      <rect x="15" y="4" width="6" height="5" rx="1" />
+      <rect x="15" y="15" width="6" height="5" rx="1" />
+      <path d="M9 6.5h6M18 9v6" />
+    </>,
+  ),
+  cover: svg(
+    <>
+      <rect x="5" y="3" width="14" height="18" rx="1.5" />
+      <path d="M8 8h8M8 12h5" />
+    </>,
+  ),
   collapse: svg(<path d="m14.5 6-6 6 6 6" />),
   expand: svg(<path d="m9.5 6 6 6-6 6" />),
   account: svg(
