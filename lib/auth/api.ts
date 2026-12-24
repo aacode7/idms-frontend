@@ -14,13 +14,6 @@ import type {
   RoleInput,
   UserInput,
 } from "../../types/auth";
-import type {
-  AuditEventPage,
-  ListEntry,
-  WorkflowItem,
-  WorkflowPage,
-  WorkflowTransition,
-} from "../../types/workflow";
 
 export { ApiError, apiUrl } from "../api/client";
 
@@ -146,35 +139,3 @@ export function initials(name: string, email: string): string {
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return email.slice(0, 2).toUpperCase();
 }
-
-/* ---------- Kept until their parts move to the v2 API ---------- */
-
-export const listLocations = () => send<ListEntry[]>("/locations");
-export const createLocation = (name: string) =>
-  post<ListEntry>("/locations", { name });
-export const updateLocation = (
-  id: string,
-  changes: { name?: string; is_active?: boolean },
-) =>
-  send<ListEntry>(`/locations/${id}`, {
-    method: "PATCH",
-    body: JSON.stringify(changes),
-  });
-
-const QUEUE_PAGE = 500;
-
-export async function listWorkflowQueue(): Promise<WorkflowItem[]> {
-  const items: WorkflowItem[] = [];
-  for (let offset = 0; ; offset += QUEUE_PAGE) {
-    const page = await send<WorkflowPage>(
-      `/workflow/queue?sort=updated&limit=${QUEUE_PAGE}&offset=${offset}`,
-    );
-    items.push(...page.items);
-    if (page.items.length < QUEUE_PAGE || items.length >= page.total) break;
-  }
-  return items;
-}
-export const getWorkflowHistory = (documentId: string) =>
-  send<WorkflowTransition[]>(`/documents/${documentId}/workflow/history`);
-export const listAuditEvents = (limit = 20) =>
-  send<AuditEventPage>(`/audit?limit=${limit}`);
