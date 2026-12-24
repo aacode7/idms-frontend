@@ -60,6 +60,8 @@ async function mockApi(page: Page, role: Role, stage: keyof typeof stages) {
         { action: "send_for_review", from_stage: "editing", to_stage: "review", revision: "A", actor: "Ravi Kumar", from_user: "Ravi Kumar", to_user: "Mia Chen", reason: "Ready", occurred_at: now },
         { action: "create", from_stage: null, to_stage: "editing", revision: "A", actor: "Priya PM", from_user: null, to_user: "Ravi Kumar", reason: null, occurred_at: now },
       ]);
+    if (path === "/documents/d1/audit")
+      return json([{ id: 7, occurred_at: now, actor_id: "u-ed", actor: "Ravi Kumar", action: "set_numbers", entity_type: "document", entity_id: "d1", project_id: "p1", document_id: "d1", details: { yokogawa_number: "YK-1" }, ip: null }]);
     if (path === "/documents/d1/comments" && method === "GET") return json(comments);
     if (path === "/documents/d1/comments" && method === "POST") {
       const created = comment(`c${comments.length + 1}`, { author_id: ids[role], author: person(role).name, body: body.body, severity: body.severity ?? null, section_id: body.section_id ?? null, parent_id: body.parent_id ?? null, mentions: body.mention_ids.map((id: string) => ({ user_id: id, name: members.find((m) => m.user_id === id)?.name })) });
@@ -232,4 +234,12 @@ test("the queues show waiting time, comments and lateness", async ({ page }) => 
   await page.getByRole("button", { name: "Editing 1" }).click();
   await expect(page.getByRole("table", { name: "Pending workflow" }).getByRole("row")).toHaveCount(2);
   await expect(page.getByRole("table", { name: "Pending workflow" })).toContainText("Cable Schedule");
+});
+
+test("the activity tab lists what was recorded on the document", async ({ page }) => {
+  await mockApi(page, "editor", "editing");
+  await page.goto("/documents/d1");
+  await page.getByRole("tab", { name: "Activity" }).click();
+  await expect(page.getByRole("table", { name: "Document activity" })).toContainText("Set numbers");
+  await expect(page.getByRole("table", { name: "Document activity" })).toContainText("Yokogawa number: YK-1");
 });

@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { errorText } from "../../lib/api/client";
 import type { DocumentDetail, DocumentRow } from "../../lib/api/documents";
+import { documentAudit, type AuditRow } from "../../lib/api/insights";
 import { listMembers, type ProjectMember } from "../../lib/api/team";
 import {
   actionLabels,
@@ -267,5 +268,56 @@ export function HistoryPanel({ document }: { document: DocumentDetail }) {
         </li>
       ))}
     </ol>
+  );
+}
+
+const words = (value: string) => value.replace(/_/g, " ").replace(/^./, (first) => first.toUpperCase());
+
+/** Every recorded change to this document, newest first (FRS 3.10). */
+export function ActivityPanel({ document }: { document: DocumentDetail }) {
+  const [rows, setRows] = useState<AuditRow[] | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    documentAudit(document.id)
+      .then(setRows)
+      .catch((failure) => setError(errorText(failure, "The activity could not be loaded.")));
+  }, [document.id, document.updated_at]);
+
+  if (error)
+    return (
+      <p className="admin-notice admin-notice-error" role="alert">
+        {error}
+      </p>
+    );
+  if (!rows) return <p className="admin-muted">Loading the activity…</p>;
+  if (!rows.length) return <p className="loc-empty">Nothing has been recorded yet.</p>;
+  return (
+    <div className="loc-table-wrap">
+      <table className="loc-table projects-table insight-table" aria-label="Document activity">
+        <thead>
+          <tr>
+            <th>Time</th>
+            <th>User</th>
+            <th>Action</th>
+            <th>Details</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.id}>
+              <td>{timeText(row.occurred_at)}</td>
+              <td>{row.actor ?? "System"}</td>
+              <td>{actionLabels[row.action] ?? words(row.action)}</td>
+              <td className="insight-details">
+                {Object.entries(row.details ?? {})
+                  .filter(([, value]) => value !== null && value !== "" && typeof value !== "object")
+                  .map(([key, value]) => `${words(key)}: ${String(value)}`)
+                  .join(" · ")}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
