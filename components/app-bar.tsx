@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { useAuth } from "../lib/auth/session";
 import { UserMenu } from "./auth/user-menu";
+import { GlobalSearch, NotificationBell } from "./app-bar-tools";
 import { SideNav, navIcons, type NavGroup } from "./side-nav";
 
 /** The one top bar used by every workspace page except the editor. */
@@ -20,7 +21,7 @@ export function AppBar({ children }: { children?: ReactNode }) {
     {
       href: "/overview",
       label: "Dashboard",
-      active: path.startsWith("/overview") || path === "/documents",
+      active: path.startsWith("/overview"),
       icon: navIcons.dashboard,
     },
   ];
@@ -59,7 +60,10 @@ export function AppBar({ children }: { children?: ReactNode }) {
         ]
       : []),
     ...(can("audit_settings", "view")
-      ? [link("/admin/settings", "Settings", navIcons.settings)]
+      ? [
+          link("/admin/audit", "Audit log", navIcons.audit),
+          link("/admin/settings", "Settings", navIcons.settings),
+        ]
       : []),
   ];
   // Workflow lists (FRS 3.8): queues only for people who hold that role.
@@ -88,6 +92,9 @@ export function AppBar({ children }: { children?: ReactNode }) {
       label: "Workspace",
       links: [
         ...links,
+        ...(can("reports", "view")
+          ? [link("/reports", "Reports", navIcons.report)]
+          : []),
         ...(mode === "enabled" && user
           ? [link("/account", "My account", navIcons.account)]
           : []),
@@ -131,6 +138,8 @@ export function AppBar({ children }: { children?: ReactNode }) {
           Intelligent Document Management System
         </span>
         <div className="app-bar-tools">
+          <GlobalSearch />
+          <NotificationBell />
           {children}
           <UserMenu avatarClassName="app-bar-avatar" />
         </div>

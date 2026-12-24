@@ -108,6 +108,11 @@ const tabs: { key: MyWorkTab; label: string; empty: string }[] = [
 /** The documents waiting for the signed-in person (FRS 3.8). */
 export function MyWork() {
   const [tab, setTab] = useState<MyWorkTab>("assigned");
+  // The dashboard links here with ?tab=overdue or ?tab=due_week.
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get("tab");
+    if (tabs.some((item) => item.key === wanted)) setTab(wanted as MyWorkTab);
+  }, []);
   const { rows, error } = useRows(() => myWork(tab), [tab]);
   const current = tabs.find((item) => item.key === tab)!;
   return (

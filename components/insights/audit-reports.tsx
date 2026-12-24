@@ -1,0 +1,326 @@
+"use client";
+
+import { FormEvent, useEffect, useState } from "react";
+import { errorText } from "../../lib/api/client";
+import {
+  auditPageSize,
+  exportAuditUrl,
+  reportFileUrl,
+  reportNames,
+  runReport,
+  searchAudit,
+  type AuditFilters,
+  type AuditRow,
+  type Report,
+  type ReportFilters,
+  type ReportName,
+} from "../../lib/api/insights";
+import { listCustomerTypes } from "../../lib/api/master-data";
+import { listProjects, type Project } from "../../lib/api/projects";
+import { useAuth } from "../../lib/auth/session";
+import { PageFrame } from "../admin/page-frame";
+import { dayText, timeText } from "../documents/doc-ui";
+
+function useProjects() {
+  const { mode } = useAuth();
+  const [projects, setProjects] = useState<Project[]>([]);
+  useEffect(() => {
+    if (mode !== "checking") listProjects().then(setProjects).catch(() => setProjects([]));
+  }, [mode]);
+  return projects;
+}
+
+const words = (value: string) => value.replace(/_/g, " ").replace(/^./, (first) => first.toUpperCase());
+
+function detailText(details: Record<string, unknown> | null) {
+  if (!details) return "";
+  return Object.entries(details)
+    .filter(([, value]) => value !== null && value !== "" && typeof value !== "object")
+    .map(([key, value]) => `${words(key)}: ${String(value)}`)
+    .join(" · ");
+}
+
+/** Who did what, when (FRS 3.10). Project Managers see their projects. */
+export function AuditLog() {
+  const projects = useProjects();
+  const [draft, setDraft] = useState<AuditFilters>({});
+  const [filters, setFilters] = useState<AuditFilters>({});
+  const [rows, setRows] = useState<AuditRow[] | null>(null);
+  const [more, setMore] = useState(false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const { mode } = useAuth();
+  const projectName = (id: string | null) => projects.find((project) => project.id === id)?.name ?? "";
+
+  const load = async (next: AuditFilters, offset: number) => {
+    setBusy(true);
+    setError("");
+    try {
+      const page = await searchAudit(next, offset);
+      setRows((current) => (offset ? [...(current ?? []), ...page] : page));
+      setMore(page.length === auditPageSize);
+    } catch (failure) {
+      setError(errorText(failure, "The audit log could not be loaded."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (mode !== "checking") void load(filters, 0);
+  }, [mode, filters]);
+
+  const apply = (event: FormEvent) => {
+    event.preventDefault();
+    setFilters(Object.fromEntries(Object.entries(draft).filter(([, value]) => value)) as AuditFilters);
+  };
+  const set = (patch: Partial<AuditFilters>) => setDraft((current) => ({ ...current, ...patch }));
+
+  return (
+    <PageFrame
+      back={{ href: "/dashboard", label: "Home" }}
+      eyebrow="ADMIN"
+      title="Audit log"
+      lead="Every change in IDMS, newest first."
+      actions={
+        <a className="button secondary" href={exportAuditUrl(filters)}>
+          Export to Excel
+        </a>
+      }
+    >
+      <section className="admin-card">
+        <form className="settings-inline insight-filters" onSubmit={apply} aria-label="Filter the audit log">
+          <label>
+            Project
+            <select aria-label="Project" value={draft.project_id ?? ""} onChange={(event) => set({ project_id: event.target.value })}>
+              <option value="">All projects</option>
+              {projects.map((project) => (
+                <option key={project.id} value={project.id}>
+                  {project.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Action
+            <input aria-label="Action" value={draft.action ?? ""} onChange={(event) => set({ action: event.target.value.trim() })} placeholder="e.g. send_for_review" />
+          </label>
+          <label>
+            From
+            <input aria-label="From" type="date" value={draft.date_from ?? ""} onChange={(event) => set({ date_from: event.target.value })} />
+          </label>
+          <label>
+            To
+            <input aria-label="To" type="date" value={draft.date_to ?? ""} onChange={(event) => set({ date_to: event.target.value })} />
+          </label>
+          <button className="admin-primary" disabled={busy}>
+            Apply
+          </button>
+        </form>
+        {error && (
+          <p className="admin-notice admin-notice-error" role="alert">
+            {error}
+          </p>
+        )}
+        {!rows && !error && <p className="admin-muted">Loading…</p>}
+        {rows && rows.length === 0 && <p className="loc-empty">Nothing was recorded for these filters.</p>}
+        {rows && rows.length > 0 && (
+          <div className="loc-table-wrap">
+            <table className="loc-table projects-table insight-table" aria-label="Audit log">
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>User</th>
+                  <th>Action</th>
+                  <th>Item</th>
+                  <th>Details</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={row.id}>
+                    <td>{timeText(row.occurred_at)}</td>
+                    <td>{row.actor ?? "System"}</td>
+                    <td>{words(row.action)}</td>
+                    <td>
+                      {row.document_id ? (
+                        <a href={`/documents/${row.document_id}`}>{words(row.entity_type)}</a>
+                      ) : row.project_id && row.entity_type === "project" ? (
+                        <a href={`/projects/${row.project_id}`}>{projectName(row.project_id) || "Project"}</a>
+                      ) : (
+                        words(row.entity_type)
+                      )}
+                      {row.project_id && row.entity_type !== "project" && <small className="project-sub">{projectName(row.project_id)}</small>}
+                    </td>
+                    <td className="insight-details">{detailText(row.details)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {more && (
+          <button type="button" className="secondary insight-more" disabled={busy} onClick={() => void load(filters, rows?.length ?? 0)}>
+            {busy ? "Loading…" : "Show more"}
+          </button>
+        )}
+      </section>
+    </PageFrame>
+  );
+}
+
+function cellText(value: unknown) {
+  if (value === null || value === undefined || value === "") return "—";
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}/.test(value)) return value.length > 10 ? timeText(value) : dayText(value);
+  return String(value);
+}
+
+/** The four standard reports, on screen or as Excel or PDF (FRS 3.10). */
+export function Reports() {
+  const projects = useProjects();
+  const { mode } = useAuth();
+  const [customerTypes, setCustomerTypes] = useState<{ id: string; name: string }[]>([]);
+  const [name, setName] = useState<ReportName>("document-status");
+  const [draft, setDraft] = useState<ReportFilters>({});
+  const [filters, setFilters] = useState<ReportFilters>({});
+  const [report, setReport] = useState<Report | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    listCustomerTypes(true)
+      .then((rows) => setCustomerTypes(rows as { id: string; name: string }[]))
+      .catch(() => setCustomerTypes([]));
+  }, []);
+
+  useEffect(() => {
+    if (mode === "checking") return;
+    let cancelled = false;
+    setReport(null);
+    setError("");
+    runReport(name, filters)
+      .then((value) => !cancelled && setReport(value))
+      .catch((failure) => !cancelled && setError(errorText(failure, "The report could not be run.")));
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, name, filters]);
+
+  const set = (patch: Partial<ReportFilters>) => setDraft((current) => ({ ...current, ...patch }));
+  const current = reportNames.find((item) => item.key === name)!;
+
+  return (
+    <PageFrame
+      back={{ href: "/dashboard", label: "Home" }}
+      eyebrow="REPORTS"
+      title="Reports"
+      lead={current.text}
+      actions={
+        <>
+          <a className="button secondary" href={reportFileUrl(name, filters, "xlsx")}>
+            Download Excel
+          </a>
+          <a className="button secondary" href={reportFileUrl(name, filters, "pdf")}>
+            Download PDF
+          </a>
+        </>
+      }
+    >
+      <section className="admin-card">
+        <div className="admin-filters" role="tablist" aria-label="Report">
+          {reportNames.map((item) => (
+            <button key={item.key} type="button" role="tab" aria-selected={item.key === name} aria-pressed={item.key === name} onClick={() => setName(item.key)}>
+              {item.label}
+            </button>
+          ))}
+        </div>
+        <form
+          className="settings-inline insight-filters"
+          aria-label="Filter the report"
+          onSubmit={(event) => {
+            event.preventDefault();
+            setFilters(Object.fromEntries(Object.entries(draft).filter(([, value]) => value)) as ReportFilters);
+          }}
+        >
+          <label>
+            Project
+            <select aria-label="Project" value={draft.project_id ?? ""} onChange={(event) => set({ project_id: event.target.value })}>
+              <option value="">All projects</option>
+              {projects.map((project) => (
+                <option key={project.id} value={project.id}>
+                  {project.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Customer type
+            <select aria-label="Customer type" value={draft.customer_type_id ?? ""} onChange={(event) => set({ customer_type_id: event.target.value })}>
+              <option value="">All</option>
+              {customerTypes.map((row) => (
+                <option key={row.id} value={row.id}>
+                  {row.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Status
+            <select aria-label="Status" value={draft.status ?? ""} onChange={(event) => set({ status: event.target.value })}>
+              <option value="">All</option>
+              <option value="initiated">Initiated</option>
+              <option value="in_progress">In progress</option>
+              <option value="finalized">Finalized</option>
+            </select>
+          </label>
+          <label>
+            From
+            <input aria-label="From" type="date" value={draft.date_from ?? ""} onChange={(event) => set({ date_from: event.target.value })} />
+          </label>
+          <label>
+            To
+            <input aria-label="To" type="date" value={draft.date_to ?? ""} onChange={(event) => set({ date_to: event.target.value })} />
+          </label>
+          <button className="admin-primary">Run report</button>
+        </form>
+        {error && (
+          <p className="admin-notice admin-notice-error" role="alert">
+            {error}
+          </p>
+        )}
+        {!report && !error && <p className="admin-muted">Running the report…</p>}
+        {report && (
+          <>
+            <p className="admin-muted insight-count">
+              {report.rows.length} {report.rows.length === 1 ? "row" : "rows"}
+            </p>
+            {report.rows.length === 0 ? (
+              <p className="loc-empty">No rows for these filters.</p>
+            ) : (
+              <div className="loc-table-wrap">
+                <table className="loc-table projects-table insight-table" aria-label={report.title}>
+                  <thead>
+                    <tr>
+                      {report.columns.map((column) => (
+                        <th key={column.key}>{column.label}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {report.rows.map((row, index) => (
+                      <tr key={index}>
+                        {report.columns.map((column) => (
+                          <td key={column.key}>{cellText(row[column.key])}</td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
+        )}
+      </section>
+    </PageFrame>
+  );
+}
