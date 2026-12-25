@@ -304,6 +304,13 @@ export function RolesAdmin() {
                 Active
               </label>
             </div>
+            {!system && draft.is_active === false && (
+              <p className="admin-field-hint" role="note">
+                Deactivating blocks everyone whose main role this is at once: they are
+                signed out and their open chapters are closed. People who hold it as a
+                project role lose access to that project only.
+              </p>
+            )}
             {system && (
               <p className="admin-field-hint">
                 Built-in roles keep their workflow position and cannot be

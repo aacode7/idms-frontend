@@ -578,7 +578,7 @@ export function UsersAdmin() {
         >
           <p>
             {pending.is_active
-              ? "They are signed out at once and can no longer sign in. Their projects, documents and history stay."
+              ? "They are signed out at once and can no longer sign in. Any chapter they have open is closed and unlocked, and unsaved edits from their editor are refused. Their projects, documents and history stay."
               : "They can sign in with Microsoft again and see the projects they belong to."}
           </p>
         </ConfirmDialog>

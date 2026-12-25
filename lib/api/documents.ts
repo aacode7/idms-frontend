@@ -129,7 +129,13 @@ export type Job = {
   status: "queued" | "running" | "succeeded" | "failed";
   document_id: string | null;
   project_id: string | null;
+  revision_id: string | null;
+  /** The revision label, e.g. "B". */
+  revision: string | null;
+  /** The worker's reason when the job failed. */
+  error: string | null;
   created_at: string;
+  finished_at: string | null;
   url: string | null;
   /** Queued or running for more than an hour. */
   stuck: boolean;

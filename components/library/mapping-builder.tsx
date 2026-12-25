@@ -68,6 +68,8 @@ export function MappingBuilder({ mappingId }: { mappingId: string | null }) {
   const [name, setName] = useState("");
   const [customerTypeId, setCustomerTypeId] = useState("");
   const [scopeIds, setScopeIds] = useState<string[]>([]);
+  // A saved mapping keeps deactivated values it already uses; nothing new can pick them.
+  const [kept, setKept] = useState<{ customerTypeId: string; scopeIds: string[] }>({ customerTypeId: "", scopeIds: [] });
   const [active, setActive] = useState(true);
   const [items, setItems] = useState<OutlineItem[]>([]);
   const [loaded, setLoaded] = useState(!mappingId);
@@ -96,8 +98,8 @@ export function MappingBuilder({ mappingId }: { mappingId: string | null }) {
 
   useEffect(() => {
     if (mode === "checking") return;
-    listCustomerTypes(true).then(setCustomerTypes).catch(() => undefined);
-    listScopes(true).then(setScopes).catch(() => undefined);
+    listCustomerTypes().then(setCustomerTypes).catch(() => undefined);
+    listScopes().then(setScopes).catch(() => undefined);
     listTemplates({ active: true })
       .then((list) => {
         setTemplates(list);
@@ -110,6 +112,7 @@ export function MappingBuilder({ mappingId }: { mappingId: string | null }) {
         setName(mapping.document_name);
         setCustomerTypeId(mapping.customer_type_id);
         setScopeIds(mapping.scopes.map((scope) => scope.id));
+        setKept({ customerTypeId: mapping.customer_type_id, scopeIds: mapping.scopes.map((scope) => scope.id) });
         setActive(mapping.is_active);
         setItems(
           mapping.items.map((item) => ({
@@ -309,7 +312,7 @@ export function MappingBuilder({ mappingId }: { mappingId: string | null }) {
                 <option value="" disabled>
                   Choose a customer type
                 </option>
-                {customerTypes.map((row) => (
+                {customerTypes.filter((row) => row.is_active || row.id === kept.customerTypeId).map((row) => (
                   <option key={row.id} value={row.id}>
                     {row.name}
                   </option>
@@ -319,7 +322,7 @@ export function MappingBuilder({ mappingId }: { mappingId: string | null }) {
             <fieldset className="map-scopes">
               <legend>Scopes</legend>
               {scopes.length === 0 && <span className="admin-muted">No scopes defined.</span>}
-              {scopes.map((scope) => (
+              {scopes.filter((scope) => scope.is_active || kept.scopeIds.includes(scope.id)).map((scope) => (
                 <label key={scope.id} className="admin-check">
                   <input
                     type="checkbox"
