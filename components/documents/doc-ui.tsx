@@ -6,6 +6,7 @@ import {
   statusLabels,
   type DocumentRow,
 } from "../../lib/api/documents";
+import { Overlay } from "../overlay";
 
 /** "2026-12-24" shown in local time, without shifting a day. */
 export function dayText(value: string | null | undefined) {
@@ -60,11 +61,7 @@ export function Dialog({
   onClose: () => void;
 }) {
   return (
-    <div
-      className="delete-backdrop"
-      role="presentation"
-      onKeyDown={(event) => event.key === "Escape" && onClose()}
-    >
+    <Overlay onKeyDown={(event) => event.key === "Escape" && onClose()}>
       <section
         className={`delete-dialog admin-dialog${wide ? " doc-dialog-wide" : ""}`}
         role="dialog"
@@ -74,6 +71,6 @@ export function Dialog({
         <h2>{title}</h2>
         {children}
       </section>
-    </div>
+    </Overlay>
   );
 }

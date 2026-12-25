@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { errorText } from "../../lib/api/client";
 import type { ViewerConfig } from "../../lib/api/office";
 import { loadEditorApi } from "../editor/loading";
+import { Overlay } from "../overlay";
 
 let mounts = 0;
 
@@ -72,7 +73,7 @@ export function OfficeViewer({
   }, [onClose]);
 
   return (
-    <div className="delete-backdrop office-backdrop" role="presentation">
+    <Overlay className="office-backdrop">
       <section className="office-viewer" role="dialog" aria-modal="true" aria-label={`Preview of ${title}`}>
         <header className="office-viewer-head">
           <h2>{title}</h2>
@@ -101,6 +102,6 @@ export function OfficeViewer({
           <div ref={holder} className="office-viewer-frame" hidden={Boolean(error)} />
         </div>
       </section>
-    </div>
+    </Overlay>
   );
 }

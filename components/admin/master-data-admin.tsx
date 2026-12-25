@@ -20,6 +20,7 @@ import {
 import { useAuth } from "../../lib/auth/session";
 import { AppBar } from "../app-bar";
 import { ConfirmDialog } from "./page-frame";
+import { Overlay } from "../overlay";
 
 type Row = SimpleEntry | Company | RevisionPattern;
 
@@ -583,7 +584,7 @@ export function MasterDataAdmin({ kind }: { kind: MasterKind }) {
       </div>
 
       {draft && (
-        <div className="delete-backdrop" role="presentation">
+        <Overlay>
           <form
             className="delete-dialog admin-dialog"
             role="dialog"
@@ -708,7 +709,7 @@ export function MasterDataAdmin({ kind }: { kind: MasterKind }) {
               </button>
             </div>
           </form>
-        </div>
+        </Overlay>
       )}
 
       {toDelete && (

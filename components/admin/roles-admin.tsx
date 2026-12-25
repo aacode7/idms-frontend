@@ -22,6 +22,7 @@ import {
   type UserRole,
 } from "../../types/auth";
 import { ConfirmDialog, PageFrame } from "./page-frame";
+import { Overlay } from "../overlay";
 
 type Draft = {
   role: Role | null;
@@ -254,7 +255,7 @@ export function RolesAdmin() {
       )}
 
       {draft && (
-        <div className="delete-backdrop" role="presentation">
+        <Overlay>
           <form
             className="delete-dialog admin-dialog roles-dialog"
             role="dialog"
@@ -393,7 +394,7 @@ export function RolesAdmin() {
               </button>
             </div>
           </form>
-        </div>
+        </Overlay>
       )}
 
       {toDelete && (

@@ -2694,11 +2694,13 @@ a.dash-tile:hover {
   align-items: stretch;
   gap: 10px;
 }
+/* The bar hugs the wordmark: even padding on both sides, no empty space after the diamond. */
 .side-nav-logo.side-nav-wordmark {
+  align-self: flex-start;
   width: auto;
   height: 46px;
   padding: 0 16px;
-  justify-items: start;
+  justify-items: center;
 }
 .side-nav-wordmark .brand-wordmark {
   display: block;
@@ -2712,6 +2714,7 @@ a.dash-tile:hover {
   padding: 0 4px;
 }
 .side-nav.is-collapsed .side-nav-logo.side-nav-wordmark {
+  align-self: center;
   width: 42px;
   height: 42px;
   padding: 0;
@@ -2722,4 +2725,12 @@ a.dash-tile:hover {
 }
 .side-nav.is-collapsed .side-nav-wordmark .brand-logo {
   display: block;
+}
+
+/* Primary buttons always have white text, also outside admin pages and
+   dialogs (such as Home's "New project"), where it fell back to black. */
+.admin-primary,
+.admin-primary:hover,
+a.admin-primary.button {
+  color: #fff;
 }

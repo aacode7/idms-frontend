@@ -23,6 +23,7 @@ import { useAuth } from "../../lib/auth/session";
 import { ConfirmDialog, PageFrame } from "../admin/page-frame";
 import { timeText } from "../documents/doc-ui";
 import { OfficeViewer } from "../office/office-viewer";
+import { Overlay } from "../overlay";
 
 const sourceText = (source: Pick<MergeSource, "source" | "template" | "version_label">) =>
   `${source.source} · ${source.template} · ${source.version_label}`;
@@ -253,7 +254,7 @@ function NewMerge({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <div className="delete-backdrop" role="presentation">
+    <Overlay>
       <form
         className="delete-dialog admin-dialog tm-new"
         role="dialog"
@@ -342,7 +343,7 @@ function NewMerge({ onClose }: { onClose: () => void }) {
           </button>
         </div>
       </form>
-    </div>
+    </Overlay>
   );
 }
 

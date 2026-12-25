@@ -18,6 +18,7 @@ import {
 } from "../../lib/api/settings";
 import { useAuth } from "../../lib/auth/session";
 import { PageFrame } from "./page-frame";
+import { Overlay } from "../overlay";
 
 const eventLabels: Record<NotificationEvent, string> = {
   assigned: "A document is assigned to someone",
@@ -439,7 +440,7 @@ export function SettingsAdmin() {
       )}
 
       {editingEvent && (
-        <div className="delete-backdrop" role="presentation">
+        <Overlay>
           <form
             className="delete-dialog admin-dialog"
             role="dialog"
@@ -485,7 +486,7 @@ export function SettingsAdmin() {
               </button>
             </div>
           </form>
-        </div>
+        </Overlay>
       )}
     </PageFrame>
   );

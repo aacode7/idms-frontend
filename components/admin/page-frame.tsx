@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { ApiError } from "../../lib/auth/api";
 import { AppBar } from "../app-bar";
+import { Overlay } from "../overlay";
 
 /** Shared frame for the account, user and team screens. */
 export function PageFrame({
@@ -63,7 +64,7 @@ export function ConfirmDialog({
   onConfirm: () => void;
 }) {
   return (
-    <div className="delete-backdrop" role="presentation">
+    <Overlay>
       <section
         className="delete-dialog admin-dialog"
         role="dialog"
@@ -98,7 +99,7 @@ export function ConfirmDialog({
           </button>
         </div>
       </section>
-    </div>
+    </Overlay>
   );
 }
 

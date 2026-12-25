@@ -24,6 +24,7 @@ import {
   type Project,
   type ProjectInput,
 } from "../../lib/api/projects";
+import { Overlay } from "../overlay";
 
 type Lists = {
   customerTypes: SimpleEntry[];
@@ -143,7 +144,7 @@ export function ProjectForm({
   const covers = lists ? usable(lists.covers, project?.cover_sheet_id ?? null) : [];
 
   return (
-    <div className="delete-backdrop" role="presentation">
+    <Overlay>
       <form
         className="delete-dialog admin-dialog project-dialog"
         role="dialog"
@@ -375,6 +376,6 @@ export function ProjectForm({
           </button>
         </div>
       </form>
-    </div>
+    </Overlay>
   );
 }

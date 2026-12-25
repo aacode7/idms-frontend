@@ -15,6 +15,7 @@ import {
 import { useAuth } from "../../lib/auth/session";
 import { ConfirmDialog, PageFrame } from "../admin/page-frame";
 import { dateText } from "../projects/projects-list";
+import { Overlay } from "../overlay";
 
 const sourceHelp: Record<TemplateSource, string> = {
   GES: "Global Engineering Standard",
@@ -231,7 +232,7 @@ export function TemplatesAdmin() {
       )}
 
       {draft && (
-        <div className="delete-backdrop" role="presentation">
+        <Overlay>
           <form
             className="delete-dialog admin-dialog"
             role="dialog"
@@ -288,7 +289,7 @@ export function TemplatesAdmin() {
               </button>
             </div>
           </form>
-        </div>
+        </Overlay>
       )}
 
       {toDelete && (

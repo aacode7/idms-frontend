@@ -22,6 +22,7 @@ import { useAuth } from "../../lib/auth/session";
 import { ConfirmDialog, PageFrame } from "../admin/page-frame";
 import { OfficeViewer } from "../office/office-viewer";
 import { dateText } from "../projects/projects-list";
+import { Overlay } from "../overlay";
 
 const today = () => new Date().toISOString().slice(0, 10);
 const sizeText = (bytes: number) =>
@@ -332,7 +333,7 @@ export function TemplateDetail({ templateId }: { templateId: string }) {
       )}
 
       {uploadOpen && (
-        <div className="delete-backdrop" role="presentation">
+        <Overlay>
           <form
             className="delete-dialog admin-dialog"
             role="dialog"
@@ -386,11 +387,11 @@ export function TemplateDetail({ templateId }: { templateId: string }) {
               </button>
             </div>
           </form>
-        </div>
+        </Overlay>
       )}
 
       {editing && (
-        <div className="delete-backdrop" role="presentation">
+        <Overlay>
           <form
             className="delete-dialog admin-dialog"
             role="dialog"
@@ -434,7 +435,7 @@ export function TemplateDetail({ templateId }: { templateId: string }) {
               </button>
             </div>
           </form>
-        </div>
+        </Overlay>
       )}
 
       {toDelete && (

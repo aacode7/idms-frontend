@@ -23,6 +23,7 @@ import {
   formatDateTime,
   PageFrame,
 } from "./page-frame";
+import { Overlay } from "../overlay";
 
 type StatusFilter = "all" | "active" | "inactive" | "never";
 const filterLabels: Record<StatusFilter, string> = {
@@ -400,7 +401,7 @@ export function UsersAdmin() {
       )}
 
       {editing && (
-        <div className="delete-backdrop" role="presentation">
+        <Overlay>
           <form
             className="delete-dialog admin-dialog"
             role="dialog"
@@ -558,7 +559,7 @@ export function UsersAdmin() {
               </button>
             </div>
           </form>
-        </div>
+        </Overlay>
       )}
 
       {pending && (

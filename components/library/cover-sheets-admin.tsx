@@ -20,6 +20,7 @@ import { useAuth } from "../../lib/auth/session";
 import { ConfirmDialog, PageFrame } from "../admin/page-frame";
 import { OfficeViewer } from "../office/office-viewer";
 import { dateText } from "../projects/projects-list";
+import { Overlay } from "../overlay";
 
 const kindLabels: Record<CoverSheetKind, string> = {
   generic: "Generic",
@@ -325,7 +326,7 @@ export function CoverSheetsAdmin() {
       )}
 
       {draft && (
-        <div className="delete-backdrop" role="presentation">
+        <Overlay>
           <form
             className="delete-dialog admin-dialog"
             role="dialog"
@@ -405,11 +406,11 @@ export function CoverSheetsAdmin() {
               </button>
             </div>
           </form>
-        </div>
+        </Overlay>
       )}
 
       {previewing && (
-        <div className="delete-backdrop" role="presentation">
+        <Overlay>
           <form
             className="delete-dialog admin-dialog"
             role="dialog"
@@ -446,7 +447,7 @@ export function CoverSheetsAdmin() {
               <button className="admin-primary">Open preview</button>
             </div>
           </form>
-        </div>
+        </Overlay>
       )}
 
       {toDelete && (

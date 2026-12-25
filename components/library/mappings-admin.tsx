@@ -17,6 +17,7 @@ import {
 import { useAuth } from "../../lib/auth/session";
 import { ConfirmDialog, PageFrame } from "../admin/page-frame";
 import { dateText } from "../projects/projects-list";
+import { Overlay } from "../overlay";
 
 /** Document mappings (FRS 3.4): which sections make up each document. */
 export function MappingsAdmin() {
@@ -259,7 +260,7 @@ export function MappingsAdmin() {
       )}
 
       {cloning && (
-        <div className="delete-backdrop" role="presentation">
+        <Overlay>
           <form
             className="delete-dialog admin-dialog"
             role="dialog"
@@ -307,7 +308,7 @@ export function MappingsAdmin() {
               </button>
             </div>
           </form>
-        </div>
+        </Overlay>
       )}
 
       {toDelete && (

@@ -9,6 +9,7 @@ import {
   type Project,
   type ProjectStatus,
 } from "../../lib/api/projects";
+import { Overlay } from "../overlay";
 
 function Dialog({
   title,
@@ -28,7 +29,7 @@ function Dialog({
   onSubmit: () => void;
 }) {
   return (
-    <div className="delete-backdrop" role="presentation">
+    <Overlay>
       <form
         className="delete-dialog admin-dialog"
         role="dialog"
@@ -55,7 +56,7 @@ function Dialog({
           </button>
         </div>
       </form>
-    </div>
+    </Overlay>
   );
 }
 
