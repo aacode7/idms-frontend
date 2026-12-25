@@ -37,6 +37,10 @@ async function mockApi(page: Page, options: { role?: Parameters<typeof meFor>[0]
     if (path === "/mappings")
       return json([{ id: "m1", document_name: "Loop Diagram", customer_type_id: "ct1", customer_type: "EPC", scopes: [{ id: "s2", name: "Control System" }], is_active: true, item_count: 6, documents_using: 0 }]);
     if (path === "/documents/d2" && method === "GET") return json(detail(docs[1], { can_edit_content: true }));
+    if (/^\/documents\/(d9|m\d)\/numbers$/.test(path)) {
+      if (b.yokogawa_number === "YK-1") return json({ detail: "Another document already has this Yokogawa document number." }, 409);
+      return json(documentRow(path.split("/")[2], "Loop Diagram", { editor: "Ravi Kumar", ...b }));
+    }
     if (path === "/documents/d2/numbers") {
       if (b.yokogawa_number === "YK-1") return json({ detail: "Another document already has this Yokogawa document number." }, 409);
       return json({ ...docs[1], ...b, needs_numbers: false });
@@ -84,8 +88,21 @@ test("a document is added from a mapping with its scope", async ({ page }) => {
   await page.getByLabel("Start from a mapping").selectOption("m1");
   await expect(page.getByLabel("Document name")).toHaveValue("Loop Diagram");
   await page.getByLabel("Planned submission date").fill("2027-02-01");
+  // Both numbers are asked for while adding the document.
+  await expect(page.getByLabel("Yokogawa document number")).toHaveAttribute("required", "");
+  await page.getByLabel("Yokogawa document number").fill("YK-1");
+  await page.getByLabel("Purchaser document number").fill("ADN-77");
   await page.getByRole("button", { name: "Add document", exact: true }).click();
+  // A duplicate number keeps the dialog open; only the numbers are sent again.
+  await expect(page.getByRole("dialog").getByText(/Loop Diagram was added, but its numbers were not saved: Another document already has/)).toBeVisible();
+  await page.getByLabel("Yokogawa document number").fill("YK-2");
+  await page.getByRole("button", { name: "Save numbers" }).click();
   await expect(page.getByText(/Loop Diagram was added/)).toBeVisible();
+  expect(calls.filter((call) => call.method === "POST" && call.path === "/projects/p1/documents")).toHaveLength(1);
+  expect(calls.filter((call) => call.path === "/documents/d9/numbers").map((call) => call.body)).toEqual([
+    { yokogawa_number: "YK-1", purchaser_number: "ADN-77" },
+    { yokogawa_number: "YK-2", purchaser_number: "ADN-77" },
+  ]);
   expect(calls.find((call) => call.method === "POST" && call.path === "/projects/p1/documents")?.body).toEqual({
     name: "Loop Diagram", scope_id: "s2", planned_submission_date: "2027-02-01", editor_id: null, mapping_id: "m1",
   });
@@ -97,11 +114,14 @@ test("several documents are added from mappings at once", async ({ page }) => {
   await page.getByRole("button", { name: "Add from mappings" }).click();
   await page.getByRole("dialog").getByRole("checkbox", { name: "Loop Diagram" }).check();
   await page.getByLabel("Editor for Loop Diagram").selectOption("u-ed");
+  await page.getByLabel("Yokogawa number for Loop Diagram").fill("YK-5");
+  await page.getByLabel("Purchaser number for Loop Diagram").fill("ADN-5");
   await page.getByRole("button", { name: "Add 1 document" }).click();
   await expect(page.getByText("1 document was added from mappings.")).toBeVisible();
   expect(calls.find((call) => call.path === "/projects/p1/documents/from-mappings")?.body).toEqual([
     { mapping_id: "m1", scope_id: "s2", planned_submission_date: null, editor_id: "u-ed" },
   ]);
+  expect(calls.find((call) => call.path === "/documents/m0/numbers")?.body).toEqual({ yokogawa_number: "YK-5", purchaser_number: "ADN-5" });
 });
 
 test("an Excel import lists the rows it skipped", async ({ page }) => {

@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { errorText, type ImportResult } from "../../lib/api/client";
+import { ApiError, errorText, type ImportResult } from "../../lib/api/client";
 import {
   assignEditorByScope,
   createDocument,
@@ -10,6 +10,7 @@ import {
   importDocuments,
   listAllRevisions,
   listDocuments,
+  setNumbers,
   setPlannedDates,
   statusLabels,
   type DocumentFilters,
@@ -347,7 +348,12 @@ export function ProjectDocuments({ project }: { project: Project }) {
           scopes={scopes}
           editors={editors}
           onClose={() => setPanel(null)}
-          onDone={(count) => done(`${count} ${count === 1 ? "document was" : "documents were"} added from mappings.`)}
+          onDone={(count, failed) =>
+            done(
+              `${count} ${count === 1 ? "document was" : "documents were"} added from mappings.` +
+                (failed.length ? ` Numbers were not saved for ${failed.join(", ")}; set them with each document's Numbers button.` : ""),
+            )
+          }
         />
       )}
       {panel === "import" && (
@@ -408,6 +414,20 @@ function useSubmit() {
   return { busy, error, run };
 }
 
+// The same rule the server uses for document numbers.
+const NUMBER_FORMAT = /^[A-Za-z0-9][A-Za-z0-9._/\- ]{0,99}$/;
+
+/** Why these numbers cannot be used, or "" when they look fine. The server
+ * still checks that they are unique. */
+function numberProblem(yokogawa: string, purchaser: string, name?: string): string {
+  const where = name ? ` for ${name}` : "";
+  if (!yokogawa.trim() || !purchaser.trim()) return `Enter the Yokogawa and purchaser document numbers${where}.`;
+  for (const [label, value] of [["Yokogawa document number", yokogawa], ["Purchaser document number", purchaser]] as const)
+    if (!NUMBER_FORMAT.test(value.trim()))
+      return `${label}${where} may use letters, digits, spaces and . _ / - and must start with a letter or digit.`;
+  return "";
+}
+
 function Buttons({ busy, label, onClose }: { busy: boolean; label: string; onClose: () => void }) {
   return (
     <div>
@@ -460,6 +480,10 @@ function AddDocument({
   const [editorId, setEditorId] = useState("");
   const [mappingId, setMappingId] = useState("");
   const [mappings, setMappings] = useState<Mapping[]>([]);
+  const [yokogawa, setYokogawa] = useState("");
+  const [purchaser, setPurchaser] = useState("");
+  // Set when the document was added but the server refused its numbers.
+  const [created, setCreated] = useState<DocumentRow | null>(null);
   const { busy, error, run } = useSubmit();
 
   useEffect(() => {
@@ -469,29 +493,48 @@ function AddDocument({
   }, [project.customer_type_id]);
 
   return (
-    <Dialog title="Add a document" onClose={onClose}>
+    <Dialog title="Add a document" onClose={() => (created ? onDone(created) : onClose())}>
       <form
         onSubmit={(event: FormEvent) => {
           event.preventDefault();
           void run(async () => {
-            onDone(
-              await createDocument(project.id, {
+            const problem = numberProblem(yokogawa, purchaser);
+            if (problem) throw new ApiError(problem, 422);
+            const row =
+              created ??
+              (await createDocument(project.id, {
                 name: name.trim(),
                 scope_id: scopeId || null,
                 planned_submission_date: date || null,
                 editor_id: editorId || null,
                 mapping_id: mappingId || null,
-              }),
-            );
+              }));
+            try {
+              onDone(await setNumbers(row.id, { yokogawa_number: yokogawa.trim(), purchaser_number: purchaser.trim() }));
+            } catch (failure) {
+              setCreated(row);
+              throw new ApiError(
+                `${row.name} was added, but its numbers were not saved: ${errorText(failure, "the server refused them.")} Correct them and save again.`,
+                422,
+              );
+            }
           }, "The document could not be added.");
         }}
       >
         <div className="admin-form">
           <label htmlFor="doc-name">Document name</label>
-          <input id="doc-name" value={name} onChange={(event) => setName(event.target.value)} maxLength={300} required autoFocus />
+          <input id="doc-name" value={name} onChange={(event) => setName(event.target.value)} maxLength={300} required autoFocus disabled={Boolean(created)} />
+          <label htmlFor="doc-yokogawa">Yokogawa document number</label>
+          <input id="doc-yokogawa" value={yokogawa} onChange={(event) => setYokogawa(event.target.value)} maxLength={100} required />
+          <label htmlFor="doc-purchaser">Purchaser document number</label>
+          <input id="doc-purchaser" value={purchaser} onChange={(event) => setPurchaser(event.target.value)} maxLength={100} required />
+          <p className="admin-field-hint">
+            The Yokogawa number must be unique in the whole system, the purchaser number within this project.
+          </p>
           <label htmlFor="doc-mapping">Start from a mapping</label>
           <select
             id="doc-mapping"
+            disabled={Boolean(created)}
             value={mappingId}
             onChange={(event) => {
               setMappingId(event.target.value);
@@ -508,7 +551,7 @@ function AddDocument({
             ))}
           </select>
           <label htmlFor="doc-scope">Scope</label>
-          <select id="doc-scope" value={scopeId} onChange={(event) => setScopeId(event.target.value)}>
+          <select id="doc-scope" value={scopeId} disabled={Boolean(created)} onChange={(event) => setScopeId(event.target.value)}>
             <option value="">No scope</option>
             {scopes.filter((scope) => scope.is_active).map((scope) => (
               <option key={scope.id} value={scope.id}>
@@ -517,9 +560,9 @@ function AddDocument({
             ))}
           </select>
           <label htmlFor="doc-date">Planned submission date</label>
-          <input id="doc-date" type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+          <input id="doc-date" type="date" value={date} disabled={Boolean(created)} onChange={(event) => setDate(event.target.value)} />
           <label htmlFor="doc-editor">Editor</label>
-          <select id="doc-editor" value={editorId} onChange={(event) => setEditorId(event.target.value)}>
+          <select id="doc-editor" value={editorId} disabled={Boolean(created)} onChange={(event) => setEditorId(event.target.value)}>
             <option value="">The scope&apos;s default Editor</option>
             <PersonOptions people={editors} />
           </select>
@@ -528,13 +571,13 @@ function AddDocument({
           </p>
         </div>
         <ErrorLine error={error} />
-        <Buttons busy={busy} label="Add document" onClose={onClose} />
+        <Buttons busy={busy} label={created ? "Save numbers" : "Add document"} onClose={() => (created ? onDone(created) : onClose())} />
       </form>
     </Dialog>
   );
 }
 
-type MappingChoice = { checked: boolean; scope_id: string; date: string; editor_id: string };
+type MappingChoice = { checked: boolean; scope_id: string; date: string; editor_id: string; yokogawa: string; purchaser: string };
 
 function FromMappings({
   project,
@@ -547,7 +590,7 @@ function FromMappings({
   scopes: SimpleEntry[];
   editors: ProjectMember[];
   onClose: () => void;
-  onDone: (count: number) => void;
+  onDone: (count: number, failed: string[]) => void;
 }) {
   const [mappings, setMappings] = useState<Mapping[] | null>(null);
   const [allTypes, setAllTypes] = useState(!project.customer_type_id);
@@ -562,7 +605,7 @@ function FromMappings({
   }, [allTypes, project.customer_type_id]);
 
   const choice = (mapping: Mapping): MappingChoice =>
-    choices[mapping.id] ?? { checked: false, scope_id: mapping.scopes[0]?.id ?? "", date: "", editor_id: "" };
+    choices[mapping.id] ?? { checked: false, scope_id: mapping.scopes[0]?.id ?? "", date: "", editor_id: "", yokogawa: "", purchaser: "" };
   const set = (mapping: Mapping, change: Partial<MappingChoice>) =>
     setChoices({ ...choices, [mapping.id]: { ...choice(mapping), ...change } });
   const picked = (mappings ?? []).filter((mapping) => choice(mapping).checked);
@@ -574,6 +617,17 @@ function FromMappings({
           event.preventDefault();
           if (!picked.length) return;
           void run(async () => {
+            for (const mapping of picked) {
+              const value = choice(mapping);
+              const problem = numberProblem(value.yokogawa, value.purchaser, mapping.document_name);
+              if (problem) throw new ApiError(problem, 422);
+            }
+            const seen = (pick: (value: MappingChoice) => string) => {
+              const values = picked.map((mapping) => pick(choice(mapping)).trim().toLowerCase());
+              return values.some((value, index) => values.indexOf(value) !== index);
+            };
+            if (seen((value) => value.yokogawa)) throw new ApiError("Two of the chosen documents have the same Yokogawa document number.", 422);
+            if (seen((value) => value.purchaser)) throw new ApiError("Two of the chosen documents have the same purchaser document number.", 422);
             const created = await createFromMappings(
               project.id,
               picked.map((mapping) => {
@@ -586,7 +640,17 @@ function FromMappings({
                 };
               }),
             );
-            onDone(created.length);
+            // The server answers in the order sent; give each new document its numbers.
+            const failed: string[] = [];
+            for (const [index, row] of created.entries()) {
+              const value = choice(picked[index]);
+              try {
+                await setNumbers(row.id, { yokogawa_number: value.yokogawa.trim(), purchaser_number: value.purchaser.trim() });
+              } catch (failure) {
+                failed.push(`${row.name} (${errorText(failure, "refused")})`);
+              }
+            }
+            onDone(created.length, failed);
           }, "The documents could not be added.");
         }}
       >
@@ -610,6 +674,8 @@ function FromMappings({
               <thead>
                 <tr>
                   <th scope="col">Mapping</th>
+                  <th scope="col">Yokogawa no.</th>
+                  <th scope="col">Purchaser no.</th>
                   <th scope="col">Scope</th>
                   <th scope="col">Planned date</th>
                   <th scope="col">Editor</th>
@@ -632,6 +698,26 @@ function FromMappings({
                         <small>
                           {mapping.customer_type} · {mapping.item_count} sections
                         </small>
+                      </td>
+                      <td>
+                        <input
+                          aria-label={`Yokogawa number for ${mapping.document_name}`}
+                          value={value.yokogawa}
+                          maxLength={100}
+                          disabled={!value.checked}
+                          required={value.checked}
+                          onChange={(event) => set(mapping, { yokogawa: event.target.value })}
+                        />
+                      </td>
+                      <td>
+                        <input
+                          aria-label={`Purchaser number for ${mapping.document_name}`}
+                          value={value.purchaser}
+                          maxLength={100}
+                          disabled={!value.checked}
+                          required={value.checked}
+                          onChange={(event) => set(mapping, { purchaser: event.target.value })}
+                        />
                       </td>
                       <td>
                         <select
