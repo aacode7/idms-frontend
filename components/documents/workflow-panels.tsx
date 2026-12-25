@@ -15,6 +15,7 @@ import {
 } from "../../lib/api/workflow";
 import { useAuth } from "../../lib/auth/session";
 import { Dialog, timeText } from "./doc-ui";
+import { useProjectClosed } from "./project-closed";
 
 type Spec = {
   button: string;
@@ -62,7 +63,8 @@ export function WorkflowActions({ document, onDone }: { document: DocumentDetail
   const { user, can } = useAuth();
   const [open, setOpen] = useState<WorkflowAction | null>(null);
   const [done, setDone] = useState("");
-  const actions = availableActions(document, user, can("workflow", "approve", document.project_id));
+  const closed = useProjectClosed();
+  const actions = closed ? [] : availableActions(document, user, can("workflow", "approve", document.project_id));
   if (!actions.length && !done) return null;
   return (
     <>
@@ -132,7 +134,11 @@ function ActionDialog({
   }, [document.project_id, item.person]);
 
   const choices = (members ?? []).filter(
-    (member) => member.is_active && member.workflow_role === item.person && !(action === "reassign" && member.user_id === document.assigned_to_id),
+    // A Project Manager can also do Editor, Reviewer and Approver work.
+    (member) =>
+      member.is_active &&
+      (member.workflow_role === item.person || member.workflow_role === "project_manager") &&
+      !(action === "reassign" && member.user_id === document.assigned_to_id),
   );
 
   async function submit(event: FormEvent) {
@@ -171,7 +177,7 @@ function ActionDialog({
                 ))}
               </select>
               {members && choices.length === 0 && (
-                <small className="admin-muted">Nobody on the team holds this role. Add one on the Team page first.</small>
+                <small className="admin-muted">Nobody active on the team holds this role or is a Project Manager. Add one on the Team page first.</small>
               )}
             </>
           )}

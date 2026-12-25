@@ -8,10 +8,11 @@ import {
   type DocumentDetail,
   type DocumentRow,
 } from "../../lib/api/documents";
-import { getProject, type Project } from "../../lib/api/projects";
+import { closedReason, closedText, getProject, type Project } from "../../lib/api/projects";
 import { useAuth } from "../../lib/auth/session";
 import { PageFrame } from "../admin/page-frame";
 import { DueText, StagePill } from "./doc-ui";
+import { ClosedContext } from "./project-closed";
 import {
   DetailsPanel,
   NumbersDialog,
@@ -63,15 +64,17 @@ export function DocumentPage({ documentId, extras = {} }: { documentId: string; 
     if (document && !project) getProject(document.project_id).then(setProject).catch(() => undefined);
   }, [document, project]);
 
-  const canSetNumbers = document ? can("document_list", "edit", document.project_id) || document.can_edit_content : false;
+  const closed = closedReason(project);
+  const canSetNumbers =
+    document && !closed ? can("document_list", "edit", document.project_id) || document.can_edit_content : false;
 
   // Ask for the numbers once when the person who would edit opens the document.
   useEffect(() => {
-    if (document?.needs_numbers && canSetNumbers && !askedNumbers && (document.can_edit_content || can("document_list", "create", document.project_id))) {
+    if (project && document?.needs_numbers && canSetNumbers && !askedNumbers && (document.can_edit_content || can("document_list", "create", document.project_id))) {
       setAskedNumbers(true);
       setNumbersOpen(true);
     }
-  }, [document, canSetNumbers, askedNumbers, can]);
+  }, [project, document, canSetNumbers, askedNumbers, can]);
 
   const merge = (row: DocumentRow) => setDocument((current) => (current ? { ...current, ...row } : current));
 
@@ -84,6 +87,7 @@ export function DocumentPage({ documentId, extras = {} }: { documentId: string; 
   const active = tabs.find((item) => item.key === tab) ?? tabs[0];
 
   return (
+    <ClosedContext.Provider value={closed}>
     <PageFrame
       back={
         document
@@ -150,7 +154,12 @@ export function DocumentPage({ documentId, extras = {} }: { documentId: string; 
         </p>
       )}
       {!document && !error && <p className="admin-muted">Loading document…</p>}
-      {document?.overdue && (
+      {closed && (
+        <p className="admin-notice project-closed-banner" role="status">
+          {closedText(closed)}
+        </p>
+      )}
+      {document?.overdue && !closed && (
         <p className="admin-notice admin-notice-error" role="status">
           This document is overdue.
         </p>
@@ -187,5 +196,6 @@ export function DocumentPage({ documentId, extras = {} }: { documentId: string; 
         />
       )}
     </PageFrame>
+    </ClosedContext.Provider>
   );
 }

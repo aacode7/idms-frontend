@@ -13,6 +13,7 @@ import {
   type EditorConfig,
   type Section,
 } from "../../lib/api/sections";
+import { closedReason, closedText, getProject } from "../../lib/api/projects";
 import { useAuth } from "../../lib/auth/session";
 import { loadEditorApi } from "../editor/loading";
 import { timeText } from "./doc-ui";
@@ -59,6 +60,13 @@ export function SectionEditor({ documentId, sectionId }: { documentId: string; s
         if (cancelled) return;
         setDocument(doc);
         if (doc.revision_id) listSections(doc.revision_id).then((rows) => !cancelled && setSections(rows)).catch(() => undefined);
+        // A project that is not active opens read-only; say why.
+        getProject(doc.project_id)
+          .then((project) => {
+            const reason = closedReason(project);
+            if (!cancelled && reason) setReadOnlyReason(closedText(reason));
+          })
+          .catch(() => undefined);
         if (doc.can_edit_content) {
           try {
             const lock = await lockSection(sectionId);

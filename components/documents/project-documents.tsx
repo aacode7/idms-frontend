@@ -19,7 +19,7 @@ import {
 } from "../../lib/api/documents";
 import { listMappings, type Mapping } from "../../lib/api/mappings";
 import { listScopes, type SimpleEntry } from "../../lib/api/master-data";
-import type { Project } from "../../lib/api/projects";
+import { closedReason, type Project } from "../../lib/api/projects";
 import { listMembers, type ProjectMember } from "../../lib/api/team";
 import { useAuth } from "../../lib/auth/session";
 import { ConfirmDialog } from "../admin/page-frame";
@@ -30,9 +30,11 @@ type Panel = "add" | "mappings" | "import" | "dates" | "editor" | null;
 /** The project's document list (FRS 3.6): planning and creating documents. */
 export function ProjectDocuments({ project }: { project: Project }) {
   const { can } = useAuth();
-  const canCreate = can("document_list", "create", project.id);
-  const canEdit = can("document_list", "edit", project.id);
-  const canDelete = can("document_list", "delete", project.id);
+  // A project that is on hold, completed or archived can only be viewed and exported.
+  const open = !closedReason(project);
+  const canCreate = open && can("document_list", "create", project.id);
+  const canEdit = open && can("document_list", "edit", project.id);
+  const canDelete = open && can("document_list", "delete", project.id);
 
   const [filters, setFilters] = useState<DocumentFilters>({});
   const [latestOnly, setLatestOnly] = useState(true);
@@ -639,7 +641,7 @@ function FromMappings({
                           onChange={(event) => set(mapping, { scope_id: event.target.value })}
                         >
                           <option value="">No scope</option>
-                          {scopes.map((scope) => (
+                          {scopes.filter((scope) => scope.is_active).map((scope) => (
                             <option key={scope.id} value={scope.id}>
                               {scope.name}
                             </option>
@@ -827,7 +829,7 @@ function EditorByScope({
             <option value="" disabled>
               Choose a scope
             </option>
-            {scopes.map((scope) => (
+            {scopes.filter((scope) => scope.is_active).map((scope) => (
               <option key={scope.id} value={scope.id}>
                 {scope.name}
               </option>

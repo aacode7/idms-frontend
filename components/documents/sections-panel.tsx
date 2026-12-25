@@ -18,6 +18,7 @@ import {
 import { useAuth } from "../../lib/auth/session";
 import { ConfirmDialog } from "../admin/page-frame";
 import { Dialog, timeText } from "./doc-ui";
+import { useProjectClosed } from "./project-closed";
 
 const editorHref = (documentId: string, sectionId: string) =>
   `/documents/${documentId}/sections/${sectionId}`;
@@ -26,7 +27,8 @@ const editorHref = (documentId: string, sectionId: string) =>
 export function SectionsPanel({ document }: { document: DocumentDetail }) {
   const { user } = useAuth();
   const revisionId = document.revision_id;
-  const canEdit = document.can_edit_content;
+  const closed = useProjectClosed();
+  const canEdit = document.can_edit_content && !closed;
   const [sections, setSections] = useState<Section[] | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -121,7 +123,7 @@ export function SectionsPanel({ document }: { document: DocumentDetail }) {
           event.target.value = "";
         }}
       />
-      {!canEdit && (
+      {!canEdit && !closed && (
         <p className="admin-muted">
           {document.workflow_stage === "editing"
             ? `Only ${document.editor ?? "the Editor"} can change the sections while the document is in editing.`

@@ -21,6 +21,7 @@ import { listSections, type Section } from "../../lib/api/sections";
 import { listMembers, type ProjectMember } from "../../lib/api/team";
 import { useAuth } from "../../lib/auth/session";
 import { timeText } from "./doc-ui";
+import { useProjectClosed } from "./project-closed";
 
 type Draft = { body: string; severity: Severity | ""; section_id: string; mention_ids: string[] };
 const emptyDraft: Draft = { body: "", severity: "", section_id: "", mention_ids: [] };
@@ -30,7 +31,8 @@ const sectionName = (section: Section) => `${section.number ? `${section.number}
 /** Review comments in threads (FRS 3.9). */
 export function CommentsPanel({ document }: { document: DocumentDetail }) {
   const { user, can } = useAuth();
-  const canComment = can("comments", "create", document.project_id);
+  const closed = useProjectClosed();
+  const canComment = !closed && can("comments", "create", document.project_id);
   const [revisionId, setRevisionId] = useState(document.revision_id ?? "");
   const [status, setStatus] = useState<CommentStatus | "">("");
   const [comments, setComments] = useState<Comment[] | null>(null);
@@ -69,7 +71,7 @@ export function CommentsPanel({ document }: { document: DocumentDetail }) {
   }, [comments]);
 
   const isCurrent = revisionId === document.revision_id;
-  const canAddress = user ? [document.editor_id, document.assigned_to_id].includes(user.id) : false;
+  const canAddress = user && !closed ? [document.editor_id, document.assigned_to_id].includes(user.id) : false;
 
   const replace = (row: Comment) =>
     setComments((current) => (current ?? []).map((comment) => (comment.id === row.id ? row : comment)));

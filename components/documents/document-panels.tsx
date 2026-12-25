@@ -27,6 +27,7 @@ import { listMembers, type ProjectMember } from "../../lib/api/team";
 import { useAuth } from "../../lib/auth/session";
 import { OfficeViewer } from "../office/office-viewer";
 import { dayText, Dialog, timeText } from "./doc-ui";
+import { useProjectClosed } from "./project-closed";
 
 /** Whether a revision can be exported: any older one, or the current one once finalized. */
 export const exportable = (document: DocumentDetail, revision: Pick<Revision, "id">) =>
@@ -125,7 +126,12 @@ export function PdfButton({ documentId, revisionId, label = "Export PDF" }: { do
       setJob(queued);
       const finished = await waitForJob(queued, setJob, stop.current.signal);
       if (finished.status === "succeeded" && finished.url) window.location.assign(finished.url);
-      if (finished.status === "failed") setError("The PDF could not be made. Try again or ask an Admin.");
+      if (finished.status === "failed")
+        setError(
+          finished.error
+            ? `The PDF could not be made: ${finished.error}`
+            : "The PDF could not be made. Try again or ask an Admin.",
+        );
     } catch (failure) {
       setJob(null);
       setError(errorText(failure, "The PDF could not be started."));
@@ -140,7 +146,7 @@ export function PdfButton({ documentId, revisionId, label = "Export PDF" }: { do
       </button>
       {job?.status === "succeeded" && job.url && (
         <a className="admin-link" href={job.url}>
-          Download PDF
+          Download PDF{job.revision ? ` (Rev ${job.revision})` : ""}
         </a>
       )}
       {(error || job?.stuck) && (
@@ -190,7 +196,8 @@ export function RevisionsPanel({
   const [to, setTo] = useState(ordered[0]?.id ?? "");
   const [comparison, setComparison] = useState<Comparison | null>(null);
   const [comparing, setComparing] = useState(false);
-  const canRevise = document.status === "finalized" && can("document_content", "edit", document.project_id);
+  const closed = useProjectClosed();
+  const canRevise = !closed && document.status === "finalized" && can("document_content", "edit", document.project_id);
 
   async function compare() {
     setComparing(true);
@@ -398,7 +405,8 @@ export function ComparisonView({ comparison }: { comparison: Comparison }) {
 
 export function SubmissionsPanel({ document }: { document: DocumentDetail }) {
   const { can } = useAuth();
-  const canRecord = can("document_list", "create", document.project_id);
+  const closed = useProjectClosed();
+  const canRecord = !closed && can("document_list", "create", document.project_id);
   const [rows, setRows] = useState<Submission[] | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -562,8 +570,9 @@ export function DetailsPanel({
   onSaved: (row: DocumentRow) => void;
 }) {
   const { can } = useAuth();
-  const planner = can("document_list", "create", document.project_id);
-  const canEdit = can("document_list", "edit", document.project_id);
+  const closed = useProjectClosed();
+  const planner = !closed && can("document_list", "create", document.project_id);
+  const canEdit = !closed && can("document_list", "edit", document.project_id);
   const [scopes, setScopes] = useState<SimpleEntry[]>([]);
   const [members, setMembers] = useState<ProjectMember[]>([]);
   const [draft, setDraft] = useState({
@@ -630,7 +639,8 @@ export function DetailsPanel({
         Scope
         <select value={draft.scope_id} onChange={(event) => setDraft({ ...draft, scope_id: event.target.value })} disabled={!planner}>
           <option value="">No scope</option>
-          {scopes.map((scope) => (
+          {/* Deactivated scopes are not offered, except the one already chosen. */}
+          {scopes.filter((scope) => scope.is_active || scope.id === document.scope_id).map((scope) => (
             <option key={scope.id} value={scope.id}>
               {scope.name}
             </option>
