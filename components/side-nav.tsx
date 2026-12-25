@@ -211,12 +211,22 @@ export function SideNav({ groups }: { groups: NavGroup[] }) {
         {collapsed ? navIcons.expand : navIcons.collapse}
       </button>
       <a className="side-nav-brand" href="/dashboard" aria-label="IDMS home">
-        <span className="side-nav-logo">
+        {/* The full Yokogawa wordmark; the collapsed rail shows only the diamond. */}
+        <span className="side-nav-logo side-nav-wordmark">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            className="brand-wordmark"
+            src="/yokogawa-wordmark.svg"
+            alt="Yokogawa"
+            width={128}
+            height={19}
+          />
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             className="brand-logo"
             src="/yokogawa-logo.svg"
-            alt="Yokogawa"
+            alt=""
+            aria-hidden="true"
             width={21}
             height={21}
           />

@@ -2686,3 +2686,40 @@ a.dash-tile:hover {
   margin: 0;
   min-height: 28px;
 }
+
+/* Sidebar brand: the Yokogawa wordmark (white letters and the yellow diamond)
+   on a navy bar, with the product name below. Collapsed, only the diamond. */
+.side-nav-brand {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+.side-nav-logo.side-nav-wordmark {
+  width: auto;
+  height: 46px;
+  padding: 0 16px;
+  justify-items: start;
+}
+.side-nav-wordmark .brand-wordmark {
+  display: block;
+  width: 150px;
+  height: auto;
+}
+.side-nav-wordmark .brand-logo {
+  display: none;
+}
+.side-nav-brand .side-nav-text {
+  padding: 0 4px;
+}
+.side-nav.is-collapsed .side-nav-logo.side-nav-wordmark {
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  justify-items: center;
+}
+.side-nav.is-collapsed .side-nav-wordmark .brand-wordmark {
+  display: none;
+}
+.side-nav.is-collapsed .side-nav-wordmark .brand-logo {
+  display: block;
+}
