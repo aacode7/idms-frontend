@@ -46,6 +46,7 @@ export function AppBar({ children }: { children?: ReactNode }) {
       ? [
           link("/admin/templates", "Source templates", navIcons.template),
           link("/admin/mappings", "Document mappings", navIcons.mapping),
+          link("/admin/template-merges", "Template merge", navIcons.merge),
         ]
       : []),
     ...(can("cover_sheets", "view")
