@@ -39,20 +39,28 @@ export type Company = {
 };
 export type CompanyInput = Omit<Company, "id" | "created_at" | "updated_at">;
 
+export type RevisionLabel = {
+  /** Starts at 1. */
+  position: number;
+  label: string;
+  description: string;
+};
+
 export type RevisionPattern = {
   id: string;
   name: string;
-  description: string | null;
   is_active: boolean;
-  /** Revision labels in order; the first is used for a new document. */
-  labels: string[];
+  /** In order; the first is used for a new document, each revision takes the next. */
+  labels: RevisionLabel[];
   created_at: string;
   updated_at: string;
 };
-export type RevisionPatternInput = Omit<
-  RevisionPattern,
-  "id" | "created_at" | "updated_at"
->;
+/** Creating takes the labels; updating takes only the name and status. */
+export type RevisionPatternInput = {
+  name: string;
+  is_active: boolean;
+  labels?: { label: string; description: string }[];
+};
 
 export type MasterKind =
   | "locations"
@@ -123,3 +131,14 @@ export const listCompanies = (active?: boolean) =>
   listMaster("companies", active);
 export const listRevisionPatterns = (active?: boolean) =>
   listMaster("revision-patterns", active);
+
+/** Labels can only be edited in place or added at the end. Edits apply to
+ * every document revision that uses the label. */
+export const editPatternLabel = (
+  patternId: string,
+  position: number,
+  body: { label: string; description: string },
+) =>
+  put<RevisionPattern>(`${base("revision-patterns")}/${patternId}/labels/${position}`, body);
+export const addPatternLabel = (patternId: string, body: { label: string; description: string }) =>
+  post<RevisionPattern>(`${base("revision-patterns")}/${patternId}/labels`, body);

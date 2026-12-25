@@ -3,8 +3,10 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, errorText, type ImportResult } from "../../lib/api/client";
 import {
+  addPatternLabel,
   createMaster,
   deleteMaster,
+  editPatternLabel,
   exportMasterUrl,
   importMaster,
   listMaster,
@@ -30,7 +32,8 @@ type Draft = {
   code: string;
   location_id: string;
   address: string;
-  labels: string;
+  /** New patterns only; an existing pattern edits its labels one by one. */
+  labels: { label: string; description: string }[];
   is_active: boolean;
 };
 
@@ -47,7 +50,7 @@ function draftFor(kind: MasterKind, row: Row | null): Draft {
     code: kind === "companies" ? (company?.code ?? "") : "",
     location_id: kind === "companies" ? (company?.location_id ?? "") : "",
     address: kind === "companies" ? (company?.address ?? "") : "",
-    labels: kind === "revision-patterns" ? (pattern?.labels ?? []).join(", ") : "",
+    labels: kind === "revision-patterns" && !pattern ? [{ label: "", description: "" }] : [],
     is_active: row?.is_active ?? true,
   };
 }
@@ -65,12 +68,14 @@ function bodyFor(kind: MasterKind, draft: Draft, isActive = draft.is_active) {
   if (kind === "revision-patterns")
     return {
       name: draft.name.trim(),
-      description: draft.description.trim() || null,
-      labels: draft.labels
-        .split(",")
-        .map((label) => label.trim())
-        .filter(Boolean),
       is_active: isActive,
+      ...(draft.row
+        ? {}
+        : {
+            labels: draft.labels
+              .map((item) => ({ label: item.label.trim(), description: item.description.trim() }))
+              .filter((item) => item.label || item.description),
+          }),
     };
   return {
     name: draft.name.trim(),
@@ -196,6 +201,22 @@ export function MasterDataAdmin({ kind }: { kind: MasterKind }) {
     if (duplicate) {
       setFormError(`${name} is already in the list.`);
       return;
+    }
+    if (kind === "revision-patterns" && !draft.row) {
+      const labels = draft.labels.filter((item) => item.label.trim() || item.description.trim());
+      if (!labels.length) {
+        setFormError("Add at least one revision label.");
+        return;
+      }
+      if (labels.some((item) => !item.label.trim() || !item.description.trim())) {
+        setFormError("Every revision label needs a label and a description.");
+        return;
+      }
+      const seen = new Set(labels.map((item) => item.label.trim().toLowerCase()));
+      if (seen.size !== labels.length) {
+        setFormError("Revision labels must be unique.");
+        return;
+      }
     }
     setSaving(true);
     setFormError("");
@@ -480,7 +501,9 @@ export function MasterDataAdmin({ kind }: { kind: MasterKind }) {
                             <td>
                               <span className="loc-labels">
                                 {pattern.labels.map((item) => (
-                                  <span key={item}>{item}</span>
+                                  <span key={item.position} title={item.description}>
+                                    {item.label}
+                                  </span>
                                 ))}
                               </span>
                             </td>
@@ -595,7 +618,7 @@ export function MasterDataAdmin({ kind }: { kind: MasterKind }) {
                 required
                 autoFocus={kind !== "companies"}
               />
-              {kind !== "locations" && kind !== "companies" && (
+              {kind !== "locations" && kind !== "companies" && kind !== "revision-patterns" && (
                 <>
                   <label htmlFor="master-description">Description</label>
                   <textarea
@@ -608,22 +631,21 @@ export function MasterDataAdmin({ kind }: { kind: MasterKind }) {
                   />
                 </>
               )}
-              {kind === "revision-patterns" && (
-                <>
-                  <label htmlFor="master-labels">Revision labels, in order</label>
-                  <input
-                    id="master-labels"
-                    value={draft.labels}
-                    onChange={(event) => setDraft({ ...draft, labels: event.target.value })}
-                    placeholder="A, B, C, 0, 1, 2"
-                    required
-                  />
-                  <p className="admin-field-hint">
-                    Separate them with commas. A new document gets the first label,
-                    and each new revision takes the next. A project&apos;s pattern
-                    cannot change once it has documents.
-                  </p>
-                </>
+              {kind === "revision-patterns" && !draft.row && (
+                <NewLabels
+                  labels={draft.labels}
+                  onChange={(labels) => setDraft({ ...draft, labels })}
+                />
+              )}
+              {kind === "revision-patterns" && draft.row && (
+                <PatternLabels
+                  pattern={draft.row as RevisionPattern}
+                  canEdit={canEdit}
+                  onSaved={(saved) => {
+                    replace(saved);
+                    setDraft((current) => (current ? { ...current, row: saved } : current));
+                  }}
+                />
               )}
               {kind === "companies" && (
                 <>
@@ -712,5 +734,189 @@ export function MasterDataAdmin({ kind }: { kind: MasterKind }) {
         </ConfirmDialog>
       )}
     </main>
+  );
+}
+
+/** The labels of a new pattern: label and description per row, in order. */
+function NewLabels({
+  labels,
+  onChange,
+}: {
+  labels: { label: string; description: string }[];
+  onChange: (labels: { label: string; description: string }[]) => void;
+}) {
+  const set = (index: number, patch: Partial<{ label: string; description: string }>) =>
+    onChange(labels.map((item, at) => (at === index ? { ...item, ...patch } : item)));
+  return (
+    <fieldset className="rp-labels">
+      <legend>Revision labels, in order</legend>
+      <ol>
+        {labels.map((item, index) => (
+          <li key={index}>
+            <span className="rp-position">{index + 1}</span>
+            <input
+              aria-label={`Label ${index + 1}`}
+              placeholder="A"
+              value={item.label}
+              maxLength={50}
+              onChange={(event) => set(index, { label: event.target.value })}
+            />
+            <input
+              aria-label={`Description ${index + 1}`}
+              placeholder="Issued for Review"
+              value={item.description}
+              maxLength={300}
+              onChange={(event) => set(index, { description: event.target.value })}
+            />
+            {labels.length > 1 && (
+              <button
+                type="button"
+                className="map-icon map-remove"
+                aria-label={`Remove label ${index + 1}`}
+                onClick={() => onChange(labels.filter((_, at) => at !== index))}
+              >
+                ✕
+              </button>
+            )}
+          </li>
+        ))}
+      </ol>
+      <button
+        type="button"
+        className="secondary"
+        onClick={() => onChange([...labels, { label: "", description: "" }])}
+      >
+        ＋ Add label
+      </button>
+      <p className="admin-field-hint">
+        A new document gets the first label, and each new revision takes the next. Once saved,
+        labels can be edited or added at the end, but not removed or reordered.
+      </p>
+    </fieldset>
+  );
+}
+
+/** An existing pattern's labels: fixed order, edit one at a time, add at the end. */
+function PatternLabels({
+  pattern,
+  canEdit,
+  onSaved,
+}: {
+  pattern: RevisionPattern;
+  canEdit: boolean;
+  onSaved: (pattern: RevisionPattern) => void;
+}) {
+  const [editing, setEditing] = useState<number | "new" | null>(null);
+  const [label, setLabel] = useState("");
+  const [description, setDescription] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const start = (position: number | "new") => {
+    const current = pattern.labels.find((item) => item.position === position);
+    setEditing(position);
+    setLabel(current?.label ?? "");
+    setDescription(current?.description ?? "");
+    setError("");
+    setNotice("");
+  };
+
+  async function save() {
+    if (!label.trim() || !description.trim()) {
+      setError("Give the label and its description.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const body = { label: label.trim(), description: description.trim() };
+      const saved =
+        editing === "new"
+          ? await addPatternLabel(pattern.id, body)
+          : await editPatternLabel(pattern.id, editing as number, body);
+      onSaved(saved);
+      setNotice(editing === "new" ? `${body.label} was added at the end.` : `${body.label} was saved.`);
+      setEditing(null);
+    } catch (failure) {
+      setError(errorText(failure, "The label could not be saved."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const editor = (
+    <span className="rp-edit">
+      <input aria-label="Label" value={label} maxLength={50} onChange={(event) => setLabel(event.target.value)} autoFocus />
+      <input
+        aria-label="Description"
+        value={description}
+        maxLength={300}
+        onChange={(event) => setDescription(event.target.value)}
+      />
+      <button type="button" className="admin-primary" disabled={busy} onClick={() => void save()}>
+        {busy ? "Saving…" : "Save label"}
+      </button>
+      <button type="button" className="secondary" disabled={busy} onClick={() => setEditing(null)}>
+        Cancel
+      </button>
+    </span>
+  );
+
+  return (
+    <fieldset className="rp-labels">
+      <legend>Revision labels, in order</legend>
+      <ol aria-label="Revision labels">
+        {pattern.labels.map((item) => (
+          <li key={item.position}>
+            <span className="rp-position">{item.position}</span>
+            {editing === item.position ? (
+              editor
+            ) : (
+              <>
+                <strong>{item.label}</strong>
+                <span className="rp-description">{item.description}</span>
+                {canEdit && (
+                  <button
+                    type="button"
+                    className="secondary rp-edit-button"
+                    aria-label={`Edit label ${item.label}`}
+                    disabled={editing !== null}
+                    onClick={() => start(item.position)}
+                  >
+                    Edit
+                  </button>
+                )}
+              </>
+            )}
+          </li>
+        ))}
+        {editing === "new" && (
+          <li>
+            <span className="rp-position">{pattern.labels.length + 1}</span>
+            {editor}
+          </li>
+        )}
+      </ol>
+      {canEdit && editing === null && (
+        <button type="button" className="secondary" onClick={() => start("new")}>
+          ＋ Add label
+        </button>
+      )}
+      {error && (
+        <p className="delete-error" role="alert">
+          {error}
+        </p>
+      )}
+      {notice && (
+        <p className="admin-field-hint" role="status">
+          {notice}
+        </p>
+      )}
+      <p className="admin-field-hint">
+        Label changes are saved at once and apply to every document revision that uses the label.
+        Labels cannot be removed or reordered.
+      </p>
+    </fieldset>
   );
 }

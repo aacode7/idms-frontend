@@ -2473,3 +2473,96 @@ a.dash-tile:hover {
 .dash-table th {
   white-space: nowrap;
 }
+
+/* Revision pattern labels */
+.rp-labels {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0 0;
+  padding: 0;
+  border: 0;
+}
+.rp-labels legend {
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+.rp-labels ol {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rp-labels li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 8px;
+  border: 1px solid #e1e8f0;
+  border-radius: 10px;
+  background: #fafbfd;
+}
+.rp-labels li input:first-of-type {
+  width: 80px;
+}
+.rp-labels li input:last-of-type {
+  flex: 1;
+  min-width: 0;
+}
+.rp-position {
+  min-width: 22px;
+  color: #5a6e83;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: right;
+}
+.rp-labels li strong {
+  min-width: 50px;
+}
+.rp-description {
+  flex: 1;
+  color: #4d5e71;
+}
+.rp-edit {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.rp-labels button.rp-edit-button,
+.rp-edit button {
+  padding: 4px 10px;
+  font-size: 12.5px;
+}
+.pm-picker {
+  display: grid;
+  gap: 6px;
+  max-height: 160px;
+  overflow-y: auto;
+}
+.pm-picker p {
+  margin: 0;
+}
+.project-closed-banner {
+  border-left: 4px solid #d97706;
+  background: #fff8eb;
+  color: #7a4a06;
+}
+.project-team-warnings {
+  border-left: 4px solid #84b9f3;
+  background: #f3f8fe;
+  color: #24496f;
+}
+.project-team-warnings ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.rp-edit input:first-of-type {
+  width: 72px;
+  flex: 0 0 72px;
+}
+.rp-edit input + input {
+  flex: 1 1 180px;
+  min-width: 0;
+}
