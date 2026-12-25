@@ -5,6 +5,7 @@ import { ApiError, errorText } from "../../lib/api/client";
 import {
   addReplacement,
   archiveProject,
+  closedReason,
   coverSheetLabels,
   getProject,
   listReplacements,
@@ -21,6 +22,7 @@ import { PageFrame } from "../admin/page-frame";
 import { ProjectDocuments } from "../documents/project-documents";
 import { CloneDialog, StatusDialog } from "./project-dialogs";
 import { ProjectForm } from "./project-form";
+import { ProjectNotices } from "./project-notices";
 import { dateText, StatusPill } from "./projects-list";
 
 const yesNo = (value: boolean) => (value ? "On" : "Off");
@@ -41,6 +43,9 @@ export function ProjectPage({ projectId }: { projectId: string }) {
   const fileInput = useRef<HTMLInputElement>(null);
 
   const canEdit = can("projects", "edit", projectId);
+  // On hold, completed and archived projects can only be viewed and exported;
+  // status, archive and delete still work.
+  const canChange = canEdit && !closedReason(project);
 
   useEffect(() => {
     if (mode === "checking") return;
@@ -159,7 +164,7 @@ export function ProjectPage({ projectId }: { projectId: string }) {
                 {project.archived_at ? "Unarchive" : "Archive"}
               </button>
             )}
-            {canEdit && (
+            {canChange && (
               <button type="button" className="admin-primary" onClick={() => setDialog("edit")}>
                 Edit project
               </button>
@@ -182,9 +187,11 @@ export function ProjectPage({ projectId }: { projectId: string }) {
       {project?.archived_at && (
         <p className="admin-notice project-archived-banner">
           Archived on {dateText(project.archived_at)}. It is hidden from the
-          project list until it is unarchived.
+          project list and can only be viewed and exported until it is
+          unarchived. Unarchive it before changing its status.
         </p>
       )}
+      <ProjectNotices project={project} warnings={!closedReason(project)} />
 
       {project && (
         <div className="project-grid">
@@ -258,7 +265,7 @@ export function ProjectPage({ projectId }: { projectId: string }) {
                 ? "In the final output, a section whose title matches is swapped for the uploaded Word file."
                 : "Section replacement is off for this project, so these files are not used until it is switched on."}
             </p>
-            {canEdit && (
+            {canChange && (
               <form className="settings-inline" onSubmit={uploadReplacement}>
                 <label>
                   Section title
@@ -312,7 +319,7 @@ export function ProjectPage({ projectId }: { projectId: string }) {
                           <a className="button secondary" href={row.url}>
                             Download
                           </a>
-                          {canEdit && (
+                          {canChange && (
                             <button
                               type="button"
                               className="danger-link"

@@ -3,7 +3,8 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { ApiError, listDirectory, listRoles } from "../../lib/auth/api";
-import { getProject, type Project } from "../../lib/api/projects";
+import { closedReason, getProject, type Project } from "../../lib/api/projects";
+import { ProjectNotices } from "../projects/project-notices";
 import {
   listMembers,
   removeMember,
@@ -116,7 +117,19 @@ export function ProjectTeam() {
     };
   }, [projectId, mode]);
 
-  const canManage = can("project_team", "edit", projectId);
+  // Read-only projects (on hold, completed, archived) cannot change their team.
+  const canManage = can("project_team", "edit", projectId) && !closedReason(project);
+  const activeManagers = members.filter(
+    (member) => member.is_active && member.workflow_role === "project_manager",
+  );
+  /** The last active Project Manager stays until another one is added, even for Admins. */
+  const isLastManager = (member: ProjectMember) =>
+    activeManagers.length === 1 && activeManagers[0].user_id === member.user_id;
+  // Team warnings change with the team, so read the project again after a change.
+  const refreshProject = () =>
+    getProject(projectId)
+      .then(setProject)
+      .catch(() => undefined);
   const memberIds = useMemo(
     () => new Set(members.map((member) => member.user_id)),
     [members],
@@ -144,6 +157,7 @@ export function ProjectTeam() {
     try {
       setMembers(await setMember(projectId, picked.id, newRole));
       setNotice(`${picked.name} was added as ${roleName(newRole)}.`);
+      void refreshProject();
       setPicked(null);
       setQuery("");
     } catch (failure) {
@@ -160,6 +174,7 @@ export function ProjectTeam() {
     try {
       setMembers(await setMember(projectId, member.user_id, roleId));
       setNotice(`${member.name} is now ${roleName(roleId)}.`);
+      void refreshProject();
     } catch (failure) {
       setError(errorText(failure, "The role could not be changed."));
     } finally {
@@ -177,6 +192,7 @@ export function ProjectTeam() {
         current.filter((item) => item.user_id !== toRemove.user_id),
       );
       setNotice(`${toRemove.name} was removed from the project.`);
+      void refreshProject();
       const removedSelf = toRemove.user_id === user?.id;
       setToRemove(null);
       if (removedSelf) window.location.assign("/dashboard");
@@ -208,6 +224,7 @@ export function ProjectTeam() {
           server.
         </p>
       )}
+      {state === "ready" && <ProjectNotices project={project} />}
       {notice && (
         <p className="admin-notice admin-notice-ok" role="status">
           {notice}
@@ -366,7 +383,8 @@ export function ProjectTeam() {
                         <select
                           aria-label={`Project role for ${member.name}`}
                           value={member.role_id}
-                          disabled={savingUserId === member.user_id}
+                          disabled={savingUserId === member.user_id || isLastManager(member)}
+                          title={isLastManager(member) ? "The last active Project Manager keeps this role. Add another Project Manager first." : undefined}
                           onChange={(event) =>
                             void changeRole(member, event.target.value)
                           }
@@ -391,6 +409,8 @@ export function ProjectTeam() {
                         <button
                           type="button"
                           className="admin-link admin-link-danger"
+                          disabled={isLastManager(member)}
+                          title={isLastManager(member) ? "The last active Project Manager cannot be removed. Add another Project Manager first." : undefined}
                           onClick={() => {
                             setRemoveError("");
                             setToRemove(member);

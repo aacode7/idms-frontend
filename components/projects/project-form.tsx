@@ -2,6 +2,9 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { errorText } from "../../lib/api/client";
+import { listDirectory } from "../../lib/auth/api";
+import { useAuth } from "../../lib/auth/session";
+import type { DirectoryUser } from "../../types/auth";
 import { listCoverSheets, type CoverSheet } from "../../lib/api/cover-sheets";
 import {
   listCompanies,
@@ -28,6 +31,8 @@ type Lists = {
   companies: Company[];
   patterns: RevisionPattern[];
   covers: CoverSheet[];
+  /** Active people whose main role is a Project Manager role. */
+  managers: DirectoryUser[];
 };
 
 const blank: ProjectInput = {
@@ -66,6 +71,9 @@ export function ProjectForm({
   const [draft, setDraft] = useState<ProjectInput>(
     project ? projectInput(project) : blank,
   );
+  const { user } = useAuth();
+  const creatorIsManager = user?.workflow_role === "project_manager";
+  const [managerIds, setManagerIds] = useState<string[]>([]);
   const [lists, setLists] = useState<Lists | null>(null);
   const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -80,9 +88,11 @@ export function ProjectForm({
       // Cover sheets are only listed for roles that may see them; others
       // keep the generic cover sheet or none.
       listCoverSheets({ kind: "project" }).catch(() => [] as CoverSheet[]),
+      project ? Promise.resolve([] as DirectoryUser[]) : listDirectory().catch(() => [] as DirectoryUser[]),
     ])
-      .then(([customerTypes, locations, companies, patterns, covers]) => {
-        setLists({ customerTypes, locations, companies, patterns, covers });
+      .then(([customerTypes, locations, companies, patterns, covers, people]) => {
+        const managers = people.filter((person) => person.workflow_role === "project_manager");
+        setLists({ customerTypes, locations, companies, patterns, covers, managers });
         if (!project) {
           setDraft((current) => ({
             ...current,
@@ -108,10 +118,15 @@ export function ProjectForm({
 
   async function save(event: FormEvent) {
     event.preventDefault();
+    if (!project && !creatorIsManager && managerIds.length === 0) {
+      setError("Choose at least one Project Manager for the project.");
+      return;
+    }
     setSaving(true);
     setError("");
     const body: ProjectInput = {
       ...draft,
+      ...(project ? {} : { project_manager_ids: managerIds }),
       remarks: draft.remarks?.trim() ? draft.remarks.trim() : null,
       cover_sheet_id:
         draft.cover_sheet_mode === "project" ? draft.cover_sheet_id : null,
@@ -173,7 +188,7 @@ export function ProjectForm({
                   </option>
                   {usable(lists.patterns, project?.revision_pattern_id ?? null).map((row) => (
                     <option key={row.id} value={row.id}>
-                      {row.name} ({row.labels.slice(0, 4).join(", ")}
+                      {row.name} ({row.labels.slice(0, 4).map((item) => item.label).join(", ")}
                       {row.labels.length > 4 ? ", …" : ""})
                     </option>
                   ))}
@@ -183,6 +198,45 @@ export function ProjectForm({
                 )}
               </label>
             </fieldset>
+
+            {!project && (
+              <fieldset className="project-fields">
+                <legend>Project Manager</legend>
+                <div className="project-wide pm-picker" role="group" aria-label="Project Managers">
+                  {creatorIsManager && (
+                    <p className="admin-muted">
+                      You will be this project&apos;s Project Manager. You can add others too.
+                    </p>
+                  )}
+                  {lists.managers.filter((person) => person.id !== user?.id).length === 0 ? (
+                    <p className="admin-muted">
+                      {creatorIsManager
+                        ? "No other active Project Managers."
+                        : "No active user has a Project Manager role. Give someone that role on the Users page first."}
+                    </p>
+                  ) : (
+                    lists.managers
+                      .filter((person) => person.id !== user?.id)
+                      .map((person) => (
+                        <label key={person.id} className="admin-check">
+                          <input
+                            type="checkbox"
+                            checked={managerIds.includes(person.id)}
+                            onChange={(event) =>
+                              setManagerIds((current) =>
+                                event.target.checked
+                                  ? [...current, person.id]
+                                  : current.filter((id) => id !== person.id),
+                              )
+                            }
+                          />
+                          {person.name} <span className="admin-muted">{person.email}</span>
+                        </label>
+                      ))
+                  )}
+                </div>
+              </fieldset>
+            )}
 
             <fieldset className="project-fields">
               <legend>Customer</legend>

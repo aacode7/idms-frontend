@@ -40,7 +40,7 @@ export function ScopeDefaults({
   });
 
   useEffect(() => {
-    Promise.all([listScopeDefaults(projectId), listScopes(true).catch(() => [] as SimpleEntry[])])
+    Promise.all([listScopeDefaults(projectId), listScopes().catch(() => [] as SimpleEntry[])])
       .then(([defaults, scopeList]) => {
         setRows(defaults);
         setScopes(scopeList);
@@ -50,11 +50,8 @@ export function ScopeDefaults({
 
   const active = members.filter((member) => member.is_active);
   const choices = (slot: Slot) =>
-    active.filter((member) =>
-      slot === "editor"
-        ? member.workflow_role === "editor" || member.workflow_role === "project_manager"
-        : member.workflow_role === slot,
-    );
+    // A Project Manager can do Editor, Reviewer and Approver work.
+    active.filter((member) => member.workflow_role === slot || member.workflow_role === "project_manager");
 
   const edit = (row: ScopeDefault) => {
     setScopeId(row.scope_id);
@@ -120,7 +117,10 @@ export function ScopeDefaults({
               <option value="" disabled>
                 Choose a scope
               </option>
-              {scopes.map((scope) => (
+              {/* Only active scopes, plus one whose default is being edited. */}
+              {scopes
+                .filter((scope) => scope.is_active || (rows ?? []).some((row) => row.scope_id === scope.id && scope.id === scopeId))
+                .map((scope) => (
                 <option key={scope.id} value={scope.id}>
                   {scope.name}
                 </option>

@@ -31,6 +31,8 @@ export type Project = {
   section_replacement: boolean;
   placeholder_replacement: boolean;
   member_count: number;
+  /** Gentle notices such as "No one on this project has the Reviewer role…". They never block. */
+  team_warnings?: string[];
   created_at: string;
   updated_at: string;
 };
@@ -50,7 +52,23 @@ export type ProjectInput = {
   cover_sheet_id: string | null;
   section_replacement: boolean;
   placeholder_replacement: boolean;
+  /** Create only: users whose main role is a Project Manager role. A Project
+   * Manager creating a project counts as one; an Admin must choose one. */
+  project_manager_ids?: string[];
 };
+
+/** Why a project is read-only, or null when it is active. */
+export function closedReason(project: Pick<Project, "status" | "archived_at"> | null | undefined) {
+  if (!project) return null;
+  if (project.archived_at) return "archived";
+  if (project.status === "on_hold") return "on hold";
+  if (project.status === "completed") return "completed";
+  return null;
+}
+
+/** The sentence the server uses for changes in a read-only project. */
+export const closedText = (reason: string) =>
+  `This project is ${reason}. It can only be viewed and exported until it is active again.`;
 
 export type ProjectFilters = {
   status?: ProjectStatus | "";

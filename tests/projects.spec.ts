@@ -63,11 +63,15 @@ async function mockApi(page: Page, role: Parameters<typeof meFor>[0] = "admin") 
     if (path === "/master-data/customer-types") return json([{ id: "ct1", name: "EPC", is_active: true }]);
     if (path === "/master-data/locations") return json([{ id: "l1", name: "Abu Dhabi", is_active: true }]);
     if (path === "/master-data/companies") return json([{ id: "c1", code: "YME", affiliate: "Yokogawa Middle East", location_id: null, address: null, is_active: true }]);
-    if (path === "/master-data/revision-patterns") return json([{ id: "rp1", name: "Letters", labels: ["A", "B", "C"], is_active: true }]);
+    if (path === "/master-data/revision-patterns") return json([{ id: "rp1", name: "Letters", labels: [{ position: 1, label: "A", description: "Issued for Review" }, { position: 2, label: "B", description: "Re-issued for Review" }, { position: 3, label: "C", description: "Issued for Approval" }], is_active: true }]);
     if (path === "/master-data/scopes") return json([{ id: "s1", name: "Instrumentation", is_active: true }]);
     if (path === "/cover-sheets") return json([]);
     if (path === "/roles") return json({ modules: [], roles: [] });
-    if (path === "/users/directory") return json([]);
+    if (path === "/users/directory")
+      return json([
+        { id: "u-pm", name: "Priya Nair", email: "priya@example.test", workflow_role: "project_manager" },
+        { id: "u2", name: "Ravi Kumar", email: "ravi@example.test", workflow_role: "editor" },
+      ]);
     return json([]);
   });
   return calls;
@@ -96,6 +100,12 @@ test("a new project is created with every required field", async ({ page }) => {
   await dialog.getByLabel("Customer name").fill("ADNOC");
   await dialog.getByLabel("End user name").fill("ADNOC Offshore");
   await dialog.getByLabel("Yokogawa affiliate").selectOption("c1");
+  // An Admin must choose a Project Manager; only Project Managers are offered.
+  const managers = dialog.getByRole("group", { name: "Project Managers" });
+  await expect(managers.getByRole("checkbox")).toHaveCount(1);
+  await dialog.getByRole("button", { name: "Create project" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("Choose at least one Project Manager for the project.");
+  await managers.getByRole("checkbox", { name: /Priya Nair/ }).check();
   await dialog.getByRole("button", { name: "Create project" }).click();
   await expect(page).toHaveURL(/\/projects\/p9$/);
   const sent = calls.find((call) => call.method === "POST" && call.path === "/projects")?.body;
@@ -103,6 +113,7 @@ test("a new project is created with every required field", async ({ page }) => {
     name: "Das Island", project_number: "P-100", po_number: "PO-1", company_id: "c1",
     revision_pattern_id: "rp1", cover_sheet_mode: "generic", cover_sheet_id: null,
     section_replacement: true, placeholder_replacement: true, remarks: null,
+    project_manager_ids: ["u-pm"],
   });
 });
 
