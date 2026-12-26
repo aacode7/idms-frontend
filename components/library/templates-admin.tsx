@@ -85,9 +85,7 @@ export function TemplatesAdmin() {
       setToDelete(null);
     } catch (failure) {
       setDeleteError(
-        failure instanceof ApiError && failure.status === 409
-          ? "Mappings still use sections of this template. Deactivate it instead."
-          : errorText(failure, "The template could not be deleted."),
+        errorText(failure, "The template could not be deleted."),
       );
     } finally {
       setDeleting(false);

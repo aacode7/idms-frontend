@@ -25,7 +25,7 @@ import { OfficeViewer } from "../office/office-viewer";
 import { dayText, timeText } from "../documents/doc-ui";
 
 /** Today where the reader is, not in UTC. */
-const today = () => {
+export const today = () => {
   const now = new Date();
   return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 };
@@ -285,9 +285,7 @@ export function TemplateDetail({ templateId }: { templateId: string }) {
       setNotice(`Version ${toDelete.version_label} was deleted.`);
     } catch (failure) {
       setDeleteError(
-        failure instanceof ApiError && failure.status === 409
-          ? "Mappings use sections of this version, so it cannot be deleted."
-          : errorText(failure, "The version could not be deleted."),
+        errorText(failure, "The version could not be deleted."),
       );
     } finally {
       setDeleting(false);

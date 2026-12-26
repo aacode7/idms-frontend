@@ -4,6 +4,7 @@ const actionLabels: Record<string, string> = {
   assign_projects: "Set projects",
   edit_label: "Edit revision label",
   append_label: "Add revision label",
+  merge: "Merge templates",
   make_admin: "Make Admin",
   create_admin: "Create first Admin",
   set_member: "Add or change member",
