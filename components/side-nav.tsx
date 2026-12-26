@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 const STORAGE_KEY = "idms.sidebar.collapsed";
 
@@ -174,6 +174,18 @@ export const navIcons = {
  * It can be collapsed to an icon rail; the choice is kept in this browser. */
 export function SideNav({ groups }: { groups: NavGroup[] }) {
   const [collapsed, setCollapsed] = useState(false);
+  const scroller = useRef<HTMLDivElement>(null);
+  const links = groups.flatMap((group) => group.links);
+  const shown = links.map((link) => (link.active ? "*" : "") + link.href).join();
+
+  // The menu is longer than most screens: bring the page you are on into view.
+  useEffect(() => {
+    const box = scroller.current;
+    const link = box?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!box || !link) return;
+    const below = link.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
+    if (below > 0) box.scrollTop += below + 12;
+  }, [shown]);
 
   useEffect(() => {
     try {
@@ -227,7 +239,7 @@ export function SideNav({ groups }: { groups: NavGroup[] }) {
         </span>
       </a>
       <div className="side-nav-rule" aria-hidden="true" />
-      <div className="side-nav-scroll">
+      <div className="side-nav-scroll" ref={scroller}>
         {groups
           .filter((group) => group.links.length > 0)
           .map((group) => (

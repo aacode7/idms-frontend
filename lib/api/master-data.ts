@@ -77,27 +77,70 @@ type Shapes = {
   "revision-patterns": [RevisionPattern, RevisionPatternInput];
 };
 
-/** One master list, as the IDMS 1.x screens showed it (FRS 3.3). */
+export type MasterRow = SimpleEntry | Company | RevisionPattern;
+
+const status = { name: "Status", help: "Active or Inactive. Empty means no change; new entries start active." };
+
+/** One master list (FRS 3.3), with the field names of the requirement tables. */
 export const masterKinds: Record<
   MasterKind,
-  { title: string; singular: string; placeholder: string }
+  {
+    title: string;
+    placeholder: string;
+    lead: string;
+    /** The columns of its Excel file. */
+    columns: { name: string; help: string; required?: boolean }[];
+  }
 > = {
-  locations: { title: "Location", singular: "Location", placeholder: "e.g. Abu Dhabi" },
-  scopes: { title: "Scope", singular: "Scope", placeholder: "e.g. DCS" },
+  locations: {
+    title: "Location",
+    placeholder: "e.g. Abu Dhabi",
+    lead: "The places you can choose for Yokogawa affiliates, users and end users.",
+    columns: [{ name: "Location", help: "The name of the place", required: true }, status],
+  },
+  scopes: {
+    title: "Scope",
+    placeholder: "e.g. DCS",
+    lead: "The scopes of work, such as DCS. Documents, document mappings and default Reviewers use them.",
+    columns: [
+      { name: "Scope", help: "The name of the scope", required: true },
+      { name: "Scope Description", help: "What it covers" },
+      status,
+    ],
+  },
   "customer-types": {
     title: "Customer Type",
-    singular: "Customer Type",
     placeholder: "e.g. EPC",
+    lead: "The kinds of customer, such as EPC. Projects, document mappings and cover sheets use them.",
+    columns: [
+      { name: "Customer Type", help: "The name of the type", required: true },
+      { name: "Customer Type Description", help: "Who belongs to it" },
+      status,
+    ],
   },
   companies: {
     title: "Yokogawa Affiliate",
-    singular: "Company",
-    placeholder: "e.g. Yokogawa India",
+    placeholder: "e.g. Yokogawa India Limited",
+    lead: "The Yokogawa companies that run projects. A project fills in the location from here.",
+    columns: [
+      { name: "Company Code", help: "Its own code, used once", required: true },
+      { name: "Yokogawa Affiliate", help: "The company's name", required: true },
+      { name: "Location", help: "Must already be in the Location list" },
+      { name: "Company Address", help: "The full address" },
+      status,
+    ],
   },
   "revision-patterns": {
     title: "Revision Pattern",
-    singular: "Revision Pattern",
     placeholder: "e.g. Letters then numbers",
+    lead: "How revisions are numbered, such as A, B, C or 0, 1, 2. Every project uses one pattern.",
+    columns: [
+      { name: "Pattern Name", help: "Repeat it on every row of the pattern", required: true },
+      { name: "Revision Name", help: "One revision per row, such as A", required: true },
+      { name: "Revision Order", help: "1, 2, 3 … Without it, the order of the rows counts" },
+      { name: "Revision Description", help: "Such as Issued for Review", required: true },
+      status,
+    ],
   },
 };
 

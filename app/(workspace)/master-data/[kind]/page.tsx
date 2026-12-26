@@ -8,6 +8,6 @@ export default async function MasterDataPage({
   params: Promise<{ kind: string }>;
 }) {
   const { kind } = await params;
-  if (!(kind in masterKinds)) notFound();
-  return <MasterDataAdmin kind={kind as MasterKind} />;
+  if (!Object.hasOwn(masterKinds, kind)) notFound();
+  return <MasterDataAdmin key={kind} kind={kind as MasterKind} />;
 }

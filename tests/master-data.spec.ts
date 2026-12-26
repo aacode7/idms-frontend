@@ -46,7 +46,8 @@ async function mockApi(
     const request = route.request();
     const path = new URL(request.url()).pathname.replace(/^\/api\/v1/, "");
     const method = request.method();
-    const body = request.postData() ? JSON.parse(request.postData()!) : null;
+    const isFile = request.headers()["content-type"]?.startsWith("multipart/");
+    const body = !isFile && request.postData() ? JSON.parse(request.postData()!) : null;
     calls.push({ method, path, body });
     const json = (value: unknown, status = 200) =>
       route.fulfill({
@@ -62,8 +63,12 @@ async function mockApi(
       locations = [...locations, row];
       return json(row, 201);
     }
+    if (path === "/master-data/locations/import") {
+      locations = [...locations, location("l9", "Chennai")];
+      return json({ created: 1, updated: 0, unchanged: 2, errors: [{ row: 4, error: "Status must be Active or Inactive, not Actve." }] });
+    }
     if (path === "/master-data/locations/l1" && method === "DELETE")
-      return json({ detail: "This value is still in use." }, 409);
+      return json({ detail: "This is still in use by a project, so it cannot be deleted. Mark it inactive instead." }, 409);
     if (path === "/master-data/locations/l1" && method === "PUT")
       return json({ ...locations[0], ...body });
     if (path === "/master-data/companies")
@@ -126,12 +131,20 @@ test("the Location list adds an entry and exports to Excel", async ({
     page.getByRole("link", { name: "Export to Excel" }),
   ).toHaveAttribute("href", "/api/v1/master-data/locations/export");
   await page.getByRole("button", { name: /Add Location/ }).click();
-  await page.getByLabel("Location", { exact: true }).fill("Pune");
+  const field = page.getByRole("dialog").getByLabel("Location");
+  await field.fill("   ");
+  await page.getByRole("dialog").getByRole("button", { name: "Add Location" }).click();
+  await expect(page.getByRole("alert").getByText("Enter the location.")).toBeVisible();
+  await field.fill("abu  dhabi");
+  await page.getByRole("dialog").getByRole("button", { name: "Add Location" }).click();
+  await expect(page.getByText("abu dhabi is already in the list.")).toBeVisible();
+  await field.fill(" Pune ");
   await page
     .getByRole("dialog")
     .getByRole("button", { name: "Add Location" })
     .click();
   await expect(page.getByText("Pune", { exact: true })).toBeVisible();
+  await expect(page.getByText("Pune was added.")).toBeVisible();
   expect(calls).toContainEqual({
     method: "POST",
     path: "/master-data/locations",
@@ -144,9 +157,7 @@ test("a value still in use is offered for deactivation instead", async ({
 }) => {
   const calls = await mockApi(page);
   await page.goto("/master-data/locations");
-  await page
-    .getByRole("button", { name: "Delete Abu Dhabi" })
-    .click({ force: true });
+  await page.getByRole("button", { name: "Delete Abu Dhabi" }).click();
   await page
     .getByRole("dialog")
     .getByRole("button", { name: "Delete" })
@@ -154,7 +165,7 @@ test("a value still in use is offered for deactivation instead", async ({
   await expect(
     page.getByRole("heading", { name: "Abu Dhabi is still in use" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Deactivate instead" }).click();
+  await page.getByRole("button", { name: "Make it inactive" }).click();
   await expect(
     page.getByRole("switch", { name: "Abu Dhabi is inactive" }),
   ).toBeVisible();
@@ -162,6 +173,37 @@ test("a value still in use is offered for deactivation instead", async ({
     name: "Abu Dhabi",
     is_active: false,
   });
+});
+
+test("importing says which columns are needed and what happened to each row", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/master-data/locations");
+  await page.getByRole("button", { name: "Import from Excel" }).click();
+  const dialog = page.getByRole("dialog", { name: "Import Location from Excel" });
+  await expect(dialog.getByRole("listitem")).toHaveText([/^Location/, /^Status/]);
+  await expect(dialog.getByRole("button", { name: "Import" })).toBeDisabled();
+  await dialog.getByLabel("Excel file (.xlsx)").setInputFiles({ name: "places.xlsx", mimeType: "application/octet-stream", buffer: Buffer.from("x") });
+  await dialog.getByRole("button", { name: "Import" }).click();
+  await expect(dialog.getByRole("list", { name: "Import result" })).toContainText("1 added0 updated2 already the same1 not imported");
+  await expect(dialog.getByRole("list", { name: "Rows not imported" })).toContainText("Row 4 Status must be Active or Inactive");
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByText("Chennai", { exact: true })).toBeVisible();
+});
+
+test("the list can show only active or inactive entries", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/master-data/locations");
+  await page.getByRole("button", { name: /^Inactive/ }).click();
+  await expect(page.getByRole("row")).toHaveCount(2);
+  await expect(page.getByText("Qatar", { exact: true })).toBeVisible();
+  await expect(page.getByText("Abu Dhabi", { exact: true })).toHaveCount(0);
+});
+
+test("the menu shows the page you are on, also when the menu is longer than the screen", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 700 });
+  await mockApi(page);
+  await page.goto("/master-data/revision-patterns");
+  await expect(page.getByRole("link", { name: "Revision Pattern" })).toBeInViewport({ ratio: 1 });
 });
 
 test("the old /locations address opens the Location master", async ({
@@ -181,6 +223,15 @@ test("companies show code, affiliate and location", async ({ page }) => {
   const row = page.getByRole("row", { name: /YIL/ });
   await expect(row).toContainText("Yokogawa India");
   await expect(row).toContainText("Bengaluru");
+  await page.getByLabel("Search Yokogawa Affiliate").fill("bengal");
+  await expect(row).toBeVisible();
+  // one affiliate may have a second office with its own code; a code is used once
+  await page.getByRole("button", { name: "Add Yokogawa Affiliate" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Company Code").fill("yil");
+  await dialog.getByLabel("Yokogawa Affiliate", { exact: true }).fill("Yokogawa India");
+  await dialog.getByRole("button", { name: "Add Yokogawa Affiliate" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("The company code YIL already belongs to Yokogawa India.");
 });
 
 test("a new role is saved with its permissions per module", async ({
@@ -233,4 +284,5 @@ test("people who may only view master data cannot change it", async ({ page }) =
   await expect(page.getByRole("button", { name: /Add Location/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Import from Excel" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Delete Abu Dhabi" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Edit Abu Dhabi" })).toHaveCount(0);
 });

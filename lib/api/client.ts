@@ -110,6 +110,8 @@ export const fileUrl = (path: string, query?: Query) =>
 export type ImportResult = {
   created: number;
   updated?: number;
+  /** Rows that were already the same (master data). */
+  unchanged?: number;
   errors: { row: number; error: string }[];
 };
 

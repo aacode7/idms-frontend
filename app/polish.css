@@ -3734,3 +3734,191 @@ a.dash-tile:hover {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Master data */
+.md-name {
+  color: #0b2341;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.admin-table td.md-long {
+  max-width: 460px;
+  color: #3c4c5e;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+@media (min-width: 1200px) {
+  .admin-head-actions {
+    flex: none;
+  }
+  .data-table .admin-table tbody tr:hover td.admin-actions-cell {
+    background: #f7faff;
+  }
+}
+.md-none {
+  color: #77869a;
+}
+.md-revisions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.md-revisions li {
+  max-width: 180px;
+  padding: 2px 9px;
+  overflow: hidden;
+  border-radius: 7px;
+  background: #e6f0fc;
+  color: #0b4a94;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.md-revisions .is-more {
+  background: none;
+  color: #4d5d70;
+}
+.delete-dialog.md-dialog {
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+}
+.delete-dialog.md-dialog-wide {
+  width: min(720px, calc(100vw - 32px));
+}
+.md-dialog .admin-form > textarea {
+  margin-bottom: 14px;
+}
+.md-dialog .admin-check {
+  margin-bottom: 0;
+}
+.md-check-hint {
+  margin: 4px 0 0 26px;
+  color: #4d5d70;
+  font-size: 13px;
+}
+.md-dialog .rp-labels {
+  margin: 0 0 18px;
+}
+.md-dialog .rp-labels legend {
+  margin-bottom: 4px;
+  font-size: 13px;
+}
+.md-dialog .rp-hint {
+  margin: 0;
+  color: #4d5d70;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.md-dialog .rp-labels li input:first-of-type {
+  flex: 0 0 110px;
+  width: 110px;
+}
+.md-dialog .rp-labels li strong {
+  flex: 0 0 90px;
+  overflow-wrap: anywhere;
+}
+.md-dialog .rp-description {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rp-tools {
+  display: flex;
+  gap: 4px;
+}
+.md-dialog .rp-tools button {
+  width: 32px;
+  height: 36px;
+  padding: 0;
+}
+.md-dialog .rp-add {
+  justify-self: start;
+}
+.md-dialog .rp-saved {
+  margin: 0;
+  color: #146c43;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.delete-dialog.md-import {
+  width: min(600px, calc(100vw - 32px));
+}
+.md-columns,
+.md-counts,
+.md-errors {
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+.md-columns {
+  border: 1px solid #dde6f0;
+  border-radius: 10px;
+}
+.md-columns li {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 12px;
+  padding: 9px 14px;
+  font-size: 13.5px;
+}
+.md-columns li + li,
+.md-errors li + li {
+  border-top: 1px solid #e8eef5;
+}
+.md-columns span {
+  color: #4d5d70;
+}
+.md-dialog .md-file {
+  height: auto;
+  margin-top: 6px;
+  padding: 10px 12px;
+  border-style: dashed;
+  background: #f7fafd;
+}
+.md-counts {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+.md-counts li {
+  padding: 12px;
+  border-radius: 10px;
+  background: #eef8f2;
+  color: #2b3b4e;
+  font-size: 13px;
+}
+.md-counts strong {
+  display: block;
+  font-size: 22px;
+}
+.md-counts .is-wrong {
+  background: #fdecec;
+  color: #8f1d14;
+}
+.md-errors {
+  max-height: 260px;
+  overflow-y: auto;
+  border: 1px solid #f1c4c4;
+  border-radius: 10px;
+}
+.md-errors li {
+  padding: 8px 14px;
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .md-columns li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .md-counts {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.delete-dialog > div.md-status {
+  display: block;
+  margin: 0;
+}
