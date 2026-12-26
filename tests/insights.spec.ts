@@ -34,11 +34,12 @@ async function mockApi(page: Page, role: Parameters<typeof meFor>[0] = "admin") 
       });
     if (path === "/projects") return json([{ id: "p1", name: "Habshan Upgrade" }, { id: "p2", name: "Ruwais Expansion" }]);
     if (path === "/master-data/customer-types") return json([{ id: "ct1", name: "EPC", is_active: true }]);
+    if (path === "/audit/options") return json({ actions: ["edit", "send_for_review"], people: [{ id: "u1", name: "Temporary Admin" }] });
     if (path === "/audit")
       return json(
         Array.from({ length: url.searchParams.get("offset") === "0" ? 100 : 3 }, (_, index) => ({
           id: index + Number(url.searchParams.get("offset")), occurred_at: now, actor_id: "u1", actor: "Temporary Admin", action: "send_for_review",
-          entity_type: "document", entity_id: "d1", project_id: "p1", document_id: "d1", details: { revision: "A", to: "Mia Chen" }, ip: null,
+          entity_type: "document", entity_id: "d1", project_id: "p1", project: "Habshan Upgrade", document_id: "d1", document: "Control Narrative", details: { revision: "A", to: "Mia Chen", max_size_bytes: 26214400, is_active: true, user_id: "01a2b19a-d948-7773-ad0f-8528138c9d29" }, ip: null,
         })),
       );
     if (path.startsWith("/reports/"))
@@ -97,18 +98,28 @@ test("global search finds projects and documents", async ({ page }) => {
 });
 
 test("the audit log filters, pages and exports with the same filters", async ({ page }) => {
+  const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const filters = `project_id=p2&actor_id=u1&action=send_for_review&date_from=2026-12-01&time_zone=${encodeURIComponent(zone)}`;
   const calls = await mockApi(page);
   await page.goto("/admin/audit");
   await expect(page.getByRole("table", { name: "Audit log" }).getByRole("row")).toHaveCount(101);
-  await expect(page.getByRole("table", { name: "Audit log" })).toContainText("Revision: A · To: Mia Chen");
+  await expect(page.getByRole("table", { name: "Audit log" })).toContainText("Revision: A · To: Mia Chen · Max size: 25 MB · Active: Yes");
+  await expect(page.getByRole("table", { name: "Audit log" })).not.toContainText("01a2b19a");
+  await expect(page.getByRole("link", { name: "Control Narrative" }).first()).toHaveAttribute("href", "/documents/d1");
   await page.getByRole("button", { name: "Show more" }).click();
   await expect(page.getByRole("table", { name: "Audit log" }).getByRole("row")).toHaveCount(104);
   await expect(page.getByRole("button", { name: "Show more" })).toHaveCount(0);
   await page.getByLabel("Project", { exact: true }).selectOption("p2");
+  await page.getByLabel("User", { exact: true }).selectOption({ label: "Temporary Admin" });
+  await page.getByLabel("Action", { exact: true }).selectOption({ label: "Send for review" });
   await page.getByLabel("From", { exact: true }).fill("2026-12-01");
   await page.getByRole("button", { name: "Apply" }).click();
-  await expect.poll(() => calls.filter((call) => call.path === "/audit").at(-1)?.query).toBe("?project_id=p2&date_from=2026-12-01&limit=100&offset=0");
-  await expect(page.getByRole("link", { name: "Export to Excel" })).toHaveAttribute("href", "/api/v1/audit/export?project_id=p2&date_from=2026-12-01");
+  await expect.poll(() => calls.filter((call) => call.path === "/audit").at(-1)?.query).toBe(`?${filters}&limit=100&offset=0`);
+  await expect(page.getByRole("link", { name: "Export to Excel" })).toHaveAttribute("href", `/api/v1/audit/export?${filters}`);
+  await page.getByRole("button", { name: /^Time/ }).click();
+  await expect.poll(() => calls.filter((call) => call.path === "/audit").at(-1)?.query).toContain("oldest_first=true");
+  await page.getByRole("button", { name: "Clear" }).click();
+  await expect.poll(() => calls.filter((call) => call.path === "/audit").at(-1)?.query).not.toContain("project_id");
 });
 
 test("reports run on screen and download as Excel or PDF", async ({ page }) => {

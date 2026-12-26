@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import { errorText } from "../../lib/api/client";
+import { ApiError, errorText } from "../../lib/api/client";
 import {
   listEmailTemplates,
   listFileTypeLimits,
@@ -17,7 +17,7 @@ import {
   type StageLimit,
 } from "../../lib/api/settings";
 import { useAuth } from "../../lib/auth/session";
-import { PageFrame } from "./page-frame";
+import { ConfirmDialog, PageFrame } from "./page-frame";
 
 const eventLabels: Record<NotificationEvent, string> = {
   assigned: "A document is assigned to someone",
@@ -65,6 +65,10 @@ export function SettingsAdmin() {
     approval: { stage: "approval", allowed_days: 3, warn_days_before: 1 },
   });
   const [stagesLoaded, setStagesLoaded] = useState(false);
+  /** As saved on the server, to know which rows were changed. */
+  const [savedStages, setSavedStages] = useState<Partial<Record<LimitedStage, StageLimit>>>({});
+  const loadFailed = Boolean(error) && !stagesLoaded;
+  const [removing, setRemoving] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -84,10 +88,15 @@ export function SettingsAdmin() {
           for (const row of stageList) next[row.stage] = row;
           return next;
         });
+        setSavedStages(Object.fromEntries(stageList.map((row) => [row.stage, row])));
         setStagesLoaded(true);
       })
       .catch((failure) =>
-        setError(errorText(failure, "Settings could not be loaded.")),
+        setError(
+          failure instanceof ApiError && failure.status === 403
+            ? "Your role cannot see settings."
+            : errorText(failure, "Settings could not be loaded."),
+        ),
       );
   }, [mode]);
 
@@ -106,6 +115,8 @@ export function SettingsAdmin() {
   };
 
   const openTemplate = (template: EmailTemplate) => {
+    setError("");
+    setNotice("");
     setEditingEvent(template.event);
     setSubject(template.subject);
     setBody(template.body);
@@ -140,17 +151,17 @@ export function SettingsAdmin() {
       ].sort((a, b) => a.extension.localeCompare(b.extension)));
       setSizes((current) => ({ ...current, [saved.extension]: String(mb(saved.max_size_bytes)) }));
       setNewExtension("");
-    }, `.${extension} files can now be uploaded.`);
+    }, `The limit for .${extension} files was saved.`);
   };
 
   return (
     <PageFrame
-      back={{ href: "/dashboard", label: "Dashboard" }}
+      back={{ href: "/dashboard", label: "Home" }}
       eyebrow="ADMIN"
       title="Settings"
-      lead="Notification emails, which files can be uploaded, and how long each workflow stage may take."
+      lead="Notification emails, upload limits and how long each workflow stage may take."
     >
-      <div className="admin-filters settings-tabs" role="tablist">
+      {!loadFailed && <div className="admin-filters settings-tabs" role="tablist">
         {(
           [
             ["templates", "Email templates"],
@@ -164,13 +175,17 @@ export function SettingsAdmin() {
             role="tab"
             aria-selected={tab === key}
             aria-pressed={tab === key}
-            onClick={() => setTab(key)}
+            onClick={() => {
+              setTab(key);
+              setError("");
+              setNotice("");
+            }}
           >
             {label}
           </button>
         ))}
-      </div>
-      {error && (
+      </div>}
+      {error && !editingEvent && !removing && (
         <p className="admin-notice admin-notice-error" role="alert">
           {error}
         </p>
@@ -181,7 +196,7 @@ export function SettingsAdmin() {
         </p>
       )}
 
-      {tab === "templates" && (
+      {!loadFailed && tab === "templates" && (
         <section className="admin-card" aria-label="Email templates">
           {!templates ? (
             <p className="admin-muted">Loading…</p>
@@ -222,11 +237,12 @@ export function SettingsAdmin() {
         </section>
       )}
 
-      {tab === "files" && (
+      {!loadFailed && tab === "files" && (
         <section className="admin-card" aria-label="File types">
           <p className="admin-muted">
             Only the file types listed here can be uploaded, each up to its own
-            size.
+            size. IDMS works with Word (docx), Excel (xlsx) and image (png, jpg,
+            jpeg) files; adding another type here does not make a screen accept it.
           </p>
           {canEdit && (
             <form className="settings-inline" onSubmit={addFileType}>
@@ -329,14 +345,10 @@ export function SettingsAdmin() {
                             type="button"
                             className="danger-link"
                             disabled={busy}
-                            onClick={() =>
-                              void run(async () => {
-                                await removeFileType(row.extension);
-                                setFiles((list) =>
-                                  (list ?? []).filter((item) => item.extension !== row.extension),
-                                );
-                              }, `.${row.extension} files can no longer be uploaded.`)
-                            }
+                            onClick={() => {
+                              setError("");
+                              setRemoving(row.extension);
+                            }}
                           >
                             Remove
                           </button>
@@ -351,7 +363,7 @@ export function SettingsAdmin() {
         </section>
       )}
 
-      {tab === "stages" && (
+      {!loadFailed && tab === "stages" && (
         <section className="admin-card" aria-label="Stage limits">
           <p className="admin-muted">
             How many days a document may stay in each stage, and how many days
@@ -374,6 +386,10 @@ export function SettingsAdmin() {
               <tbody>
                 {(Object.keys(stageLabels) as LimitedStage[]).map((stage) => {
                   const row = stages[stage];
+                  const saved = savedStages[stage];
+                  const changed =
+                    row.allowed_days !== saved?.allowed_days ||
+                    row.warn_days_before !== saved?.warn_days_before;
                   const set = (change: Partial<StageLimit>) =>
                     setStages((current) => ({
                       ...current,
@@ -414,14 +430,15 @@ export function SettingsAdmin() {
                         {canEdit && (
                           <button
                             type="button"
-                            className="secondary"
-                            disabled={busy}
+                            className={changed ? "admin-primary" : "secondary"}
+                            disabled={busy || !changed}
                             onClick={() =>
                               void run(async () => {
                                 await saveStageLimit(stage, {
                                   allowed_days: row.allowed_days,
                                   warn_days_before: row.warn_days_before,
                                 });
+                                setSavedStages((current) => ({ ...current, [stage]: row }));
                               }, `${stageLabels[stage]} limit saved.`)
                             }
                           >
@@ -436,6 +453,33 @@ export function SettingsAdmin() {
             </table>
           )}
         </section>
+      )}
+
+      {removing && (
+        <ConfirmDialog
+          title={`Stop allowing .${removing} files?`}
+          confirmLabel="Remove"
+          busyLabel="Removing…"
+          danger
+          busy={busy}
+          error={error}
+          onCancel={() => {
+            setError("");
+            setRemoving(null);
+          }}
+          onConfirm={() =>
+            void run(async () => {
+              await removeFileType(removing);
+              setFiles((list) => (list ?? []).filter((item) => item.extension !== removing));
+              setRemoving(null);
+            }, `.${removing} files can no longer be uploaded.`)
+          }
+        >
+          <p>
+            Nobody can upload a .{removing} file until you add the type again.
+            Files already in IDMS stay.
+          </p>
+        </ConfirmDialog>
       )}
 
       {editingEvent && (
@@ -471,12 +515,20 @@ export function SettingsAdmin() {
                 email.
               </p>
             </div>
+            {error && (
+              <p className="delete-error" role="alert">
+                {error}
+              </p>
+            )}
             <div>
               <button
                 className="secondary"
                 type="button"
                 disabled={busy}
-                onClick={() => setEditingEvent(null)}
+                onClick={() => {
+                  setError("");
+                  setEditingEvent(null);
+                }}
               >
                 Cancel
               </button>

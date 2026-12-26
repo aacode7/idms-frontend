@@ -1,8 +1,9 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
-import { errorText } from "../../lib/api/client";
+import { FormEvent, useEffect, useRef, useState } from "react";
+import { ApiError, errorText } from "../../lib/api/client";
 import {
+  auditOptions,
   auditPageSize,
   exportAuditUrl,
   reportFileUrl,
@@ -18,6 +19,8 @@ import {
 import { listCustomerTypes } from "../../lib/api/master-data";
 import { listProjects, type Project } from "../../lib/api/projects";
 import { useAuth } from "../../lib/auth/session";
+import { auditWords, detailText } from "./audit-text";
+import { DataTable, useTableSort, type Column } from "../data-table";
 import { PageFrame } from "../admin/page-frame";
 import { dayText, timeText } from "../documents/doc-ui";
 
@@ -30,54 +33,94 @@ function useProjects() {
   return projects;
 }
 
-const words = (value: string) => value.replace(/_/g, " ").replace(/^./, (first) => first.toUpperCase());
-
-function detailText(details: Record<string, unknown> | null) {
-  if (!details) return "";
-  return Object.entries(details)
-    .filter(([, value]) => value !== null && value !== "" && typeof value !== "object")
-    .map(([key, value]) => `${words(key)}: ${String(value)}`)
-    .join(" · ");
-}
-
 /** Who did what, when (FRS 3.10). Project Managers see their projects. */
 export function AuditLog() {
   const projects = useProjects();
   const [draft, setDraft] = useState<AuditFilters>({});
   const [filters, setFilters] = useState<AuditFilters>({});
   const [rows, setRows] = useState<AuditRow[] | null>(null);
+  const [options, setOptions] = useState<Awaited<ReturnType<typeof auditOptions>>>({ actions: [], people: [] });
   const [more, setMore] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const { sort, setSort, ready } = useTableSort("audit", { key: "occurred_at", order: "desc" });
   const { mode } = useAuth();
-  const projectName = (id: string | null) => projects.find((project) => project.id === id)?.name ?? "";
+  const oldestFirst = sort?.order === "asc";
+  // Only the newest request may fill the list; a slow older answer is dropped.
+  const latest = useRef(0);
 
   const load = async (next: AuditFilters, offset: number) => {
+    const request = ++latest.current;
     setBusy(true);
     setError("");
     try {
-      const page = await searchAudit(next, offset);
+      const page = await searchAudit(next, offset, oldestFirst);
+      if (request !== latest.current) return;
       setRows((current) => (offset ? [...(current ?? []), ...page] : page));
       setMore(page.length === auditPageSize);
     } catch (failure) {
-      setError(errorText(failure, "The audit log could not be loaded."));
+      if (request === latest.current) setError(failure instanceof ApiError && failure.status === 403 ? "Your role cannot see the audit log." : errorText(failure, "The audit log could not be loaded."));
     } finally {
-      setBusy(false);
+      if (request === latest.current) setBusy(false);
     }
   };
 
   useEffect(() => {
-    if (mode !== "checking") void load(filters, 0);
-  }, [mode, filters]);
+    if (mode !== "checking" && ready) void load(filters, 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, filters, ready, oldestFirst]);
+
+  useEffect(() => {
+    if (mode !== "checking") auditOptions().then(setOptions).catch(() => undefined);
+  }, [mode]);
 
   const apply = (event: FormEvent) => {
     event.preventDefault();
     setFilters(Object.fromEntries(Object.entries(draft).filter(([, value]) => value)) as AuditFilters);
   };
   const set = (patch: Partial<AuditFilters>) => setDraft((current) => ({ ...current, ...patch }));
+  const filtered = Object.keys(filters).length > 0;
+
+  const columns: Column<AuditRow>[] = [
+    {
+      key: "occurred_at",
+      label: "Time",
+      required: true,
+      serverSortable: true,
+      firstOrder: "desc",
+      className: "admin-date",
+      render: (row) => timeText(row.occurred_at),
+    },
+    { key: "actor", label: "User", render: (row) => row.actor ?? "System" },
+    { key: "action", label: "Action", render: (row) => auditWords(row.action) },
+    {
+      key: "item",
+      label: "Item",
+      render: (row) => (
+        <>
+          {row.document_id && row.document ? (
+            <a href={`/documents/${row.document_id}`}>{row.document}</a>
+          ) : row.project_id && row.project && row.entity_type === "project" ? (
+            <a href={`/projects/${row.project_id}`}>{row.project}</a>
+          ) : (
+            auditWords(row.entity_type)
+          )}
+          {row.project && row.entity_type !== "project" && <small>{row.project}</small>}
+        </>
+      ),
+    },
+    {
+      key: "details",
+      label: "Details",
+      className: "insight-details",
+      render: (row) => detailText(row.details) || "â€”",
+    },
+    { key: "ip", label: "IP address", defaultHidden: true, render: (row) => row.ip ?? "â€”" },
+  ];
 
   return (
     <PageFrame
+      wide
       back={{ href: "/dashboard", label: "Home" }}
       eyebrow="ADMIN"
       title="Audit log"
@@ -102,8 +145,26 @@ export function AuditLog() {
             </select>
           </label>
           <label>
+            User
+            <select aria-label="User" value={draft.actor_id ?? ""} onChange={(event) => set({ actor_id: event.target.value })}>
+              <option value="">Everyone</option>
+              {options.people.map((person) => (
+                <option key={person.id} value={person.id}>
+                  {person.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
             Action
-            <input aria-label="Action" value={draft.action ?? ""} onChange={(event) => set({ action: event.target.value.trim() })} placeholder="e.g. send_for_review" />
+            <select aria-label="Action" value={draft.action ?? ""} onChange={(event) => set({ action: event.target.value })}>
+              <option value="">All actions</option>
+              {options.actions.map((action) => (
+                <option key={action} value={action}>
+                  {auditWords(action)}
+                </option>
+              ))}
+            </select>
           </label>
           <label>
             From
@@ -116,6 +177,18 @@ export function AuditLog() {
           <button className="admin-primary" disabled={busy}>
             Apply
           </button>
+          {filtered && (
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                setDraft({});
+                setFilters({});
+              }}
+            >
+              Clear
+            </button>
+          )}
         </form>
         {error && (
           <p className="admin-notice admin-notice-error" role="alert">
@@ -123,41 +196,17 @@ export function AuditLog() {
           </p>
         )}
         {!rows && !error && <p className="admin-muted">Loading…</p>}
-        {rows && rows.length === 0 && <p className="loc-empty">Nothing was recorded for these filters.</p>}
-        {rows && rows.length > 0 && (
-          <div className="loc-table-wrap">
-            <table className="loc-table projects-table insight-table" aria-label="Audit log">
-              <thead>
-                <tr>
-                  <th>Time</th>
-                  <th>User</th>
-                  <th>Action</th>
-                  <th>Item</th>
-                  <th>Details</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr key={row.id}>
-                    <td>{timeText(row.occurred_at)}</td>
-                    <td>{row.actor ?? "System"}</td>
-                    <td>{words(row.action)}</td>
-                    <td>
-                      {row.document_id ? (
-                        <a href={`/documents/${row.document_id}`}>{words(row.entity_type)}</a>
-                      ) : row.project_id && row.entity_type === "project" ? (
-                        <a href={`/projects/${row.project_id}`}>{projectName(row.project_id) || "Project"}</a>
-                      ) : (
-                        words(row.entity_type)
-                      )}
-                      {row.project_id && row.entity_type !== "project" && <small className="project-sub">{projectName(row.project_id)}</small>}
-                    </td>
-                    <td className="insight-details">{detailText(row.details)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+        {rows && (
+          <DataTable
+            id="audit"
+            label="Audit log"
+            columns={columns}
+            rows={rows}
+            rowKey={(row) => String(row.id)}
+            emptyText="Nothing was recorded for these filters."
+            sort={sort}
+            onSort={(next) => setSort(next ?? { key: "occurred_at", order: "desc" })}
+          />
         )}
         {more && (
           <button type="button" className="secondary insight-more" disabled={busy} onClick={() => void load(filters, rows?.length ?? 0)}>

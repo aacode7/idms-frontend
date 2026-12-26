@@ -101,6 +101,16 @@ export type ManagedUser = {
   updated_at: string;
 };
 
+/** One person, with the projects they are on. */
+export type UserDetail = ManagedUser & {
+  projects: {
+    project_id: string;
+    project_name: string;
+    role_id: string;
+    role_name: string;
+  }[];
+};
+
 export type UserInput = {
   email: string;
   name: string;

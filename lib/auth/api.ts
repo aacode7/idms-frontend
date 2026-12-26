@@ -2,7 +2,17 @@
 // Sign-in is Microsoft only: the browser goes to /auth/login, Microsoft sends
 // it back to /auth/callback, and the API sets the session cookie.
 
-import { apiUrl, del, get, post, put, send, upload } from "../api/client";
+import {
+  apiUrl,
+  del,
+  fileUrl,
+  get,
+  post,
+  put,
+  send,
+  upload,
+  type ImportResult,
+} from "../api/client";
 import type {
   CurrentUser,
   DirectoryLookup,
@@ -12,6 +22,7 @@ import type {
   ProfileInput,
   Role,
   RoleInput,
+  UserDetail,
   UserInput,
 } from "../../types/auth";
 
@@ -103,6 +114,17 @@ export const createUser = (user: UserInput) =>
   post<ManagedUser>("/users", user);
 export const updateUser = (id: string, user: UserInput) =>
   put<ManagedUser>(`/users/${id}`, user);
+export const getUser = (id: string) => get<UserDetail>(`/users/${id}`);
+/** Replaces the whole list of projects the person is on. */
+export const setUserProjects = (
+  id: string,
+  projects: { project_id: string; role_id: string }[],
+) => put<UserDetail>(`/users/${id}/projects`, projects);
+/** Excel with columns Name, Email, Role, Company (code) and Location. */
+export const importUsers = (file: File) =>
+  upload<ImportResult>("/users/import", file);
+export const exportUsersUrl = (query: { status?: string; q?: string }) =>
+  fileUrl("/users/export", query);
 /** Name and email from Microsoft. 404 when the lookup is switched off. */
 export const lookupUser = (email: string) =>
   get<DirectoryLookup>("/users/lookup", { email });

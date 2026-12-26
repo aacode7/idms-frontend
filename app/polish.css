@@ -2816,3 +2816,197 @@ a.dash-tile:hover {
   color: #5a6e83;
   font-size: 13px;
 }
+
+/* Admin screens: users, roles, audit log and settings */
+.admin-table td {
+  overflow-wrap: break-word;
+}
+.data-table .admin-table td strong ~ small {
+  white-space: nowrap;
+}
+.data-table .admin-table th:nth-child(4),
+.data-table .admin-table td:nth-child(4) {
+  display: table-cell;
+}
+@media (min-width: 1200px) {
+  .data-table .admin-table td.admin-actions-cell {
+    position: sticky;
+    right: 0;
+    background: #fff;
+  }
+}
+.data-table .admin-table td.insight-details {
+  max-width: 520px;
+}
+.data-table .admin-table td {
+  min-width: 90px;
+}
+.data-table .admin-table td a {
+  color: #0b4a94;
+  font-weight: 600;
+}
+.admin-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.admin-page .admin-head-actions .button,
+.admin-page .admin-head-actions button {
+  box-sizing: border-box;
+  height: 42px;
+  margin: 0;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.admin-dialog .delete-error {
+  margin-top: 14px;
+}
+.delete-dialog.admin-dialog p.delete-error {
+  color: #b42318;
+}
+.admin-form > .admin-inline {
+  margin-bottom: 14px;
+}
+.admin-form > .admin-inline button {
+  height: 42px;
+}
+.admin-dialog textarea {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid #d3d8dd;
+  border-radius: 8px;
+  color: var(--a-ink);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.admin-form > textarea + .admin-field-hint {
+  margin: 8px 0 0;
+}
+.admin-page .admin-table input.settings-number {
+  width: 110px;
+  height: 36px;
+}
+.settings-inline > button {
+  height: 42px;
+  margin: 0;
+}
+.settings-inline input {
+  margin: 0;
+}
+.admin-page .settings-inline label {
+  margin: 0;
+}
+.admin-page .insight-filters select {
+  width: 170px;
+}
+.admin-page .insight-filters input[type="date"] {
+  width: 148px;
+}
+.admin-card > .admin-muted + .admin-table {
+  margin-top: 14px;
+}
+
+/* The role window: the rights scroll, the name and Save stay in view. */
+.delete-dialog.roles-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(860px, calc(100vw - 32px));
+  max-height: calc(100dvh - 40px);
+  overflow: hidden;
+}
+.delete-dialog.roles-dialog > div.roles-form-head {
+  grid-template-columns: 1fr 1fr auto;
+  gap: 14px;
+  align-items: end;
+  margin: 8px 0 12px;
+}
+.roles-form-head label {
+  display: block;
+}
+.roles-form-head > label.admin-check {
+  display: flex;
+  height: 42px;
+  margin: 0;
+}
+.roles-dialog > .admin-field-hint {
+  margin: 0;
+}
+.delete-dialog.roles-dialog > div.roles-matrix-wrap {
+  display: block;
+  flex: 1 1 auto;
+  min-height: 160px;
+  margin-top: 12px;
+  overflow: auto;
+}
+.roles-dialog > div:not(.roles-matrix-wrap) {
+  flex: none;
+}
+.roles-matrix thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.roles-matrix th,
+.roles-matrix td {
+  padding: 4px 10px;
+}
+.roles-matrix thead th {
+  padding: 9px 10px;
+}
+.admin-dialog .roles-matrix select {
+  width: 84px;
+  height: 32px;
+  padding: 0 8px;
+  font-size: 13px;
+}
+.roles-matrix input[type="checkbox"] {
+  display: block;
+  margin: 0 auto;
+}
+.roles-matrix tbody tr:hover > * {
+  background: #f7faff;
+}
+
+/* A person's projects */
+.delete-dialog.user-projects {
+  width: min(620px, 100%);
+}
+.user-projects-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 18px;
+}
+.user-projects-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 170px auto;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 8px 8px 14px;
+  border: 1px solid #e1e8f0;
+  border-radius: 10px;
+}
+.user-projects-row > span {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.user-projects-row small {
+  display: block;
+  color: #5a6e83;
+  font-weight: 400;
+}
+.user-projects-row button {
+  height: 36px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+@media (max-width: 560px) {
+  .user-projects-row,
+  .delete-dialog.roles-dialog > div.roles-form-head {
+    grid-template-columns: 1fr;
+  }
+}

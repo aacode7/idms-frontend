@@ -110,7 +110,7 @@ export function AccountSettings() {
 
   return (
     <PageFrame
-      back={{ href: "/dashboard", label: "Dashboard" }}
+      back={{ href: "/dashboard", label: "Home" }}
       eyebrow="ACCOUNT"
       title="My account"
       lead="You sign in with your company Microsoft account, so there is no IDMS password to manage."

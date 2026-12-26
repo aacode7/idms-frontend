@@ -51,7 +51,9 @@ export type AuditRow = {
   entity_type: string;
   entity_id: string | null;
   project_id: string | null;
+  project: string | null;
   document_id: string | null;
+  document: string | null;
   details: Record<string, unknown> | null;
   ip: string | null;
 };
@@ -66,9 +68,21 @@ export type AuditFilters = {
 };
 
 export const auditPageSize = 100;
-export const searchAudit = (filters: AuditFilters, offset = 0) =>
-  get<AuditRow[]>("/audit", { ...filters, limit: auditPageSize, offset } as Query);
-export const exportAuditUrl = (filters: AuditFilters) => fileUrl("/audit/export", filters as Query);
+/** The days in the filter and the times in the Excel file are the reader's own. */
+const readerZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+export const searchAudit = (filters: AuditFilters, offset = 0, oldestFirst = false) =>
+  get<AuditRow[]>("/audit", {
+    ...filters,
+    time_zone: readerZone(),
+    oldest_first: oldestFirst || undefined,
+    limit: auditPageSize,
+    offset,
+  } as Query);
+export const exportAuditUrl = (filters: AuditFilters) =>
+  fileUrl("/audit/export", { ...filters, time_zone: readerZone() } as Query);
+/** The actions and people the log can be filtered by. */
+export const auditOptions = () =>
+  get<{ actions: string[]; people: { id: string; name: string }[] }>("/audit/options");
 export const documentAudit = (documentId: string) => get<AuditRow[]>(`/documents/${documentId}/audit`);
 
 export type ReportName = "document-status" | "revision-history" | "due-date-performance" | "user-workload";

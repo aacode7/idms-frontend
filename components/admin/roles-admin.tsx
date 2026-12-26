@@ -111,17 +111,14 @@ export function RolesAdmin() {
     module: PermissionModule,
     change: Partial<Permission>,
   ) =>
-    setDraft((current) =>
-      current
-        ? {
-            ...current,
-            permissions: {
-              ...current.permissions,
-              [module]: { ...current.permissions[module], ...change },
-            },
-          }
-        : current,
-    );
+    setDraft((current) => {
+      if (!current) return current;
+      const next = { ...current.permissions[module], ...change };
+      // Nobody can change what they may not open: the other rights need View.
+      if (change.view === false) Object.assign(next, { create: false, edit: false, delete: false, approve: false });
+      else if (permissionActions.some((action) => next[action])) next.view = true;
+      return { ...current, permissions: { ...current.permissions, [module]: next } };
+    });
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -172,7 +169,7 @@ export function RolesAdmin() {
 
   return (
     <PageFrame
-      back={{ href: "/admin/users", label: "Users" }}
+      back={{ href: "/dashboard", label: "Home" }}
       eyebrow="ADMIN"
       title="Roles"
       lead="Each role acts as one workflow position and has its own rights per module. “Own” limits a right to the projects the person belongs to."
@@ -317,7 +314,7 @@ export function RolesAdmin() {
                 deactivated. Their rights can still change.
               </p>
             )}
-            <div className="roles-matrix-wrap">
+            <div className="roles-matrix-wrap" tabIndex={0} role="region" aria-label="Rights per module">
               <table className="roles-matrix">
                 <thead>
                   <tr>

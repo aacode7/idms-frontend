@@ -1,9 +1,11 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   ApiError,
   createUser,
+  exportUsersUrl,
+  importUsers,
   listRoles,
   listUsers,
   lookupUser,
@@ -15,8 +17,11 @@ import {
   type Company,
   type SimpleEntry,
 } from "../../lib/api/master-data";
+import type { ImportResult } from "../../lib/api/client";
 import { useAuth } from "../../lib/auth/session";
 import type { ManagedUser, Role, UserInput } from "../../types/auth";
+import { DataTable, type Column } from "../data-table";
+import { UserProjectsDialog } from "./user-projects";
 import {
   ConfirmDialog,
   errorText,
@@ -61,6 +66,10 @@ export function UsersAdmin() {
   const [formError, setFormError] = useState("");
   const [lookupOn, setLookupOn] = useState(true);
   const [lookingUp, setLookingUp] = useState(false);
+  const [projectsOf, setProjectsOf] = useState<ManagedUser | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [importResult, setImportResult] = useState<ImportResult | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState<ManagedUser | null>(null);
   const [pendingBusy, setPendingBusy] = useState(false);
   const [pendingError, setPendingError] = useState("");
@@ -222,12 +231,26 @@ export function UsersAdmin() {
       setEditing(null);
     } catch (failure) {
       setFormError(
-        failure instanceof ApiError && failure.status === 409
-          ? "Someone with this email is already in IDMS."
-          : errorText(failure, "The user could not be saved."),
+        errorText(failure, "The user could not be saved."),
       );
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function runImport(file: File | undefined) {
+    if (!file) return;
+    setImporting(true);
+    setImportResult(null);
+    setNotice("");
+    setError("");
+    try {
+      setImportResult(await importUsers(file));
+      setUsers(await listUsers());
+    } catch (failure) {
+      setError(errorText(failure, "The file could not be imported."));
+    } finally {
+      setImporting(false);
     }
   }
 
@@ -259,21 +282,158 @@ export function UsersAdmin() {
     (role) => role.is_active || role.id === editing?.role_id,
   );
 
+  const columns: Column<ManagedUser>[] = [
+    {
+      key: "name",
+      label: "Name",
+      required: true,
+      sortValue: (user) => user.name,
+      render: (user) => (
+        <>
+          <strong>{user.name}</strong>
+          {user.id === me?.id && <span className="admin-you">You</span>}
+          <small>{user.email}</small>
+        </>
+      ),
+    },
+    {
+      key: "role",
+      label: "Role",
+      sortValue: (user) => user.role_name,
+      render: (user) => <span className="admin-role">{user.role_name}</span>,
+    },
+    {
+      key: "company",
+      label: "Company",
+      sortValue: (user) => (user.company_id ? companyName(user.company_id) : null),
+      render: (user) => companyName(user.company_id),
+    },
+    {
+      key: "location",
+      label: "Location",
+      sortValue: (user) => (user.location_id ? locationName(user.location_id) : null),
+      render: (user) => locationName(user.location_id),
+    },
+    {
+      key: "status",
+      label: "Status",
+      sortValue: (user) => (user.is_active ? "Active" : "Deactivated"),
+      render: (user) => (
+        <span
+          className={`admin-status admin-status-${user.is_active ? "active" : "inactive"}`}
+        >
+          {user.is_active ? "Active" : "Deactivated"}
+        </span>
+      ),
+    },
+    {
+      key: "last_login",
+      label: "Last sign-in",
+      className: "admin-date",
+      firstOrder: "desc",
+      sortValue: (user) => user.last_login_at,
+      render: (user) =>
+        user.sso_linked ? formatDateTime(user.last_login_at) : "Not signed in yet",
+    },
+    {
+      key: "created_at",
+      label: "Added",
+      className: "admin-date",
+      defaultHidden: true,
+      firstOrder: "desc",
+      sortValue: (user) => user.created_at,
+      render: (user) => formatDateTime(user.created_at),
+    },
+    ...(canEdit
+      ? [
+          {
+            key: "actions",
+            label: "Actions",
+            required: true,
+            srOnlyLabel: true,
+            className: "admin-actions-cell",
+            render: (user: ManagedUser) => (
+              <div className="admin-row-actions">
+                <button type="button" className="secondary" onClick={() => openEditor(user)}>
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => {
+                    setNotice("");
+                    setProjectsOf(user);
+                  }}
+                >
+                  Projects
+                </button>
+                {user.id !== me?.id && (
+                  <button
+                    type="button"
+                    className={user.is_active ? "danger-link" : "secondary"}
+                    onClick={() => {
+                      setPendingError("");
+                      setPending(user);
+                    }}
+                  >
+                    {user.is_active ? "Deactivate" : "Reactivate"}
+                  </button>
+                )}
+              </div>
+            ),
+          },
+        ]
+      : []),
+  ];
+
   return (
     <PageFrame
-      back={{ href: "/dashboard", label: "Dashboard" }}
+      wide
+      back={{ href: "/dashboard", label: "Home" }}
       eyebrow="ADMIN"
       title="Users"
-      lead="Add people by their work email. They sign in with their company Microsoft account. Project roles are set on each project's Team page."
+      lead="Add people by their work email. They sign in with their company Microsoft account."
       actions={
-        state === "ready" && canCreate ? (
-          <button
-            type="button"
-            className="admin-primary"
-            onClick={() => openEditor(null)}
-          >
-            ＋ Add user
-          </button>
+        state === "ready" ? (
+          <>
+            <a
+              className="button secondary"
+              href={exportUsersUrl({ status: filter === "all" ? "" : filter, q: search.trim() })}
+            >
+              Export to Excel
+            </a>
+            {canCreate && (
+              <>
+                <button
+                  type="button"
+                  className="secondary"
+                  title="Columns: Name, Email, Role, Company (code), Location"
+                  disabled={importing}
+                  onClick={() => fileInput.current?.click()}
+                >
+                  {importing ? "Importing…" : "Import from Excel"}
+                </button>
+                <input
+                  ref={fileInput}
+                  type="file"
+                  accept=".xlsx"
+                  aria-label="Excel file with users"
+                  hidden
+                  onChange={(event) => {
+                    void runImport(event.target.files?.[0]);
+                    event.target.value = "";
+                  }}
+                />
+                <button
+                  type="button"
+                  className="admin-primary"
+                  onClick={() => openEditor(null)}
+                >
+                  ＋ Add user
+                </button>
+              </>
+            )}
+          </>
         ) : undefined
       }
     >
@@ -288,6 +448,24 @@ export function UsersAdmin() {
           {notice}
         </p>
       )}
+      {importResult && (
+        <div
+          className={`admin-notice ${importResult.errors.length ? "admin-notice-error" : "admin-notice-ok"}`}
+          role="status"
+        >
+          Imported: {importResult.created} added, {importResult.updated ?? 0} updated
+          {importResult.errors.length > 0 && `, ${importResult.errors.length} not imported`}.
+          {importResult.errors.length > 0 && (
+            <ul className="loc-import-errors">
+              {importResult.errors.map((item) => (
+                <li key={item.row}>
+                  Row {item.row}: {item.error}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
       {error && (
         <p className="admin-notice admin-notice-error" role="alert">
           {error}
@@ -296,106 +474,39 @@ export function UsersAdmin() {
 
       {state === "ready" && (
         <section className="admin-card" aria-label="All users">
-          <div className="admin-toolbar">
-            <input
-              type="search"
-              aria-label="Search users"
-              placeholder="Search by name, email or role"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
-            <div className="admin-filters" role="group" aria-label="Status">
-              {(Object.keys(filterLabels) as StatusFilter[]).map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={filter === value}
-                  onClick={() => setFilter(value)}
-                >
-                  {filterLabels[value]}
-                  <span>{counts[value]}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {visible.length === 0 ? (
-            <p className="admin-muted">No users match.</p>
-          ) : (
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th scope="col">Name</th>
-                  <th scope="col">Role</th>
-                  <th scope="col">Company</th>
-                  <th scope="col">Location</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Last sign-in</th>
-                  <th scope="col">
-                    <span className="sr-only">Actions</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {visible.map((user) => {
-                  const self = user.id === me?.id;
-                  return (
-                    <tr key={user.id}>
-                      <td>
-                        <strong>{user.name}</strong>
-                        {self && <span className="admin-you">You</span>}
-                        <small>{user.email}</small>
-                      </td>
-                      <td>
-                        <span className="admin-role">{user.role_name}</span>
-                      </td>
-                      <td>{companyName(user.company_id)}</td>
-                      <td>{locationName(user.location_id)}</td>
-                      <td>
-                        <span
-                          className={`admin-status admin-status-${user.is_active ? "active" : "inactive"}`}
-                        >
-                          {user.is_active ? "Active" : "Deactivated"}
-                        </span>
-                      </td>
-                      <td className="admin-date">
-                        {user.sso_linked
-                          ? formatDateTime(user.last_login_at)
-                          : "Not signed in yet"}
-                      </td>
-                      <td className="admin-actions-cell">
-                        {canEdit && (
-                          <div className="admin-row-actions">
-                            <button
-                              type="button"
-                              className="secondary"
-                              onClick={() => openEditor(user)}
-                            >
-                              Edit
-                            </button>
-                            {!self && (
-                              <button
-                                type="button"
-                                className={
-                                  user.is_active ? "danger-link" : "secondary"
-                                }
-                                onClick={() => {
-                                  setPendingError("");
-                                  setPending(user);
-                                }}
-                              >
-                                {user.is_active ? "Deactivate" : "Reactivate"}
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
+          <DataTable
+            id="users"
+            label="Users"
+            columns={columns}
+            rows={visible}
+            rowKey={(user) => user.id}
+            emptyText="No users match."
+            toolbar={
+              <>
+                <input
+                  type="search"
+                  className="data-table-search"
+                  aria-label="Search users"
+                  placeholder="Search by name, email or role"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+                <div className="admin-filters" role="group" aria-label="Status">
+                  {(Object.keys(filterLabels) as StatusFilter[]).map((value) => (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={filter === value}
+                      onClick={() => setFilter(value)}
+                    >
+                      {filterLabels[value]}
+                      <span>{counts[value]}</span>
+                    </button>
+                  ))}
+                </div>
+              </>
+            }
+          />
         </section>
       )}
 
@@ -559,6 +670,20 @@ export function UsersAdmin() {
             </div>
           </form>
         </div>
+      )}
+
+      {projectsOf && (
+        <UserProjectsDialog
+          user={projectsOf}
+          roles={roles}
+          onClose={() => setProjectsOf(null)}
+          onSaved={(count) => {
+            setNotice(
+              `${projectsOf.name} is on ${count === 1 ? "1 project" : `${count} projects`} now.`,
+            );
+            setProjectsOf(null);
+          }}
+        />
       )}
 
       {pending && (

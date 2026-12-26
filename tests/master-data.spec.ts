@@ -205,7 +205,7 @@ test("a new role is saved with its permissions per module", async ({
   expect(saved.permissions.comments).toMatchObject({
     scope: "all",
     create: true,
-    view: false,
+    view: true,
   });
   expect(Object.keys(saved.permissions)).toHaveLength(12);
 });
