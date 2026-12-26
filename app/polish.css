@@ -2296,7 +2296,7 @@ button.cm-delete {
   }
 }
 
-/* Audit log and reports */
+/* Audit log */
 .insight-filters {
   align-items: end;
   margin-bottom: 14px;
@@ -2308,9 +2308,6 @@ button.cm-delete {
   font-weight: 600;
   color: #34465a;
 }
-.insight-table td {
-  vertical-align: top;
-}
 .insight-details {
   max-width: 420px;
   color: #4d5e71;
@@ -2318,9 +2315,6 @@ button.cm-delete {
 }
 .insight-more {
   margin-top: 12px;
-}
-.insight-count {
-  margin: 0 0 6px;
 }
 
 /* Dashboard */
@@ -4355,4 +4349,110 @@ td.doc-name .doc-needs {
   color: var(--ink);
   font-weight: 600;
   overflow-wrap: anywhere;
+}
+
+/* Reports */
+.rep-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 26px;
+  margin: -4px 0 16px;
+  border-bottom: 1px solid var(--line);
+}
+.admin-page .rep-tabs button {
+  height: auto;
+  margin-bottom: -1px;
+  padding: 8px 2px 11px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: #4d5e71;
+  font-size: 15px;
+  font-weight: 600;
+}
+.admin-page .rep-tabs button:hover {
+  color: var(--navy);
+}
+.admin-page .rep-tabs button[aria-selected="true"] {
+  border-bottom-color: var(--blue);
+  color: var(--navy);
+}
+.rep-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  align-items: center;
+  margin-bottom: 14px;
+}
+.admin-page .rep-filters label,
+.admin-page .rep-filters select,
+.admin-page .rep-filters input {
+  margin: 0;
+}
+.rep-filters select {
+  width: auto;
+  max-width: 280px;
+}
+.rep-filters label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: #4d5e71;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.rep-filters input {
+  width: 158px;
+}
+.rep-toolbar {
+  display: grid;
+  flex: 1;
+  gap: 8px;
+}
+.rep-toolbar .admin-filters {
+  margin: 0;
+}
+.work-table.rep-table td.work-project {
+  min-width: 190px;
+}
+.rep-summary {
+  margin: 0;
+  color: #34465a;
+  font-size: 14px;
+  font-weight: 600;
+}
+.work-table .rep-number {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.rep-zero {
+  color: #9aa7b5;
+}
+.rep-total {
+  font-weight: 700;
+}
+.rep-result {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #eef1f5;
+  color: #4d5e71;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.rep-met {
+  background: #e4f5ea;
+  color: #17723b;
+}
+.rep-missed,
+.rep-overdue {
+  background: #fdeceb;
+  color: #b42318;
+}
+.rep-upcoming {
+  background: #e7f0fb;
+  color: #0b4a94;
 }

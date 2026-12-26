@@ -2,6 +2,7 @@
 // (FRS 3.10, 3.11, 4.1).
 
 import { fileUrl, get, post, type Query } from "./client";
+import type { DocumentRow } from "./documents";
 
 export type Notification = {
   id: string;
@@ -86,31 +87,79 @@ export const auditOptions = () =>
 export const documentAudit = (documentId: string) => get<AuditRow[]>(`/documents/${documentId}/audit`);
 
 export type ReportName = "document-status" | "revision-history" | "due-date-performance" | "user-workload";
-export const reportNames: { key: ReportName; label: string; text: string }[] = [
-  { key: "document-status", label: "Document status", text: "Every document with its stage, holder and dates." },
-  { key: "revision-history", label: "Revision history", text: "Each revision and when it was submitted to the customer." },
-  { key: "due-date-performance", label: "Due-date performance", text: "Which documents met or missed their due dates." },
-  { key: "user-workload", label: "User workload", text: "How many documents each person holds and edits." },
-];
-
+export type DueResult = "met" | "missed" | "overdue" | "upcoming" | "no_date";
 export type ReportFilters = {
   project_id?: string;
   customer_type_id?: string;
+  /** Document status only. */
   status?: string;
+  /** Due-date performance only. */
+  result?: string;
   date_from?: string;
   date_to?: string;
 };
 
-export type Report = {
-  title: string;
-  columns: { key: string; label: string }[];
-  rows: Record<string, unknown>[];
+type ReportPlace = {
+  document_id: string;
+  document: string;
+  yokogawa_number: string | null;
+  project_id: string;
+  project: string;
+  project_number: string | null;
+};
+export type StatusRow = ReportPlace & {
+  revision: string | null;
+  purchaser_number: string | null;
+  scope: string | null;
+  status: "initiated" | "in_progress" | "finalized" | "closed";
+  stage: DocumentRow["workflow_stage"];
+  assigned_to: string | null;
+  editor: string | null;
+  planned_submission_date: string | null;
+  due_at: string | null;
+  stage_overdue: boolean;
+};
+export type RevisionRow = ReportPlace & {
+  revision_id: string;
+  revision: string;
+  created_at: string;
+  created_by: string | null;
+  finalized_at: string | null;
+  finalized_by: string | null;
+  submitted_on: string | null;
+  customer_return_code: string | null;
+};
+export type DueRow = ReportPlace & {
+  editor: string | null;
+  planned_submission_date: string | null;
+  finalized_on: string | null;
+  /** Negative when it was finalized early. */
+  days_late: number | null;
+  result: DueResult;
+};
+export type WorkloadRow = {
+  user_id: string;
+  user: string | null;
+  role: string | null;
+  total: number;
+  editing: number;
+  review: number;
+  approval: number;
+  approved: number;
+  overdue: number;
+  steps_taken: number;
+};
+export type ReportRows = {
+  "document-status": StatusRow;
+  "revision-history": RevisionRow;
+  "due-date-performance": DueRow;
+  "user-workload": WorkloadRow;
 };
 
-export const runReport = (name: ReportName, filters: ReportFilters) =>
-  get<Report>(`/reports/${name}`, { ...filters, format: "json" } as Query);
+export const runReport = <N extends ReportName>(name: N, filters: ReportFilters) =>
+  get<{ title: string; rows: ReportRows[N][] }>(`/reports/${name}`, { ...filters, time_zone: readerZone() } as Query);
 export const reportFileUrl = (name: ReportName, filters: ReportFilters, format: "xlsx" | "pdf") =>
-  fileUrl(`/reports/${name}`, { ...filters, format } as Query);
+  fileUrl(`/reports/${name}`, { ...filters, time_zone: readerZone(), format } as Query);
 
 export type DashboardFilters = {
   customer_type_id?: string;

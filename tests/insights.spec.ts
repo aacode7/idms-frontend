@@ -42,12 +42,23 @@ async function mockApi(page: Page, role: Parameters<typeof meFor>[0] = "admin") 
           entity_type: "document", entity_id: "d1", project_id: "p1", project: "Habshan Upgrade", document_id: "d1", document: "Control Narrative", details: { revision: "A", to: "Mia Chen", max_size_bytes: 26214400, is_active: true, user_id: "01a2b19a-d948-7773-ad0f-8528138c9d29" }, ip: null,
         })),
       );
-    if (path.startsWith("/reports/"))
-      return json({
-        title: "Document status",
-        columns: [{ key: "project", label: "Project" }, { key: "document", label: "Document" }, { key: "stage", label: "Stage" }, { key: "due_at", label: "Due" }],
-        rows: [{ project: "Habshan Upgrade", document: "Control Narrative", stage: "review", due_at: "2026-12-30" }],
-      });
+    if (path.startsWith("/reports/")) {
+      if (url.searchParams.get("format") === "pdf") return route.fulfill({ status: 503, contentType: "application/json", body: '{"detail":"no office"}' });
+      const place = (id: string, document: string) => ({ document_id: id, document, yokogawa_number: `YK-${id}`, project_id: "p1", project: "Habshan Upgrade", project_number: "YME-24-101" });
+      const rows = {
+        "document-status": [
+          { ...place("d1", "Control Narrative"), revision: "A", purchaser_number: null, scope: "DCS", status: "in_progress", stage: "review", assigned_to: "Mia Chen", editor: "Ravi Kumar", planned_submission_date: null, due_at: "2026-12-20T10:00:00Z", stage_overdue: true },
+          { ...place("d2", "Loop Diagrams"), revision: "A", purchaser_number: null, scope: "DCS", status: "finalized", stage: "finalized", assigned_to: null, editor: "Ravi Kumar", planned_submission_date: "2027-01-02", due_at: null, stage_overdue: false },
+        ],
+        "revision-history": [{ ...place("d1", "Control Narrative"), revision_id: "r1", revision: "A", created_at: now, created_by: "Priya Nair", finalized_at: null, finalized_by: null, submitted_on: null, customer_return_code: null }],
+        "due-date-performance": [
+          { ...place("d1", "Control Narrative"), editor: "Ravi Kumar", planned_submission_date: "2026-12-20", finalized_on: null, days_late: 4, result: "overdue" },
+          { ...place("d2", "Loop Diagrams"), editor: "Ravi Kumar", planned_submission_date: "2026-12-20", finalized_on: "2026-12-18", days_late: -2, result: "met" },
+        ],
+        "user-workload": [{ user_id: "u-ed", user: "Ravi Kumar", role: "Editor", total: 3, editing: 3, review: 0, approval: 0, approved: 0, overdue: 1, steps_taken: 7 }],
+      }[path.split("/")[2]];
+      return json({ title: "Report", columns: [], rows });
+    }
     if (path === "/dashboard")
       return json({
         role: "admin",
@@ -122,16 +133,44 @@ test("the audit log filters, pages and exports with the same filters", async ({ 
   await expect.poll(() => calls.filter((call) => call.path === "/audit").at(-1)?.query).not.toContain("project_id");
 });
 
-test("reports run on screen and download as Excel or PDF", async ({ page }) => {
+test("each report has its own filters, and the files follow them", async ({ page }) => {
   const calls = await mockApi(page);
+  const last = () => calls.filter((call) => call.path.startsWith("/reports/")).at(-1);
   await page.goto("/reports");
-  await expect(page.getByRole("table", { name: "Document status" })).toContainText("Control Narrative");
+  const status = page.getByRole("table", { name: "Document status" });
+  await expect(status.getByRole("row", { name: /Control Narrative/ })).toContainText("Mia Chen");
+  await expect(status.getByRole("link", { name: "Control Narrative" })).toHaveAttribute("href", "/documents/d1");
+  await expect(page.locator("input[type=date]")).toHaveCount(0);
+  await page.getByRole("button", { name: "Finalized 1" }).click();
+  await expect(status.locator("tbody tr")).toHaveCount(1);
+  await expect(page.getByRole("link", { name: "Export to Excel" })).toHaveAttribute("href", /\/reports\/document-status\?status=finalized&time_zone=.+&format=xlsx$/);
+  await expect(page).toHaveURL(/report=document-status&status=finalized$/);
+
+  await page.getByRole("tab", { name: "Revision history" }).click();
+  await expect(page.getByText("1 revision · 0 finalized · 0 submitted")).toBeVisible();
+  await page.getByLabel("Started from").fill("2026-12-01");
+  await expect.poll(() => last()?.query).toContain("date_from=2026-12-01");
+  expect(last()?.query).not.toContain("status=");
+  await page.getByLabel("Started to").fill("2026-11-01");
+  await expect(page.getByRole("alert").filter({ hasText: "The first date is after the second one." })).toBeVisible();
+  await page.getByRole("button", { name: "Reset" }).click();
+  await expect(page.getByLabel("Started from")).toHaveValue("");
+
   await page.getByRole("tab", { name: "User workload" }).click();
-  await expect.poll(() => calls.at(-1)?.path).toBe("/reports/user-workload");
-  await page.getByLabel("Status", { exact: true }).selectOption("finalized");
-  await page.getByRole("button", { name: "Run report" }).click();
-  await expect(page.getByRole("link", { name: "Download Excel" })).toHaveAttribute("href", "/api/v1/reports/user-workload?status=finalized&format=xlsx");
-  await expect(page.getByRole("link", { name: "Download PDF" })).toHaveAttribute("href", "/api/v1/reports/user-workload?status=finalized&format=pdf");
+  await expect(page.getByRole("row", { name: /Ravi Kumar/ })).toContainText("Editor");
+  await expect(page.getByRole("columnheader", { name: "Holding now" })).toBeVisible();
+});
+
+test("the due-date report opens from a link and says when a PDF fails", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/reports?report=due-date-performance&result=overdue");
+  await expect(page.getByRole("button", { name: "Overdue 1" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("table", { name: "Due-date performance" }).locator("tbody tr")).toHaveCount(1);
+  await expect(page.getByText("100% on time (1 of 1 finalized documents with a planned date)")).toBeVisible();
+  await expect(page.getByRole("row", { name: /Control Narrative/ })).toContainText("4 days late");
+  await page.getByRole("button", { name: "Export to PDF" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "The PDF could not be made. Try again." })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Export to PDF" })).toBeEnabled();
 });
 
 test("the dashboard shows the role's widgets and links into the work lists", async ({ page }) => {
@@ -139,6 +178,8 @@ test("the dashboard shows the role's widgets and links into the work lists", asy
   await page.goto("/overview");
   await expect(page.getByRole("link", { name: /1\s*Mine overdue/ })).toHaveAttribute("href", "/my-work?tab=overdue");
   await expect(page.getByRole("region", { name: "Documents by status" })).toContainText("In progress");
+  await expect(page.getByRole("link", { name: /3\s*Documents overdue/ })).toHaveAttribute("href", "/reports?report=due-date-performance&result=overdue");
+  await expect(page.getByRole("region", { name: "Documents by status" }).getByRole("link").first()).toHaveAttribute("href", "/reports?report=document-status&status=initiated");
   await expect(page.getByRole("region", { name: "Pending by stage" }).getByRole("link").first()).toHaveAttribute("href", "/workflow/pending?stage=editing");
   await expect(page.getByRole("region", { name: "Planned for the next 14 days" }).getByRole("link", { name: "Loop Diagrams" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Average days per stage" })).toHaveCount(0);

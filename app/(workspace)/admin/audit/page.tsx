@@ -1,4 +1,4 @@
-import { AuditLog } from "../../../../components/insights/audit-reports";
+import { AuditLog } from "../../../../components/insights/audit-log";
 
 export const metadata = { title: "Audit log · IDMS" };
 

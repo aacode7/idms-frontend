@@ -144,7 +144,7 @@ function WeeklyBars({ rows }: { rows: { week: string; approved: number; rejected
 
 /** The role-based dashboard (FRS 4.1). Each role gets its own widgets. */
 export function OverviewDashboard() {
-  const { mode } = useAuth();
+  const { mode, can } = useAuth();
   const [projects, setProjects] = useState<Project[]>([]);
   const [customerTypes, setCustomerTypes] = useState<{ id: string; name: string }[]>([]);
   const [draft, setDraft] = useState<DashboardFilters>({});
@@ -176,6 +176,13 @@ export function OverviewDashboard() {
   const apply = (event: FormEvent) => {
     event.preventDefault();
     setFilters(Object.fromEntries(Object.entries(draft).filter(([, value]) => value)) as DashboardFilters);
+  };
+  // A widget opens the matching report for the same project and customer type (FRS 4.1).
+  const report = (name: string, extra: Record<string, string> = {}) => {
+    if (!can("reports", "view")) return undefined;
+    const scope = { ...(filters.project_id && { project_id: filters.project_id }), ...(filters.customer_type_id && { customer_type_id: filters.customer_type_id }) };
+    const query = new URLSearchParams({ report: name, ...scope, ...extra });
+    return `/reports?${query}`;
   };
   const projectName = (id: string) => projects.find((project) => project.id === id)?.name ?? "";
 
@@ -233,9 +240,9 @@ export function OverviewDashboard() {
               )}
               {data.due_dates && (
                 <>
-                  <Tile value={data.due_dates.overdue} text="Documents overdue" tone={data.due_dates.overdue ? "alert" : undefined} />
-                  <Tile value={data.due_dates.met} text="Due dates met" />
-                  <Tile value={data.due_dates.missed} text="Due dates missed" />
+                  <Tile value={data.due_dates.overdue} text="Documents overdue" href={report("due-date-performance", { result: "overdue" })} tone={data.due_dates.overdue ? "alert" : undefined} />
+                  <Tile value={data.due_dates.met} text="Due dates met" href={report("due-date-performance", { result: "met" })} />
+                  <Tile value={data.due_dates.missed} text="Due dates missed" href={report("due-date-performance", { result: "missed" })} />
                 </>
               )}
               {data.comments && <Tile value={data.comments.open} text="Open comments" />}
@@ -248,7 +255,7 @@ export function OverviewDashboard() {
           )}
           {data.document_status && (
             <Card title="Documents by status">
-              <Bars rows={data.document_status.map((row) => ({ key: row.status, label: label(row.status), value: row.count }))} />
+              <Bars rows={data.document_status.map((row) => ({ key: row.status, label: label(row.status), value: row.count }))} href={can("reports", "view") ? (key) => report("document-status", { status: key })! : undefined} />
             </Card>
           )}
           {data.pending_by_stage && (
