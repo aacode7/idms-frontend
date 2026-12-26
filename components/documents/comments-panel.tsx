@@ -30,7 +30,7 @@ const emptyDraft: Draft = { body: "", severity: "", section_id: "", mention_ids:
 const sectionName = (section: Section) => `${section.number ? `${section.number} ` : ""}${section.title}`;
 
 /** Review comments in threads (FRS 3.9). */
-export function CommentsPanel({ document }: { document: DocumentDetail }) {
+export function CommentsPanel({ document, onChanged }: { document: DocumentDetail; onChanged?: () => void }) {
   const { user, can } = useAuth();
   const closed = useProjectClosed();
   const canComment = !closed && can("comments", "create", document.project_id);
@@ -76,8 +76,12 @@ export function CommentsPanel({ document }: { document: DocumentDetail }) {
   // The Editor answers and marks as addressed; the Reviewer checks and closes (FRS 3.8).
   const isEditor = projectRole(user, document.project_id) === "editor";
 
-  const replace = (row: Comment) =>
-    setComments((current) => (current ?? []).map((comment) => (comment.id === row.id ? row : comment)));
+  // The page shows how many comments are open, so it hears about every change.
+  const change = (update: (current: Comment[]) => Comment[]) => {
+    setComments((current) => update(current ?? []));
+    onChanged?.();
+  };
+  const replace = (row: Comment) => change((current) => current.map((comment) => (comment.id === row.id ? row : comment)));
 
   return (
     <div className="doc-panel">
@@ -130,7 +134,7 @@ export function CommentsPanel({ document }: { document: DocumentDetail }) {
               section_id: draft.section_id || null,
               mention_ids: draft.mention_ids,
             });
-            setComments((current) => [...(current ?? []), row]);
+            change((current) => [...current, row]);
           }}
         />
       )}
@@ -151,8 +155,8 @@ export function CommentsPanel({ document }: { document: DocumentDetail }) {
             canAddress={canAddress}
             canClose={canComment && isCurrent && (!isEditor || root.author_id === user?.id)}
             onChanged={replace}
-            onReplied={(row) => setComments((current) => [...(current ?? []), row])}
-            onDeleted={(id) => setComments((current) => (current ?? []).filter((comment) => comment.id !== id))}
+            onReplied={(row) => change((current) => [...current, row])}
+            onDeleted={(id) => change((current) => current.filter((comment) => comment.id !== id))}
             reply={(body, mentions) => addComment(document.id, { body, parent_id: root.id, mention_ids: mentions })}
           />
         ))}

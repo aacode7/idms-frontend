@@ -22,7 +22,8 @@ export const documentRow = (id: string, name: string, extra: Record<string, unkn
   assigned_from_id: "u-admin", assigned_from: "Temporary Admin", assigned_to_id: "u-ed", assigned_to: "Ravi Kumar",
   reviewer_id: "u-rv", approver_id: "u-ap", due_at: "2026-12-30T10:00:00+00:00", opened_at: null, editor_id: "u-ed",
   editor: "Ravi Kumar", planned_submission_date: "2027-01-15", section_replacement: null, placeholder_replacement: null,
-  mapping_id: null, needs_numbers: false, overdue: false, finalized_at: null, created_at: now, updated_at: now, ...extra,
+  mapping_id: null, needs_numbers: false, overdue: false, stage_overdue: false,
+  stage_entered_at: now, needs_holder: false, open_comments: 0, closed_comments: 0, reviewer: "Mia Chen", days_in_stage: 0, allowed_actions: [] as string[], finalized_at: null, created_at: now, updated_at: now, ...extra,
 });
 
 export const detail = (row: ReturnType<typeof documentRow>, extra: Record<string, unknown> = {}) => ({

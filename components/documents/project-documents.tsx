@@ -186,7 +186,9 @@ export function ProjectDocuments({ project }: { project: Project }) {
       key: "planned",
       label: "Planned",
       sortValue: (row) => row.planned_submission_date,
-      render: (row) => dayText(row.planned_submission_date),
+      render: (row) => (
+        <span className={row.overdue && !row.stage_overdue ? "doc-overdue-text" : undefined}>{dayText(row.planned_submission_date)}</span>
+      ),
     },
     {
       key: "updated_at",

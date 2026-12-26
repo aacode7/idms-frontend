@@ -253,7 +253,7 @@ export function OverviewDashboard() {
           )}
           {data.pending_by_stage && (
             <Card title="Pending by stage">
-              <Bars rows={data.pending_by_stage.map((row) => ({ key: row.stage, label: label(row.stage), value: row.count }))} href={() => "/workflow/pending"} />
+              <Bars rows={data.pending_by_stage.map((row) => ({ key: row.stage, label: label(row.stage), value: row.count }))} href={(key) => `/workflow/pending?stage=${key}`} />
             </Card>
           )}
           {data.average_days_per_stage && (

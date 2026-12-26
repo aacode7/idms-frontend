@@ -4215,3 +4215,144 @@ td.doc-name .doc-needs {
   min-width: 128px;
   max-width: 180px;
 }
+
+/* Workflow lists and the status of one document */
+.due {
+  white-space: nowrap;
+}
+.due small {
+  display: block;
+  color: #636970;
+  font-size: 12.5px;
+}
+.due-soon small {
+  color: #8a5a00;
+  font-weight: 600;
+}
+.due-late,
+.due-late small {
+  color: #b42318;
+  font-weight: 600;
+}
+.work-card > .admin-filters {
+  margin-bottom: 14px;
+}
+.work-table td {
+  vertical-align: middle;
+}
+.work-table thead th,
+.work-table thead th button,
+.work-table td.work-short {
+  white-space: nowrap;
+}
+.work-table td.work-person {
+  min-width: 96px;
+}
+.work-table td.work-project {
+  min-width: 150px;
+}
+.work-table .work-nobody {
+  display: block;
+}
+.work-nobody {
+  color: #8a5a00;
+  font-weight: 600;
+}
+.work-open {
+  color: #8a5a00;
+}
+.work-empty {
+  margin: 0;
+  padding: 36px 16px;
+  color: #636970;
+  text-align: center;
+}
+.work-card .data-table-search {
+  width: 300px;
+}
+.wf-status {
+  margin-bottom: 18px;
+  padding: 16px 20px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+}
+.wf-steps {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wf-steps li {
+  position: relative;
+  flex: 1;
+  padding-top: 18px;
+  color: #636970;
+  font-size: 13.5px;
+  text-align: center;
+}
+.wf-steps li::before {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 50%;
+  width: 12px;
+  height: 12px;
+  border: 2px solid #c3d0de;
+  border-radius: 50%;
+  background: #fff;
+  content: "";
+  transform: translateX(-50%);
+}
+.wf-steps li + li::after {
+  position: absolute;
+  top: 5px;
+  right: calc(50% + 10px);
+  left: calc(-50% + 10px);
+  height: 2px;
+  background: #dbe4ee;
+  content: "";
+}
+.wf-steps .is-done::before {
+  border-color: #17723b;
+  background: #17723b;
+}
+.wf-steps .is-done + li::after {
+  background: #17723b;
+}
+.wf-steps .is-done {
+  color: #17723b;
+}
+.wf-steps .is-current {
+  color: var(--navy);
+  font-weight: 700;
+}
+.wf-steps .is-current::before {
+  border-color: var(--blue);
+  background: var(--blue);
+  box-shadow: 0 0 0 4px #dceafb;
+}
+.wf-now {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+}
+.wf-steps + .wf-now {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.admin-notice.wf-warning {
+  border-color: #f2d48a;
+  background: #fff8e6;
+  color: #6f4a00;
+}
+.admin-dialog .wf-document {
+  margin: -4px 0 10px;
+  color: var(--ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}

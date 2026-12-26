@@ -7,14 +7,12 @@ import { documentAudit, type AuditRow } from "../../lib/api/insights";
 import { listMembers, type ProjectMember } from "../../lib/api/team";
 import {
   actionLabels,
-  availableActions,
   takeAction,
   workflowHistory,
   type HistoryRow,
   type WorkflowAction,
 } from "../../lib/api/workflow";
-import { useAuth } from "../../lib/auth/session";
-import { Dialog, timeText } from "./doc-ui";
+import { dateText, dayText, Dialog, dueState, timeText } from "./doc-ui";
 import { useProjectClosed } from "./project-closed";
 
 type Spec = {
@@ -30,7 +28,7 @@ type Spec = {
   text?: string;
 };
 
-const stageRole = { editing: "editor", review: "reviewer", approval: "approver" } as const;
+const stageRole = { editing: "editor", review: "reviewer", approval: "approver", approved: "editor" } as const;
 
 function spec(action: WorkflowAction, document: DocumentRow): Spec {
   const stage = document.workflow_stage;
@@ -50,21 +48,26 @@ function spec(action: WorkflowAction, document: DocumentRow): Spec {
     case "recall":
       return { button: "Recall", title: "Recall to editing", confirm: "Recall", reason: "optional", reasonLabel: "Reason", text: `The document goes back to ${document.editor ?? "the Editor"}.` };
     case "reassign":
-      return { button: "Reassign", title: `Reassign the ${stage === "editing" ? "Editor" : stage === "review" ? "Reviewer" : "Approver"}`, confirm: "Reassign", person: stage && stage in stageRole ? stageRole[stage as keyof typeof stageRole] : "editor", reason: "optional", reasonLabel: "Reason" };
+      return { button: "Reassign", title: `Reassign the ${stage === "review" ? "Reviewer" : stage === "approval" ? "Approver" : "Editor"}`, confirm: "Reassign", person: stage && stage in stageRole ? stageRole[stage as keyof typeof stageRole] : "editor", reason: "optional", reasonLabel: "Reason" };
     case "remind":
       return { button: "Remind", title: `Remind ${document.assigned_to ?? "the holder"}`, confirm: "Send reminder", reason: "optional", reasonLabel: "Message (optional)" };
     case "close":
-      return { button: "Close workflow", title: "Close this workflow", confirm: "Close workflow", reason: "required", reasonLabel: "Reason for closing", danger: true, text: "Nobody holds the document afterwards. This is for documents that will not be completed." };
+      return { button: "Close workflow", title: "Close this workflow", confirm: "Close workflow", reason: "required", reasonLabel: "Reason for closing", danger: true, text: "This is for a document that will not be completed. Nobody holds it afterwards, and it cannot be reopened." };
   }
 }
 
+/** The words on the button of an action. */
+export const actionButton = (action: WorkflowAction, document: DocumentRow) => spec(action, document).button;
+
+/** Steps that move a document forward, so an unanswered comment is worth a second look. */
+const forward: WorkflowAction[] = ["send_for_review", "forward_for_approval", "approve", "finalize"];
+
 /** The workflow buttons in the document header. */
 export function WorkflowActions({ document, onDone }: { document: DocumentDetail; onDone: () => void }) {
-  const { user, can } = useAuth();
   const [open, setOpen] = useState<WorkflowAction | null>(null);
   const [done, setDone] = useState("");
   const closed = useProjectClosed();
-  const actions = closed ? [] : availableActions(document, user, can("workflow", "approve", document.project_id));
+  const actions = closed ? [] : document.allowed_actions;
   if (!actions.length && !done) return null;
   return (
     <>
@@ -105,13 +108,13 @@ export function WorkflowActions({ document, onDone }: { document: DocumentDetail
   );
 }
 
-function ActionDialog({
+export function ActionDialog({
   document,
   action,
   onClose,
   onDone,
 }: {
-  document: DocumentDetail;
+  document: DocumentRow;
   action: WorkflowAction;
   onClose: () => void;
   onDone: (message: string) => void;
@@ -163,7 +166,15 @@ function ActionDialog({
   return (
     <Dialog title={item.title} onClose={onClose}>
       <form onSubmit={submit}>
+        <p className="wf-document">
+          {document.name} · Rev {document.revision ?? "—"}
+        </p>
         {item.text && <p>{item.text}</p>}
+        {forward.includes(action) && document.open_comments > 0 && (
+          <p className="admin-notice wf-warning" role="note">
+            {document.open_comments === 1 ? "1 comment is" : `${document.open_comments} comments are`} not closed yet.
+          </p>
+        )}
         <div className="admin-form">
           {item.person && (
             <>
@@ -230,6 +241,57 @@ const stageText: Record<string, string> = {
   finalized: "Finalized",
   closed: "Closed",
 };
+
+const steps = ["editing", "review", "approval", "approved", "finalized"] as const;
+
+/** Where the document stands: the five steps, who has it, since when and until when (FRS 2, 3.6, 4.2). */
+export function WorkflowStatus({ document }: { document: DocumentDetail }) {
+  const closed = useProjectClosed();
+  const stage = document.workflow_stage;
+  if (!stage) return null;
+  const at = steps.indexOf(stage as (typeof steps)[number]);
+  const waiting = at >= 0 && stage !== "finalized";
+  const planned = document.planned_submission_date;
+  const missed = waiting && document.overdue && !document.stage_overdue;
+  return (
+    <section className="wf-status" aria-label="Workflow status">
+      {stage === "closed" ? (
+        <p className="wf-now">
+          <strong>Closed.</strong> This document will not be completed. The reason is in the History tab.
+        </p>
+      ) : (
+        <ol className="wf-steps">
+          {steps.map((step, index) => (
+            <li key={step} className={index < at || stage === "finalized" ? "is-done" : index === at ? "is-current" : undefined} aria-current={index === at ? "step" : undefined}>
+              {stageText[step]}
+            </li>
+          ))}
+        </ol>
+      )}
+      {stage === "finalized" && <p className="wf-now">Finalized {dateText(document.finalized_at)}. It can be exported and submitted.</p>}
+      {waiting && (
+        <p className="wf-now">
+          {document.needs_holder ? (
+            <span className="work-nobody">
+              {document.assigned_to ? `${document.assigned_to} is not active on the team any more.` : "Nobody has this document."} A Project Manager or Admin can reassign it.
+            </span>
+          ) : (
+            <span>
+              With <strong>{document.assigned_to}</strong> since {dateText(document.stage_entered_at)}
+              {document.assigned_from && document.assigned_from !== document.assigned_to && `, sent by ${document.assigned_from}`}
+            </span>
+          )}
+          {document.due_at && !closed && (
+            <span className={document.stage_overdue ? "doc-overdue-text" : undefined}>
+              Due {dateText(document.due_at)} · {dueState(document)}
+            </span>
+          )}
+          {missed && !closed && <span className="doc-overdue-text">Planned submission {dayText(planned)} has passed</span>}
+        </p>
+      )}
+    </section>
+  );
+}
 
 /** Every workflow step, newest first (FRS 3.8). */
 export function HistoryPanel({ document }: { document: DocumentDetail }) {

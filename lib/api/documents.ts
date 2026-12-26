@@ -4,6 +4,7 @@
 
 import { del, fileUrl, get, post, put, upload, type ImportResult } from "./client";
 import type { ViewerConfig } from "./office";
+import type { WorkflowAction } from "./workflow";
 
 export type DocumentStatus = "initiated" | "in_progress" | "finalized";
 export type WorkflowStage =
@@ -42,7 +43,16 @@ export type DocumentRow = {
   placeholder_replacement: boolean | null;
   mapping_id: string | null;
   needs_numbers: boolean;
+  /** Late in its stage, or past its planned submission date. */
   overdue: boolean;
+  /** Late in its stage only (`due_at` has passed). */
+  stage_overdue: boolean;
+  stage_entered_at: string | null;
+  /** Waiting, but nobody active on the team holds it. */
+  needs_holder: boolean;
+  /** Threads on the current revision that are not closed yet, and closed ones. */
+  open_comments: number;
+  closed_comments: number;
   finalized_at: string | null;
   created_at: string;
   updated_at: string;
@@ -59,6 +69,8 @@ export type Revision = {
 };
 
 export type DocumentDetail = DocumentRow & {
+  /** The workflow buttons for this person, decided by the server. */
+  allowed_actions: WorkflowAction[];
   /** True only for the Editor holding the document in editing. */
   can_edit_content: boolean;
   revisions: Revision[];

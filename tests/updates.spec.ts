@@ -53,7 +53,7 @@ async function mockApi(page: Page, options: { projectExtra?: Record<string, unkn
     if (path === "/documents/d2/export-pdf") return json({ id: "j1", kind: "export_pdf", status: "queued", url: null, stuck: false, revision: "A", error: null, created_at: now }, 202);
     if (path === "/jobs/j1") return json({ id: "j1", kind: "export_pdf", status: "failed", url: null, stuck: false, revision: "A", error: "LibreOffice is not available.", created_at: now, finished_at: now });
     if (path === "/documents/d3")
-      return json(detail(documentRow("d3", "Loop Diagrams", { workflow_stage: "editing", assigned_to_id: "u-ed", assigned_to: "Ravi Kumar" })));
+      return json(detail(documentRow("d3", "Loop Diagrams", { workflow_stage: "editing", assigned_to_id: "u-ed", assigned_to: "Ravi Kumar", allowed_actions: ["send_for_review"] })));
     return json([]);
   });
   return calls;

@@ -11,7 +11,7 @@ import {
 import { closedReason, closedText, getProject, type Project } from "../../lib/api/projects";
 import { useAuth } from "../../lib/auth/session";
 import { PageFrame } from "../admin/page-frame";
-import { DueText, StagePill } from "./doc-ui";
+import { StagePill } from "./doc-ui";
 import { ClosedContext } from "./project-closed";
 import {
   DetailsPanel,
@@ -25,6 +25,8 @@ import {
 export type DocumentTab = {
   key: string;
   label: string;
+  /** A number after the label, when there is something to look at. */
+  count?: (document: DocumentDetail) => number;
   render: (document: DocumentDetail, reload: () => void) => ReactNode;
 };
 
@@ -32,6 +34,8 @@ export type DocumentTab = {
 export type DocumentExtras = {
   tabs?: DocumentTab[];
   actions?: (document: DocumentDetail, reload: () => void) => ReactNode;
+  /** Where the document stands, above the tabs. */
+  status?: (document: DocumentDetail) => ReactNode;
 };
 
 /** One document: header, numbers, tabs for its parts (FRS 3.6–3.9). */
@@ -108,18 +112,6 @@ export function DocumentPage({ documentId, extras = {} }: { documentId: string; 
                 {document.yokogawa_number} / {document.purchaser_number}
               </span>
             )}
-            {document.assigned_to && (
-              <>
-                <span>With {document.assigned_to}</span>
-              </>
-            )}
-            {document.due_at && (
-              <>
-                <span>
-                  Due <DueText row={document} />
-                </span>
-              </>
-            )}
           </span>
         )
       }
@@ -156,11 +148,7 @@ export function DocumentPage({ documentId, extras = {} }: { documentId: string; 
           {closedText(closed)}
         </p>
       )}
-      {document?.overdue && !closed && (
-        <p className="admin-notice admin-notice-error" role="status">
-          This document is overdue.
-        </p>
-      )}
+      {document && extras.status?.(document)}
       {document && (
         <section className="admin-card doc-tabs-card">
           <div className="admin-filters doc-tabs" role="tablist" aria-label="Document">
@@ -174,6 +162,7 @@ export function DocumentPage({ documentId, extras = {} }: { documentId: string; 
                 onClick={() => setTab(item.key)}
               >
                 {item.label}
+                {Boolean(item.count?.(document)) && ` ${item.count!(document)}`}
               </button>
             ))}
           </div>

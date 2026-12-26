@@ -139,7 +139,7 @@ test("the dashboard shows the role's widgets and links into the work lists", asy
   await page.goto("/overview");
   await expect(page.getByRole("link", { name: /1\s*Mine overdue/ })).toHaveAttribute("href", "/my-work?tab=overdue");
   await expect(page.getByRole("region", { name: "Documents by status" })).toContainText("In progress");
-  await expect(page.getByRole("region", { name: "Pending by stage" }).getByRole("link").first()).toHaveAttribute("href", "/workflow/pending");
+  await expect(page.getByRole("region", { name: "Pending by stage" }).getByRole("link").first()).toHaveAttribute("href", "/workflow/pending?stage=editing");
   await expect(page.getByRole("region", { name: "Planned for the next 14 days" }).getByRole("link", { name: "Loop Diagrams" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Average days per stage" })).toHaveCount(0);
   await page.getByLabel("Project", { exact: true }).selectOption("p1");

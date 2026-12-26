@@ -67,7 +67,8 @@ export function AppBar({ children }: { children?: ReactNode }) {
         ]
       : []),
   ];
-  // Workflow lists (FRS 3.8): queues only for people who hold that role.
+  // Workflow lists (FRS 3.8): a queue only for people who can be given its work.
+  // An Admin cannot hold a document; they see every one of them in Pending workflow.
   const roles = new Set([
     user?.workflow_role,
     ...(user?.project_roles ?? []).map((grant) => grant.workflow_role),
@@ -77,10 +78,10 @@ export function AppBar({ children }: { children?: ReactNode }) {
     mode === "enabled" && user
       ? [
           link("/my-work", "My work", navIcons.inbox),
-          ...(admin || roles.has("reviewer")
+          ...(roles.has("reviewer") || roles.has("project_manager")
             ? [link("/queues/review", "Review queue", navIcons.review)]
             : []),
-          ...(admin || roles.has("approver")
+          ...(roles.has("approver") || roles.has("project_manager")
             ? [link("/queues/approval", "Approval queue", navIcons.approve)]
             : []),
           ...(admin || roles.has("project_manager")
