@@ -183,7 +183,11 @@ export function MappingsAdmin() {
       {rows && (
         <section className="admin-card" aria-label="Mappings">
           {rows.length === 0 ? (
-            <p className="admin-muted">No mapping matches.</p>
+            <p className="admin-muted">
+              {Object.values(filters).every((value) => value === undefined || value === "")
+                ? "No mappings yet."
+                : "No mapping matches."}
+            </p>
           ) : (
             <table className="admin-table">
               <thead>

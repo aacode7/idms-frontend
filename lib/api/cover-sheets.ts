@@ -49,8 +49,6 @@ export const replaceCoverFile = (id: string, file: File) =>
 export const updateCoverSheet = (id: string, body: CoverSheetInput) =>
   put<CoverSheet>(`/cover-sheets/${id}`, body);
 export const deleteCoverSheet = (id: string) => del(`/cover-sheets/${id}`);
-/** The placeholder names IDMS fills, such as {{Project Name}}. */
-export const listPlaceholders = () => get<string[]>("/cover-sheets/placeholders");
 /** With a project, the preview has that project's values filled in. */
 export const previewCoverSheet = (id: string, projectId?: string) =>
   get<ViewerConfig>(`/cover-sheets/${id}/preview`, { project_id: projectId });

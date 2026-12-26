@@ -11,6 +11,7 @@ export function PageFrame({
   title,
   lead,
   actions,
+  wide,
   children,
 }: {
   back: { href: string; label: string };
@@ -18,12 +19,14 @@ export function PageFrame({
   title: string;
   lead?: ReactNode;
   actions?: ReactNode;
+  /** Uses the full window width, for screens with columns side by side. */
+  wide?: boolean;
   children: ReactNode;
 }) {
   return (
     <main className="home admin-page">
       <AppBar />
-      <div className="admin-body">
+      <div className={wide ? "admin-body admin-body-wide" : "admin-body"}>
         <a className="admin-back" href={back.href}>
           ← {back.label}
         </a>

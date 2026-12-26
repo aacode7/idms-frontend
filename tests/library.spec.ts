@@ -66,7 +66,6 @@ async function mockApi(page: Page) {
     if (path === "/mappings/m1" && method === "DELETE") return json({ detail: "In use." }, 409);
     if (path === "/cover-sheets" && method === "GET")
       return json([{ id: "c1", name: "ADNOC cover", kind: "project", customer_type_id: null, customer_type: null, placeholder_fields: ["Project Name", "Client Logo"], unknown_fields: ["Client Logo"], is_active: true, used_by_projects: ["Habshan Upgrade"], uploaded_by: "Temporary Admin", uploaded_at: now }]);
-    if (path === "/cover-sheets/placeholders") return json(["Project Name", "Document Number"]);
     if (path === "/cover-sheets/c1/preview") return viewer(url.searchParams.get("project_id") ? "ADNOC cover - Habshan Upgrade.docx" : "ADNOC cover.docx");
     if (path === "/cover-sheets/c1" && method === "DELETE") return json({ detail: "In use." }, 409);
     if (path === "/projects") return json([{ id: "p1", name: "Habshan Upgrade" }]);
@@ -125,6 +124,7 @@ test("the mapping builder adds sections, checks and saves the outline", async ({
   await page.getByRole("button", { name: "＋ New empty section" }).click();
   await page.getByLabel("Section 4 title").fill("Vendor data");
   await page.getByRole("button", { name: "Indent Vendor data" }).click();
+  await expect(page.getByRole("list", { name: "Outline" }).locator("b")).toHaveText(["1", "1.1", "2", "2.1"]);
   await expect(check).toContainText("No duplicates and no missing mandatory sections.");
   await expect(check).toContainText("New empty sections (1)");
   await page.getByRole("button", { name: "Save mapping" }).click();
@@ -141,6 +141,60 @@ test("the mapping builder adds sections, checks and saves the outline", async ({
       { title: "Vendor data", level: 2, source_section_id: null },
     ],
   });
+});
+
+test("an empty mapping page says what to add first, not that the check passed", async ({ page }) => {
+  await mockApi(page);
+  for (const path of ["templates", "mappings", "master-data/customer-types", "master-data/scopes"])
+    await page.route(new RegExp(`/api/v1/${path}(\\?.*)?$`), (route) => route.fulfill({ json: [] }));
+  await page.goto("/admin/mappings");
+  await expect(page.getByLabel("Mappings", { exact: true })).toContainText("No mappings yet.");
+  const add = page.getByRole("link", { name: "New mapping" });
+  expect((await add.boundingBox())!.height).toBeGreaterThanOrEqual(40);
+  await page.getByPlaceholder("Search by document name…").fill("zzz");
+  await expect(page.getByLabel("Mappings", { exact: true })).toContainText("No mapping matches.");
+  await add.click();
+  const check = page.getByRole("complementary", { name: "Check" });
+  await expect(check).toContainText("Add sections to check the outline.");
+  await expect(check).not.toContainText("No duplicates");
+  const notes = page.getByRole("note");
+  await expect(notes).toHaveText([/No customer type exists yet/, /No scope exists yet/, /No active template exists yet/]);
+  await expect(notes.nth(2).getByRole("link")).toHaveAttribute("href", "/admin/templates");
+});
+
+test("a heading's own number is not shown twice", async ({ page }) => {
+  await mockApi(page);
+  const numbered = sections.map((s) => (s.number ? { ...s, title: `${s.number}\t${s.title}` } : s));
+  await page.route("**/api/v1/template-versions/v1", (route) => route.fulfill({ json: { ...version, template, sections: numbered } }));
+  await page.goto("/admin/mappings/new");
+  await page.getByRole("button", { name: "Add Safety", exact: true }).click();
+  await expect(page.getByLabel("Section 1 title")).toHaveValue("Safety");
+  await expect(page.locator(".map-source .map-title").nth(2)).toHaveText(/^1\.1\s*Purpose\s*$/);
+});
+
+test("the outline shows long names in full and its buttons when pointed at", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/admin/mappings/new");
+  await page.getByRole("button", { name: "Add Front matter", exact: true }).click();
+  await page.getByRole("button", { name: "Add Safety", exact: true }).click();
+  const outline = page.getByRole("list", { name: "Outline" });
+  // Front matter has no number.
+  await expect(outline.locator("b")).toHaveText(["1"]);
+  const title = page.getByLabel("Section 2 title");
+  await title.fill("Field control stations, human interface stations and input and output node assignment for every process area of the plant");
+  expect(await title.evaluate((box) => box.scrollWidth <= box.clientWidth && box.scrollHeight <= box.clientHeight)).toBe(true);
+  // It wraps to more lines and stays inside the box.
+  const [box, list] = [(await title.boundingBox())!, (await outline.boundingBox())!];
+  expect(box.x + box.width).toBeLessThanOrEqual(list.x + list.width);
+  expect(box.height).toBeGreaterThan(40);
+  await title.press("Enter");
+  await expect(title).not.toHaveValue(/\n/);
+  await page.getByLabel("Document name").click();
+  await page.mouse.move(0, 0);
+  const remove = page.getByRole("button", { name: /^Remove Field control/ });
+  await expect(remove).toHaveCSS("opacity", "0");
+  await title.hover();
+  await expect(remove).toHaveCSS("opacity", "1");
 });
 
 test("outline levels never skip a level", async ({ page }) => {
@@ -165,7 +219,7 @@ test("cover sheets warn about placeholders IDMS cannot fill and preview with a p
   const calls = await mockApi(page);
   await page.goto("/admin/cover-sheets");
   await expect(page.getByRole("note")).toContainText("IDMS cannot fill: Client Logo");
-  await expect(page.getByText("{{Document Number}}")).toBeVisible();
+  await expect(page.getByText("Placeholders IDMS fills")).toHaveCount(0);
   await page.getByRole("button", { name: "Preview" }).click();
   await page.getByLabel("Fill in the values of").selectOption("p1");
   await page.getByRole("button", { name: "Open preview" }).click();

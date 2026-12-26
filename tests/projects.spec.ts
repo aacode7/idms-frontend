@@ -89,6 +89,52 @@ test("the project list shows v2 rows and filters by search", async ({ page }) =>
   expect(calls.some((call) => call.path === "/projects" && call.query.includes("q=ruw"))).toBe(true);
 });
 
+test("the project list sorts, keeps the chosen columns and exports what is filtered", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/dashboard");
+  const table = page.getByRole("table", { name: "Projects" });
+  const names = table.locator(".projects-name");
+  await expect(names).toHaveText([/^Habshan Upgrade/, /^Ruwais Expansion/]);
+  // The row buttons are on screen without scrolling the table sideways.
+  await expect(page.getByRole("button", { name: "Delete" }).first()).toBeInViewport({ ratio: 1 });
+  await table.getByRole("button", { name: "Project" }).click();
+  await table.getByRole("button", { name: "Project" }).click();
+  await expect(names).toHaveText([/^Ruwais Expansion/, /^Habshan Upgrade/]);
+  await expect(table.getByRole("columnheader", { name: "PO number" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Columns" }).click();
+  // Every column the FRS (3.5) lists can be shown.
+  for (const label of ["Number", "Customer", "Customer type", "Revision pattern", "End user", "End user location", "Yokogawa affiliate", "Affiliate location", "PO number", "Remarks", "Status", "Members", "Created"])
+    await expect(page.getByRole("group", { name: "Columns to show" }).getByLabel(label, { exact: true })).toBeVisible();
+  await page.getByLabel("PO number", { exact: true }).check();
+  await page.reload();
+  await expect(table.getByRole("columnheader", { name: "PO number" })).toBeVisible();
+  await expect(names).toHaveText([/^Ruwais Expansion/, /^Habshan Upgrade/]);
+  await page.getByPlaceholder("Search by name or number…").fill("ruw");
+  await page.getByLabel("Customer type", { exact: true }).selectOption("ct1");
+  await expect(page.getByRole("link", { name: "Export to Excel" })).toHaveAttribute("href", /customer_type_id=ct1.*q=ruw|q=ruw.*customer_type_id=ct1/);
+});
+
+test("the project form refuses blank text and explains empty lists", async ({ page }) => {
+  const calls = await mockApi(page);
+  await page.route("**/api/v1/master-data/revision-patterns*", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
+  await page.goto("/dashboard");
+  await page.getByRole("button", { name: "＋ New project" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("note")).toContainText("No revision pattern exists yet.");
+  await expect(dialog.getByRole("link", { name: "Add one in Master data" })).toHaveAttribute("href", "/master-data/revision-patterns");
+  await page.unroute("**/api/v1/master-data/revision-patterns*");
+  await page.reload();
+  await page.getByRole("button", { name: "＋ New project" }).click();
+  await expect(dialog.getByRole("note")).toHaveCount(0);
+  await dialog.getByLabel("Project name", { exact: true }).fill("   ");
+  for (const label of ["Project number", "PO number", "Customer name", "End user name"]) await dialog.getByLabel(label).fill("x");
+  await dialog.getByLabel("Yokogawa affiliate").selectOption("c1");
+  await dialog.getByRole("button", { name: "Create project" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("Project name cannot be blank.");
+  expect(calls.some((call) => call.method === "POST" && call.path === "/projects")).toBe(false);
+});
+
 test("a new project is created with every required field", async ({ page }) => {
   const calls = await mockApi(page);
   await page.goto("/dashboard");

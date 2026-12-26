@@ -16,6 +16,7 @@ import {
 } from "../../lib/api/projects";
 import { useAuth } from "../../lib/auth/session";
 import { ConfirmDialog } from "../admin/page-frame";
+import { DataTable, type Column } from "../data-table";
 import { CloneDialog } from "./project-dialogs";
 import { ProjectForm } from "./project-form";
 
@@ -37,6 +38,32 @@ export function StatusPill({ project }: { project: Project }) {
     </span>
   );
 }
+
+/** A column of plain text; the less used ones start hidden (Columns menu). */
+const textColumn = (
+  key: "project_number" | "customer_type" | "revision_pattern" | "end_user_name" | "end_user_location" | "affiliate" | "affiliate_location" | "po_number" | "remarks",
+  label: string,
+  defaultHidden = false,
+): Column<Project> => ({
+  key,
+  label,
+  defaultHidden,
+  sortValue: (project) => project[key],
+  render: (project) => project[key] || "—",
+});
+
+const dateColumn = (
+  key: "created_at" | "updated_at",
+  label: string,
+  defaultHidden = false,
+): Column<Project> => ({
+  key,
+  label,
+  defaultHidden,
+  firstOrder: "desc",
+  sortValue: (project) => project[key],
+  render: (project) => dateText(project[key]),
+});
 
 /** The project list (FRS 3.5): filters, Excel export and project actions. */
 export function ProjectsList() {
@@ -144,6 +171,151 @@ export function ProjectsList() {
         ? "No projects yet. Create the first one."
         : "You are not on any project yet. When a Project Manager adds you, it appears here.";
 
+  const toolbar = (
+    <div className="loc-toolbar projects-toolbar">
+      <label className="loc-search">
+        <span className="sr-only">Search projects</span>
+        <input
+          type="search"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="Search by name or number…"
+        />
+      </label>
+      <select
+        aria-label="Status"
+        value={filters.status ?? ""}
+        onChange={(event) =>
+          setFilters({ ...filters, status: event.target.value as ProjectStatus | "" })
+        }
+      >
+        <option value="">All statuses</option>
+        {(Object.keys(statusLabels) as ProjectStatus[]).map((status) => (
+          <option key={status} value={status}>
+            {statusLabels[status]}
+          </option>
+        ))}
+      </select>
+      <select
+        aria-label="Customer type"
+        value={filters.customer_type_id ?? ""}
+        onChange={(event) => setFilters({ ...filters, customer_type_id: event.target.value })}
+      >
+        <option value="">All customer types</option>
+        {customerTypes.map((row) => (
+          <option key={row.id} value={row.id}>
+            {row.name}
+          </option>
+        ))}
+      </select>
+      <label className="admin-check">
+        <input
+          type="checkbox"
+          checked={Boolean(filters.archived)}
+          onChange={(event) => setFilters({ ...filters, archived: event.target.checked })}
+        />
+        Show archived
+      </label>
+    </div>
+  );
+
+  const columns: Column<Project>[] = [
+    {
+      key: "name",
+      label: "Project",
+      required: true,
+      sortValue: (project) => project.name,
+      render: (project) => (
+        <a className="projects-name" href={`/projects/${project.id}`}>
+          {project.name}
+          <small className="loc-muted">{project.project_number}</small>
+        </a>
+      ),
+    },
+    textColumn("project_number", "Number", true),
+    {
+      key: "customer_name",
+      label: "Customer",
+      sortValue: (project) => project.customer_name,
+      render: (project) => (
+        <>
+          {project.customer_name}
+          {project.customer_type && <small className="loc-muted">{project.customer_type}</small>}
+        </>
+      ),
+    },
+    textColumn("customer_type", "Customer type", true),
+    textColumn("revision_pattern", "Revision pattern", true),
+    textColumn("end_user_name", "End user", true),
+    textColumn("end_user_location", "End user location", true),
+    textColumn("affiliate", "Yokogawa affiliate"),
+    textColumn("affiliate_location", "Affiliate location", true),
+    textColumn("po_number", "PO number", true),
+    textColumn("remarks", "Remarks", true),
+    {
+      key: "status",
+      label: "Status",
+      sortValue: (project) => (project.archived_at ? "Archived" : statusLabels[project.status]),
+      render: (project) => <StatusPill project={project} />,
+    },
+    {
+      key: "member_count",
+      label: "Members",
+      firstOrder: "desc",
+      sortValue: (project) => project.member_count,
+      render: (project) => project.member_count,
+    },
+    dateColumn("created_at", "Created"),
+    dateColumn("updated_at", "Updated", true),
+    {
+      key: "actions",
+      label: "Actions",
+      required: true,
+      srOnlyLabel: true,
+      className: "admin-actions-cell",
+      render: (project) => {
+        const canEdit = can("projects", "edit", project.id);
+        const canDelete = can("projects", "delete", project.id);
+        return (
+              <div className="admin-row-actions">
+                {canEdit && (
+                  <button type="button" className="secondary" onClick={() => setEditing(project)}>
+                    Edit
+                  </button>
+                )}
+                {canCreate && (
+                  <button type="button" className="secondary" onClick={() => setCloning(project)}>
+                    Clone
+                  </button>
+                )}
+                {canEdit && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={busyId === project.id}
+                    onClick={() => void toggleArchive(project)}
+                  >
+                    {project.archived_at ? "Unarchive" : "Archive"}
+                  </button>
+                )}
+                {canDelete && (
+                  <button
+                    type="button"
+                    className="danger-link"
+                    onClick={() => {
+                      setDeleteError("");
+                      setToDelete(project);
+                    }}
+                  >
+                    Delete
+                  </button>
+                )}
+              </div>
+        );
+      },
+    },
+  ];
+
   return (
     <section className="projects-card" aria-labelledby="projects-title">
       <div className="loc-head projects-head">
@@ -162,52 +334,6 @@ export function ProjectsList() {
         </div>
       </div>
 
-      <div className="loc-toolbar projects-toolbar">
-        <label className="loc-search">
-          <span className="sr-only">Search projects</span>
-          <input
-            type="search"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search by name or number…"
-          />
-        </label>
-        <select
-          aria-label="Status"
-          value={filters.status ?? ""}
-          onChange={(event) =>
-            setFilters({ ...filters, status: event.target.value as ProjectStatus | "" })
-          }
-        >
-          <option value="">All statuses</option>
-          {(Object.keys(statusLabels) as ProjectStatus[]).map((status) => (
-            <option key={status} value={status}>
-              {statusLabels[status]}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="Customer type"
-          value={filters.customer_type_id ?? ""}
-          onChange={(event) => setFilters({ ...filters, customer_type_id: event.target.value })}
-        >
-          <option value="">All customer types</option>
-          {customerTypes.map((row) => (
-            <option key={row.id} value={row.id}>
-              {row.name}
-            </option>
-          ))}
-        </select>
-        <label className="admin-check">
-          <input
-            type="checkbox"
-            checked={Boolean(filters.archived)}
-            onChange={(event) => setFilters({ ...filters, archived: event.target.checked })}
-          />
-          Show archived
-        </label>
-      </div>
-
       {error && (
         <p className="admin-notice admin-notice-error" role="alert">
           {error}
@@ -219,89 +345,17 @@ export function ProjectsList() {
         </p>
       )}
       {!projects && <p className="admin-muted">Loading projects…</p>}
-      {projects && projects.length === 0 && !error && <p className="loc-empty">{emptyText}</p>}
-      {projects && projects.length > 0 && (
-        <div className="projects-table-wrap">
-          <table className="loc-table projects-table">
-            <thead>
-              <tr>
-                <th scope="col">Project</th>
-                <th scope="col">Customer</th>
-                <th scope="col">Yokogawa affiliate</th>
-                <th scope="col">Status</th>
-                <th scope="col">Team</th>
-                <th scope="col">Updated</th>
-                <th scope="col">
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {projects.map((project) => {
-                const canEdit = can("projects", "edit", project.id);
-                const canDelete = can("projects", "delete", project.id);
-                return (
-                  <tr key={project.id}>
-                    <td>
-                      <a className="projects-name" href={`/projects/${project.id}`}>
-                        {project.name}
-                      </a>
-                      <small className="loc-muted">{project.project_number}</small>
-                    </td>
-                    <td>
-                      {project.customer_name}
-                      {project.customer_type && (
-                        <small className="loc-muted">{project.customer_type}</small>
-                      )}
-                    </td>
-                    <td>{project.affiliate}</td>
-                    <td>
-                      <StatusPill project={project} />
-                    </td>
-                    <td>{project.member_count}</td>
-                    <td>{dateText(project.updated_at)}</td>
-                    <td className="admin-actions-cell">
-                      <div className="admin-row-actions">
-                        {canEdit && (
-                          <button type="button" className="secondary" onClick={() => setEditing(project)}>
-                            Edit
-                          </button>
-                        )}
-                        {canCreate && (
-                          <button type="button" className="secondary" onClick={() => setCloning(project)}>
-                            Clone
-                          </button>
-                        )}
-                        {canEdit && (
-                          <button
-                            type="button"
-                            className="secondary"
-                            disabled={busyId === project.id}
-                            onClick={() => void toggleArchive(project)}
-                          >
-                            {project.archived_at ? "Unarchive" : "Archive"}
-                          </button>
-                        )}
-                        {canDelete && (
-                          <button
-                            type="button"
-                            className="danger-link"
-                            onClick={() => {
-                              setDeleteError("");
-                              setToDelete(project);
-                            }}
-                          >
-                            Delete
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+      {projects && (
+        <DataTable
+          id="projects"
+          label="Projects"
+          tableClassName="loc-table projects-table"
+          columns={columns}
+          rows={projects}
+          rowKey={(project) => project.id}
+          emptyText={error ? "" : emptyText}
+          toolbar={toolbar}
+        />
       )}
 
       {editing && (

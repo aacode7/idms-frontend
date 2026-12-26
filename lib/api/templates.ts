@@ -90,3 +90,9 @@ export const setMandatory = (sectionId: string, isMandatory: boolean) =>
   put<TemplateSection[]>(`/template-sections/${sectionId}`, { is_mandatory: isMandatory });
 export const previewSection = (sectionId: string) =>
   get<ViewerConfig>(`/template-sections/${sectionId}/preview`);
+
+/** The title without its own number: Word headings with automatic numbers arrive as "1.1<tab>Purpose". */
+export const plainTitle = (title: string, number?: string | null) =>
+  number && title.startsWith(number) && /^[\s.)]/.test(title.slice(number.length))
+    ? title.slice(number.length).replace(/^[\s.)]+/, "") || title
+    : title;

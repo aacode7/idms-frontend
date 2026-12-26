@@ -17,6 +17,7 @@ import {
   getVersion,
   listTemplates,
   listVersions,
+  plainTitle,
   previewSection,
   type Template,
   type TemplateSection,
@@ -24,6 +25,7 @@ import {
 } from "../../lib/api/templates";
 import { useAuth } from "../../lib/auth/session";
 import { PageFrame } from "../admin/page-frame";
+import { EmptyList } from "../empty-list";
 import { OfficeViewer } from "../office/office-viewer";
 
 export type OutlineItem = {
@@ -33,6 +35,8 @@ export type OutlineItem = {
   source_section_id: string | null;
   /** Where the section comes from, e.g. "GES · Rev 4 · 2.1". */
   source: string | null;
+  /** Pages before the first heading; they get no number. */
+  front: boolean;
 };
 
 let keys = 0;
@@ -45,6 +49,18 @@ export function normalize(items: OutlineItem[]): OutlineItem[] {
     const level = Math.max(1, Math.min(item.level, previous + 1));
     previous = level;
     return level === item.level ? item : { ...item, level };
+  });
+}
+
+/** The number each item has in the outline: 1, 1.1, 1.2, 2… */
+export function outlineNumbers(items: OutlineItem[]): string[] {
+  const counts: number[] = [];
+  return items.map((item) => {
+    if (item.front) return "";
+    counts.length = item.level;
+    for (let at = 0; at < item.level; at += 1) counts[at] ??= 0;
+    counts[item.level - 1] += 1;
+    return counts.filter((count) => count > 0).join(".");
   });
 }
 
@@ -76,6 +92,9 @@ export function MappingBuilder({ mappingId }: { mappingId: string | null }) {
   const [customerTypes, setCustomerTypes] = useState<SimpleEntry[]>([]);
   const [scopes, setScopes] = useState<SimpleEntry[]>([]);
 
+  // Lists that have loaded, so an empty one is explained only when it really is empty.
+  const [fetched, setFetched] = useState({ customerTypes: false, scopes: false, templates: false });
+
   const [templates, setTemplates] = useState<Template[]>([]);
   const [templateId, setTemplateId] = useState("");
   const [versions, setVersions] = useState<TemplateVersion[]>([]);
@@ -98,11 +117,22 @@ export function MappingBuilder({ mappingId }: { mappingId: string | null }) {
 
   useEffect(() => {
     if (mode === "checking") return;
-    listCustomerTypes().then(setCustomerTypes).catch(() => undefined);
-    listScopes().then(setScopes).catch(() => undefined);
+    listCustomerTypes()
+      .then((list) => {
+        setCustomerTypes(list);
+        setFetched((current) => ({ ...current, customerTypes: true }));
+      })
+      .catch(() => undefined);
+    listScopes()
+      .then((list) => {
+        setScopes(list);
+        setFetched((current) => ({ ...current, scopes: true }));
+      })
+      .catch(() => undefined);
     listTemplates({ active: true })
       .then((list) => {
         setTemplates(list);
+        setFetched((current) => ({ ...current, templates: true }));
         setTemplateId((current) => current || list.find((row) => row.latest_version)?.id || "");
       })
       .catch((failure) => setError(errorText(failure, "Templates could not be loaded.")));
@@ -117,7 +147,7 @@ export function MappingBuilder({ mappingId }: { mappingId: string | null }) {
         setItems(
           mapping.items.map((item) => ({
             key: nextKey(),
-            title: item.title,
+            title: plainTitle(item.title, item.source_number),
             level: item.level,
             source_section_id: item.source_section_id,
             source: item.source_section_id
@@ -125,6 +155,7 @@ export function MappingBuilder({ mappingId }: { mappingId: string | null }) {
                   .filter(Boolean)
                   .join(" · ")
               : null,
+            front: item.source_level === 0,
           })),
         );
         setLoaded(true);
@@ -148,7 +179,9 @@ export function MappingBuilder({ mappingId }: { mappingId: string | null }) {
       return;
     }
     getVersion(versionId)
-      .then((detail) => setSections(detail.sections))
+      .then((detail) =>
+        setSections(detail.sections.map((row) => ({ ...row, title: plainTitle(row.title, row.number) }))),
+      )
       .catch(() => setSections([]));
   }, [versionId]);
 
@@ -186,6 +219,7 @@ export function MappingBuilder({ mappingId }: { mappingId: string | null }) {
       level: baseLevel + Math.max(section.level, 1) - top,
       source_section_id: section.id,
       source: [template?.source, template?.name, versionLabel, section.number].filter(Boolean).join(" · "),
+      front: section.is_front_matter,
     }));
   };
 
@@ -262,14 +296,17 @@ export function MappingBuilder({ mappingId }: { mappingId: string | null }) {
   }
 
   const term = sectionFilter.trim().toLowerCase();
+  const canAddLists = can("master_data", "create");
+  const numbers = outlineNumbers(items);
   const used = new Set(items.map((item) => item.source_section_id).filter(Boolean));
 
   return (
     <PageFrame
       back={{ href: "/admin/mappings", label: "Document mappings" }}
+      wide
       eyebrow="DOCUMENT MAPPING"
       title={mappingId ? name || "Mapping" : "New mapping"}
-      lead="Drag sections from a template into the outline, or use the ＋ buttons. Indent with → and ←."
+      lead="Drag sections from a template into the outline, or use the ＋ buttons. Point at a section to see its other buttons."
     >
       {error && (
         <p className="admin-notice admin-notice-error" role="alert">
@@ -318,10 +355,15 @@ export function MappingBuilder({ mappingId }: { mappingId: string | null }) {
                   </option>
                 ))}
               </select>
+              {fetched.customerTypes && customerTypes.length === 0 && (
+                <EmptyList what="customer type" href="/master-data/customer-types" canAdd={canAddLists} />
+              )}
             </label>
             <fieldset className="map-scopes">
               <legend>Scopes</legend>
-              {scopes.length === 0 && <span className="admin-muted">No scopes defined.</span>}
+              {fetched.scopes && scopes.length === 0 && (
+                <EmptyList what="scope" href="/master-data/scopes" canAdd={canAddLists} />
+              )}
               {scopes.filter((scope) => scope.is_active || kept.scopeIds.includes(scope.id)).map((scope) => (
                 <label key={scope.id} className="admin-check">
                   <input
@@ -341,7 +383,7 @@ export function MappingBuilder({ mappingId }: { mappingId: string | null }) {
                 </label>
               ))}
             </fieldset>
-            <label className="admin-check">
+            <label className="admin-check map-active">
               <input
                 type="checkbox"
                 checked={active}
@@ -364,7 +406,7 @@ export function MappingBuilder({ mappingId }: { mappingId: string | null }) {
             <section className="admin-card map-source" aria-labelledby="source-title">
               <h2 id="source-title">Template sections</h2>
               <div className="map-source-pick">
-                <select aria-label="Template" value={templateId} onChange={(event) => setTemplateId(event.target.value)}>
+                <select aria-label="Template" title={template ? `${template.source} · ${template.name}` : undefined} value={templateId} onChange={(event) => setTemplateId(event.target.value)}>
                   {templates.length === 0 && <option value="">No templates</option>}
                   {templates.map((row) => (
                     <option key={row.id} value={row.id}>
@@ -381,6 +423,9 @@ export function MappingBuilder({ mappingId }: { mappingId: string | null }) {
                   ))}
                 </select>
               </div>
+              {fetched.templates && templates.length === 0 && (
+                <EmptyList what="active template" href="/admin/templates" canAdd={can("templates", "create")} where="Source templates" />
+              )}
               <input
                 type="search"
                 aria-label="Filter sections"
@@ -405,7 +450,8 @@ export function MappingBuilder({ mappingId }: { mappingId: string | null }) {
                       <span className="map-title">
                         {section.number && <b>{section.number}</b>}
                         {section.title}
-                        {section.is_mandatory && <em className="map-mandatory">Mandatory</em>}
+                        {" "}
+                        {section.is_mandatory && <em className="map-mandatory">Mandatory</em>}{" "}
                         {used.has(section.id) && <em>In outline</em>}
                       </span>
                       <span className="map-row-actions">
@@ -432,7 +478,7 @@ export function MappingBuilder({ mappingId }: { mappingId: string | null }) {
                         {canSave && (
                           <button
                             type="button"
-                            className="map-icon"
+                            className="map-icon map-add"
                             title="Add to the outline"
                             aria-label={`Add ${section.title}`}
                             onClick={() => insertSections(index, false, items.length)}
@@ -467,53 +513,66 @@ export function MappingBuilder({ mappingId }: { mappingId: string | null }) {
                       ⋮⋮
                     </span>
                     <span className="map-item">
-                      <input
-                        aria-label={`Section ${index + 1} title`}
-                        value={item.title}
-                        disabled={!canSave}
-                        onChange={(event) =>
-                          change(items.map((row, at) => (at === index ? { ...row, title: event.target.value } : row)))
-                        }
-                        maxLength={300}
-                      />
-                      <small title={item.source ?? undefined}>{item.source ?? "New empty section"}</small>
-                    </span>
-                    {canSave && (
-                      <span className="map-row-actions">
-                        <button type="button" className="map-icon" aria-label={`Outdent ${item.title}`} disabled={item.level <= 1} onClick={() => shift(index, -1)}>
-                          ←
-                        </button>
-                        <button
-                          type="button"
-                          className="map-icon"
-                          aria-label={`Indent ${item.title}`}
-                          disabled={index === 0 || item.level > items[index - 1].level}
-                          onClick={() => shift(index, 1)}
-                        >
-                          →
-                        </button>
-                        <button type="button" className="map-icon" aria-label={`Move ${item.title} up`} disabled={index === 0} onClick={() => moveItem(index, index - 1)}>
-                          ↑
-                        </button>
-                        <button
-                          type="button"
-                          className="map-icon"
-                          aria-label={`Move ${item.title} down`}
-                          disabled={index === items.length - 1}
-                          onClick={() => moveItem(index, index + 2)}
-                        >
-                          ↓
-                        </button>
-                        <button
-                          type="button"
-                          className="map-icon map-remove"
-                          aria-label={`Remove ${item.title}`}
-                          onClick={() => change(items.filter((_, at) => at !== index))}
-                        >
-                          ✕
-                        </button>
+                      <span className="map-item-title">
+                        {numbers[index] && <b>{numbers[index]}</b>}
+                        <textarea
+                          rows={1}
+                          aria-label={`Section ${index + 1} title`}
+                          value={item.title}
+                          disabled={!canSave}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter") event.preventDefault();
+                          }}
+                          onChange={(event) => {
+                            const title = event.target.value.replace(/\s*\n\s*/g, " ");
+                            change(items.map((row, at) => (at === index ? { ...row, title } : row)));
+                          }}
+                          maxLength={300}
+                        />
                       </span>
-                    )}
+                      <span className="map-item-foot">
+                        <small title={item.source ?? undefined}>{item.source ?? "New empty section"}</small>
+                        {canSave && (
+                          <span className="map-row-actions">
+                            <button type="button" className="map-icon" title="Move out one level" aria-label={`Outdent ${item.title}`} disabled={item.level <= 1} onClick={() => shift(index, -1)}>
+                              ←
+                            </button>
+                            <button
+                              type="button"
+                              className="map-icon"
+                              title="Move in one level"
+                              aria-label={`Indent ${item.title}`}
+                              disabled={index === 0 || item.level > items[index - 1].level}
+                              onClick={() => shift(index, 1)}
+                            >
+                              →
+                            </button>
+                            <button type="button" className="map-icon" title="Move up" aria-label={`Move ${item.title} up`} disabled={index === 0} onClick={() => moveItem(index, index - 1)}>
+                              ↑
+                            </button>
+                            <button
+                              type="button"
+                              className="map-icon"
+                              title="Move down"
+                              aria-label={`Move ${item.title} down`}
+                              disabled={index === items.length - 1}
+                              onClick={() => moveItem(index, index + 2)}
+                            >
+                              ↓
+                            </button>
+                            <button
+                              type="button"
+                              className="map-icon map-remove"
+                              title="Remove"
+                              aria-label={`Remove ${item.title}`}
+                              onClick={() => change(items.filter((_, at) => at !== index))}
+                            >
+                              ✕
+                            </button>
+                          </span>
+                        )}
+                      </span>
+                    </span>
                   </li>
                 ))}
                 <li
@@ -529,7 +588,7 @@ export function MappingBuilder({ mappingId }: { mappingId: string | null }) {
                   type="button"
                   className="secondary"
                   onClick={() =>
-                    change([...items, { key: nextKey(), title: "New section", level: 1, source_section_id: null, source: null }])
+                    change([...items, { key: nextKey(), title: "New section", level: 1, source_section_id: null, source: null, front: false }])
                   }
                 >
                   ＋ New empty section
@@ -537,7 +596,7 @@ export function MappingBuilder({ mappingId }: { mappingId: string | null }) {
               )}
             </section>
 
-            <CheckPanel check={check} checking={checking} />
+            <CheckPanel check={items.length > 0 ? check : null} checking={checking && items.length > 0} />
           </div>
         </form>
       )}
@@ -555,7 +614,7 @@ const toInput = (items: OutlineItem[]): MappingItemInput[] =>
 
 function CheckPanel({ check, checking }: { check: MappingCheck | null; checking: boolean }) {
   const label = (row: { source_number: string | null; source_title: string; template_source: string }) =>
-    `${row.template_source} ${row.source_number ? `${row.source_number} ` : ""}${row.source_title}`;
+    `${row.template_source} ${row.source_number ? `${row.source_number} ` : ""}${plainTitle(row.source_title, row.source_number)}`;
   return (
     <aside className="admin-card map-check" aria-labelledby="check-title" aria-busy={checking}>
       <h2 id="check-title">Check</h2>
@@ -613,7 +672,7 @@ function CheckPanel({ check, checking }: { check: MappingCheck | null; checking:
               </ul>
             </details>
           )}
-          <p className="admin-field-hint">Saving is allowed with warnings.</p>
+          {checkCount(check) > 0 && <p className="admin-field-hint">Saving is allowed with warnings.</p>}
         </>
       )}
     </aside>

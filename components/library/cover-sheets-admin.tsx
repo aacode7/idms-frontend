@@ -5,7 +5,6 @@ import { ApiError, errorText } from "../../lib/api/client";
 import {
   deleteCoverSheet,
   listCoverSheets,
-  listPlaceholders,
   previewCoverSheet,
   replaceCoverFile,
   updateCoverSheet,
@@ -34,12 +33,11 @@ type Draft = {
   is_active: boolean;
 };
 
-/** Cover sheets (FRS 3.4) with the placeholders IDMS fills in. */
+/** Cover sheets (FRS 3.4). */
 export function CoverSheetsAdmin() {
   const { mode, can } = useAuth();
   const [rows, setRows] = useState<CoverSheet[] | null>(null);
   const [kind, setKind] = useState<CoverSheetKind | "">("");
-  const [placeholders, setPlaceholders] = useState<string[]>([]);
   const [customerTypes, setCustomerTypes] = useState<SimpleEntry[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [error, setError] = useState("");
@@ -67,7 +65,6 @@ export function CoverSheetsAdmin() {
             : errorText(failure, "Cover sheets could not be loaded."),
         ),
       );
-    listPlaceholders().then(setPlaceholders).catch(() => undefined);
     listCustomerTypes().then(setCustomerTypes).catch(() => undefined);
     listProjects().then(setProjects).catch(() => undefined);
   }, [mode]);
@@ -155,7 +152,6 @@ export function CoverSheetsAdmin() {
       back={{ href: "/dashboard", label: "Home" }}
       eyebrow="DOCUMENT SETUP"
       title="Cover sheets"
-      lead="The first page of every exported document. Placeholders such as {{Project Name}} are filled in from the project and document."
       actions={
         can("cover_sheets", "create") && rows ? (
           <button
@@ -307,20 +303,6 @@ export function CoverSheetsAdmin() {
               if (chosen) void replaceFile(chosen);
             }}
           />
-        </section>
-      )}
-
-      {placeholders.length > 0 && (
-        <section className="admin-card" aria-labelledby="placeholders-title">
-          <h2 id="placeholders-title">Placeholders IDMS fills</h2>
-          <p className="admin-muted">Type them in the Word file exactly like this.</p>
-          <ul className="cover-placeholders">
-            {placeholders.map((name) => (
-              <li key={name}>
-                <code>{`{{${name}}}`}</code>
-              </li>
-            ))}
-          </ul>
         </section>
       )}
 

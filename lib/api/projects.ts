@@ -135,10 +135,7 @@ const filterQuery = (filters: ProjectFilters) => ({
 export const listProjects = (filters: ProjectFilters = {}) =>
   get<Project[]>("/projects", filterQuery(filters));
 export const exportProjectsUrl = (filters: ProjectFilters = {}) =>
-  fileUrl("/projects/export", {
-    status: filters.status || undefined,
-    archived: filters.archived ? "true" : undefined,
-  });
+  fileUrl("/projects/export", filterQuery(filters));
 export const getProject = (id: string) => get<Project>(`/projects/${id}`);
 export const createProject = (body: ProjectInput) =>
   post<Project>("/projects", body);

@@ -24,6 +24,7 @@ import {
   type Project,
   type ProjectInput,
 } from "../../lib/api/projects";
+import { EmptyList } from "../empty-list";
 
 type Lists = {
   customerTypes: SimpleEntry[];
@@ -52,6 +53,14 @@ const blank: ProjectInput = {
   placeholder_replacement: true,
 };
 
+const requiredText: [keyof ProjectInput, string][] = [
+  ["name", "Project name"],
+  ["project_number", "Project number"],
+  ["po_number", "PO number"],
+  ["customer_name", "Customer name"],
+  ["end_user_name", "End user name"],
+];
+
 /** Inactive entries stay choosable only when the project already uses them. */
 const usable = <T extends { id: string; is_active: boolean }>(
   rows: T[],
@@ -71,7 +80,7 @@ export function ProjectForm({
   const [draft, setDraft] = useState<ProjectInput>(
     project ? projectInput(project) : blank,
   );
-  const { user } = useAuth();
+  const { user, can } = useAuth();
   const creatorIsManager = user?.workflow_role === "project_manager";
   const [managerIds, setManagerIds] = useState<string[]>([]);
   const [lists, setLists] = useState<Lists | null>(null);
@@ -118,6 +127,11 @@ export function ProjectForm({
 
   async function save(event: FormEvent) {
     event.preventDefault();
+    const blankField = requiredText.find(([key]) => !String(draft[key] ?? "").trim());
+    if (blankField) {
+      setError(`${blankField[1]} cannot be blank.`);
+      return;
+    }
     if (!project && !creatorIsManager && managerIds.length === 0) {
       setError("Choose at least one Project Manager for the project.");
       return;
@@ -140,6 +154,9 @@ export function ProjectForm({
     }
   }
 
+  const patterns = lists ? usable(lists.patterns, project?.revision_pattern_id ?? null) : [];
+  const companies = lists ? usable(lists.companies, project?.company_id ?? null) : [];
+  const canAddLists = can("master_data", "create");
   const covers = lists ? usable(lists.covers, project?.cover_sheet_id ?? null) : [];
 
   return (
@@ -162,22 +179,23 @@ export function ProjectForm({
         {!lists && !loadError && <p className="admin-muted">Loading…</p>}
         {lists && (
           <>
+            <p className="project-required-note">Fields marked * are required.</p>
             <fieldset className="project-fields">
               <legend>Project</legend>
               <label>
-                Project name
+                <span className="field-required">Project name</span>
                 <input {...text("name")} maxLength={300} required autoFocus />
               </label>
               <label>
-                Project number
+                <span className="field-required">Project number</span>
                 <input {...text("project_number")} maxLength={100} required />
               </label>
               <label>
-                PO number
+                <span className="field-required">PO number</span>
                 <input {...text("po_number")} maxLength={100} required />
               </label>
               <label>
-                Revision pattern
+                <span className="field-required">Revision pattern</span>
                 <select
                   value={draft.revision_pattern_id}
                   onChange={(event) => set({ revision_pattern_id: event.target.value })}
@@ -186,7 +204,7 @@ export function ProjectForm({
                   <option value="" disabled>
                     Choose a pattern
                   </option>
-                  {usable(lists.patterns, project?.revision_pattern_id ?? null).map((row) => (
+                  {patterns.map((row) => (
                     <option key={row.id} value={row.id}>
                       {row.name} ({row.labels.slice(0, 4).map((item) => item.label).join(", ")}
                       {row.labels.length > 4 ? ", …" : ""})
@@ -196,12 +214,17 @@ export function ProjectForm({
                 {project && (
                   <small>It cannot change once the project has documents.</small>
                 )}
+                {patterns.length === 0 && (
+                  <EmptyList what="revision pattern" href="/master-data/revision-patterns" canAdd={canAddLists} />
+                )}
               </label>
             </fieldset>
 
             {!project && (
               <fieldset className="project-fields">
-                <legend>Project Manager</legend>
+                <legend>
+                  <span className={creatorIsManager ? undefined : "field-required"}>Project Manager</span>
+                </legend>
                 <div className="project-wide pm-picker" role="group" aria-label="Project Managers">
                   {creatorIsManager && (
                     <p className="admin-muted">
@@ -241,7 +264,7 @@ export function ProjectForm({
             <fieldset className="project-fields">
               <legend>Customer</legend>
               <label>
-                Customer name
+                <span className="field-required">Customer name</span>
                 <input {...text("customer_name")} maxLength={300} required />
               </label>
               <label>
@@ -259,7 +282,7 @@ export function ProjectForm({
                 </select>
               </label>
               <label>
-                End user name
+                <span className="field-required">End user name</span>
                 <input {...text("end_user_name")} maxLength={300} required />
               </label>
               <label>
@@ -281,7 +304,7 @@ export function ProjectForm({
             <fieldset className="project-fields">
               <legend>Yokogawa</legend>
               <label>
-                Yokogawa affiliate
+                <span className="field-required">Yokogawa affiliate</span>
                 <select
                   value={draft.company_id}
                   onChange={(event) => set({ company_id: event.target.value })}
@@ -290,12 +313,15 @@ export function ProjectForm({
                   <option value="" disabled>
                     Choose an affiliate
                   </option>
-                  {usable(lists.companies, project?.company_id ?? null).map((row) => (
+                  {companies.map((row) => (
                     <option key={row.id} value={row.id}>
                       {row.affiliate} ({row.code})
                     </option>
                   ))}
                 </select>
+                {companies.length === 0 && (
+                  <EmptyList what="Yokogawa affiliate" href="/master-data/companies" canAdd={canAddLists} />
+                )}
               </label>
               <label className="project-wide">
                 Remarks
