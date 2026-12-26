@@ -86,6 +86,58 @@ test("a template shows its versions and section tree", async ({ page }) => {
   await expect(page.getByLabel("Safety is mandatory")).not.toBeChecked();
 });
 
+test("the section tree searches, folds and shows each number once", async ({ page }) => {
+  await mockApi(page);
+  const numbered = [
+    { ...sections[0], id: "n1", parent_id: null, level: 1, number: "1", title: "1\tIntroduction", is_mandatory: false },
+    { ...sections[0], id: "n2", parent_id: "n1", level: 2, number: "1.1", title: "1.1\tPurpose", is_mandatory: true },
+    { ...sections[0], id: "n3", parent_id: null, level: 1, number: "2", title: "2\tSafety", is_mandatory: false },
+  ];
+  await page.route("**/api/v1/template-versions/v1", (route) => route.fulfill({ json: { ...version, template, sections: numbered } }));
+  await page.goto("/admin/templates/t1");
+  const rows = page.getByRole("list", { name: "Sections" }).getByRole("listitem");
+  await expect(rows).toHaveCount(3);
+  await expect(rows.first().locator(".tpl-title")).toHaveText(/^1Introduction/);
+  await page.getByRole("button", { name: "Close Introduction" }).click();
+  await expect(rows).toHaveCount(2);
+  await page.getByLabel("Search sections").fill("1.1 pur");
+  await expect(rows).toHaveCount(1);
+  await page.getByLabel("Search sections").fill("");
+  await page.getByLabel("Only mandatory (1)").check();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("Purpose");
+});
+
+test("a refused upload says why inside the window", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/v1/templates/t1/versions", (route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({ status: 409, json: { detail: "This template already has a version Rev 4. Give this one another label." } })
+      : route.fallback(),
+  );
+  await page.goto("/admin/templates/t1");
+  await page.getByRole("button", { name: "＋ Upload version" }).click();
+  await page.getByLabel("Word file (.docx)").setInputFiles({ name: "a.docx", mimeType: "application/octet-stream", buffer: Buffer.from("PK") });
+  await page.getByLabel("Version label").fill("rev 4");
+  await page.getByRole("button", { name: "Upload version", exact: true }).click();
+  await expect(page.getByRole("dialog").getByRole("alert")).toContainText("already has a version Rev 4");
+});
+
+test("the template list filters by source and searches", async ({ page }) => {
+  await mockApi(page);
+  const later = { ...template, id: "t2", source: "YMA", name: "Loop Check", latest_version: { ...version, effective_date: "2099-01-01" } };
+  await page.route("**/api/v1/templates", (route) => route.fulfill({ json: [template, later] }));
+  await page.goto("/admin/templates");
+  const rows = page.getByRole("table", { name: "Source templates" }).getByRole("row");
+  await expect(rows).toHaveCount(3);
+  await page.getByRole("button", { name: /^YMA/ }).click();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(1)).toContainText("Not in effect yet");
+  await page.getByRole("button", { name: /^All/ }).click();
+  await page.getByLabel("Search templates").fill("datasheet");
+  await expect(rows).toHaveCount(2);
+});
+
 test("uploading a version shows the engine's warnings", async ({ page }) => {
   const calls = await mockApi(page);
   await page.goto("/admin/templates/t1");
@@ -94,14 +146,14 @@ test("uploading a version shows the engine's warnings", async ({ page }) => {
   await page.getByLabel("Version label").fill("Rev 5");
   await page.getByRole("button", { name: "Upload version", exact: true }).click();
   await expect(page.getByText("No headings were found")).toBeVisible();
-  await expect(page.getByText("Version Rev 5 was split into 1 sections.")).toBeVisible();
+  await expect(page.getByText("Version Rev 5 was split into 1 section.")).toBeVisible();
   expect(calls.some((call) => call.method === "POST" && call.path === "/templates/t1/versions")).toBe(true);
 });
 
 test("a version opens in the read-only ONLYOFFICE viewer", async ({ page }) => {
   await mockApi(page);
   await page.goto("/admin/templates/t1");
-  await page.getByRole("button", { name: "Preview" }).first().click();
+  await page.getByRole("button", { name: "Preview", exact: true }).first().click();
   const viewer = page.getByRole("dialog", { name: /Preview of/ });
   await expect(viewer).toContainText("Viewer: Instrument Datasheet Rev 4.docx");
   await expect(viewer.getByRole("link", { name: "Download" })).toHaveAttribute("href", "/files/x.docx");

@@ -14,7 +14,9 @@ import {
 } from "../../lib/api/templates";
 import { useAuth } from "../../lib/auth/session";
 import { ConfirmDialog, PageFrame } from "../admin/page-frame";
-import { dateText } from "../projects/projects-list";
+import { DataTable, type Column } from "../data-table";
+import { dayText } from "../documents/doc-ui";
+import { inEffect } from "./template-detail";
 
 const sourceHelp: Record<TemplateSource, string> = {
   GES: "Global Engineering Standard",
@@ -96,8 +98,134 @@ export function TemplatesAdmin() {
     .filter((row) => !source || row.source === source)
     .sort((a, b) => a.source.localeCompare(b.source) || a.name.localeCompare(b.name));
 
+  const columns: Column<Template>[] = [
+    {
+      key: "name",
+      label: "Template",
+      required: true,
+      sortValue: (row) => row.name,
+      searchText: (row) => `${row.name} ${row.source} ${row.latest_version?.version_label ?? ""}`,
+      render: (row) => (
+        <>
+          <a className="projects-name" href={`/admin/templates/${row.id}`}>
+            {row.name}
+          </a>
+          <small>
+            {row.version_count} {row.version_count === 1 ? "version" : "versions"}
+          </small>
+        </>
+      ),
+    },
+    {
+      key: "source",
+      label: "Source",
+      sortValue: (row) => row.source,
+      render: (row) => <span title={sourceHelp[row.source]}>{row.source}</span>,
+    },
+    {
+      key: "latest",
+      label: "Latest version",
+      sortValue: (row) => row.latest_version?.version_label,
+      render: (row) =>
+        row.latest_version ? row.latest_version.version_label : <span className="admin-muted">No file yet</span>,
+    },
+    {
+      key: "effective",
+      label: "Effective date",
+      firstOrder: "desc",
+      sortValue: (row) => row.latest_version?.effective_date,
+      render: (row) =>
+        row.latest_version ? (
+          <>
+            {dayText(row.latest_version.effective_date)}
+            {!inEffect(row.latest_version) && <small>Not in effect yet</small>}
+          </>
+        ) : (
+          "—"
+        ),
+    },
+    {
+      key: "sections",
+      label: "Sections",
+      firstOrder: "desc",
+      sortValue: (row) => row.latest_version?.section_count,
+      render: (row) => row.latest_version?.section_count ?? "—",
+    },
+    {
+      key: "note",
+      label: "Change note",
+      defaultHidden: true,
+      render: (row) => row.latest_version?.change_note || "—",
+    },
+    {
+      key: "uploaded",
+      label: "Uploaded",
+      defaultHidden: true,
+      firstOrder: "desc",
+      sortValue: (row) => row.latest_version?.uploaded_at,
+      render: (row) =>
+        row.latest_version ? (
+          <>
+            {dayText(row.latest_version.uploaded_at)}
+            <small>{row.latest_version.uploaded_by}</small>
+          </>
+        ) : (
+          "—"
+        ),
+    },
+    {
+      key: "status",
+      label: "Status",
+      sortValue: (row) => (row.is_active ? "Active" : "Deactivated"),
+      render: (row) => (
+        <span className={`admin-status admin-status-${row.is_active ? "active" : "inactive"}`}>
+          {row.is_active ? "Active" : "Deactivated"}
+        </span>
+      ),
+    },
+    {
+      key: "actions",
+      label: "Actions",
+      required: true,
+      srOnlyLabel: true,
+      className: "admin-actions-cell",
+      render: (row) => (
+        <div className="admin-row-actions">
+          <a className="button secondary" href={`/admin/templates/${row.id}`}>
+            Open
+          </a>
+          {can("templates", "edit") && (
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                setFormError("");
+                setDraft({ id: row.id, source: row.source, name: row.name, is_active: row.is_active });
+              }}
+            >
+              Edit
+            </button>
+          )}
+          {can("templates", "delete") && (
+            <button
+              type="button"
+              className="danger-link"
+              onClick={() => {
+                setDeleteError("");
+                setToDelete(row);
+              }}
+            >
+              Delete
+            </button>
+          )}
+        </div>
+      ),
+    },
+  ];
+
   return (
     <PageFrame
+      wide
       back={{ href: "/dashboard", label: "Home" }}
       eyebrow="DOCUMENT SETUP"
       title="Source templates"
@@ -117,19 +245,6 @@ export function TemplatesAdmin() {
         ) : undefined
       }
     >
-      <div className="admin-filters" role="group" aria-label="Source">
-        {(["", ...templateSources] as (TemplateSource | "")[]).map((value) => (
-          <button
-            key={value || "all"}
-            type="button"
-            aria-pressed={source === value}
-            onClick={() => setSource(value)}
-          >
-            {value || "All"}{" "}
-            <span>{(rows ?? []).filter((row) => !value || row.source === value).length}</span>
-          </button>
-        ))}
-      </div>
       {error && (
         <p className="admin-notice admin-notice-error" role="alert">
           {error}
@@ -143,90 +258,38 @@ export function TemplatesAdmin() {
       {!rows && !error && <p className="admin-muted">Loading templates…</p>}
       {rows && (
         <section className="admin-card" aria-label="Templates">
-          {visible.length === 0 ? (
-            <p className="admin-muted">No templates yet.</p>
-          ) : (
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th scope="col">Template</th>
-                  <th scope="col">Source</th>
-                  <th scope="col">Latest version</th>
-                  <th scope="col">Sections</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">
-                    <span className="sr-only">Actions</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {visible.map((row) => (
-                  <tr key={row.id}>
-                    <td>
-                      <a className="projects-name" href={`/admin/templates/${row.id}`}>
-                        {row.name}
-                      </a>
-                      <small>
-                        {row.version_count} {row.version_count === 1 ? "version" : "versions"}
-                      </small>
-                    </td>
-                    <td title={sourceHelp[row.source]}>
-                      <span className="admin-role">{row.source}</span>
-                    </td>
-                    <td>
-                      {row.latest_version ? (
-                        <>
-                          {row.latest_version.version_label}
-                          <small>effective {dateText(row.latest_version.effective_date)}</small>
-                        </>
-                      ) : (
-                        <span className="admin-muted">No file yet</span>
-                      )}
-                    </td>
-                    <td>{row.latest_version?.section_count ?? "—"}</td>
-                    <td>
-                      <span
-                        className={`admin-status admin-status-${row.is_active ? "active" : "inactive"}`}
-                      >
-                        {row.is_active ? "Active" : "Deactivated"}
-                      </span>
-                    </td>
-                    <td className="admin-actions-cell">
-                      <div className="admin-row-actions">
-                        <a className="button secondary" href={`/admin/templates/${row.id}`}>
-                          Open
-                        </a>
-                        {can("templates", "edit") && (
-                          <button
-                            type="button"
-                            className="secondary"
-                            onClick={() => {
-                              setFormError("");
-                              setDraft({ id: row.id, source: row.source, name: row.name, is_active: row.is_active });
-                            }}
-                          >
-                            Edit
-                          </button>
-                        )}
-                        {can("templates", "delete") && (
-                          <button
-                            type="button"
-                            className="danger-link"
-                            onClick={() => {
-                              setDeleteError("");
-                              setToDelete(row);
-                            }}
-                          >
-                            Delete
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
+          <DataTable
+            id="templates"
+            label="Source templates"
+            columns={columns}
+            rows={visible}
+            rowKey={(row) => row.id}
+            emptyText={
+              source
+                ? `No ${source} template yet.`
+                : can("templates", "create")
+                  ? "No templates yet. Add the first one, then upload its Word file."
+                  : "No templates yet."
+            }
+            searchLabel="Search templates"
+            searchPlaceholder="Search by name, source or version"
+            toolbar={
+              <div className="admin-filters" role="group" aria-label="Source">
+                {(["", ...templateSources] as (TemplateSource | "")[]).map((value) => (
+                  <button
+                    key={value || "all"}
+                    type="button"
+                    aria-pressed={source === value}
+                    title={value ? sourceHelp[value] : undefined}
+                    onClick={() => setSource(value)}
+                  >
+                    {value || "All"}{" "}
+                    <span>{rows.filter((row) => !value || row.source === value).length}</span>
+                  </button>
                 ))}
-              </tbody>
-            </table>
-          )}
+              </div>
+            }
+          />
         </section>
       )}
 

@@ -3010,3 +3010,166 @@ a.dash-tile:hover {
     grid-template-columns: 1fr;
   }
 }
+
+/* Source templates */
+.tpl-grid {
+  grid-template-columns: minmax(300px, 380px) minmax(0, 1fr);
+}
+.tpl-grid > .admin-card {
+  min-width: 0;
+}
+.tpl-versions li {
+  min-width: 0;
+}
+.admin-page button.tpl-version-pick {
+  gap: 4px;
+  height: auto;
+  width: 100%;
+  font-weight: 400;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.tpl-version-pick small {
+  font-size: 12.5px;
+}
+.tpl-version-name {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  font-size: 15px;
+}
+.tpl-version-name em {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #fff4d6;
+  color: #8a5a00;
+  font-size: 11.5px;
+  font-style: normal;
+  font-weight: 600;
+}
+.tpl-version-name .tpl-now {
+  background: #ecf7f0;
+  color: #146c43;
+}
+.tpl-note {
+  color: #34465a;
+  font-size: 13.5px;
+  white-space: pre-line;
+}
+.tpl-versions .admin-row-actions {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+.tpl-versions .admin-row-actions button {
+  padding: 4px 10px;
+  font-size: 12.5px;
+}
+.tpl-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  margin: 10px 0;
+}
+.admin-page .tpl-tools input[type="search"] {
+  flex: 1 1 200px;
+  max-width: 320px;
+  height: 36px;
+}
+.admin-page .tpl-tools .admin-check,
+.admin-page .tpl-grid .tpl-actions .admin-check {
+  margin: 0;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.admin-page .admin-check input[type="checkbox"] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.admin-page button.tpl-fold-all {
+  margin-left: auto;
+  padding: 4px 6px;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: #0b4a94;
+  font-size: 13px;
+  font-weight: 600;
+}
+.tpl-grid .tpl-tree li {
+  gap: 6px;
+  min-height: 40px;
+  padding-top: 3px;
+  padding-bottom: 3px;
+}
+.tpl-grid .tpl-tree li:hover {
+  background: #f7faff;
+}
+.tpl-grid .tpl-tree .tpl-chapter .tpl-title {
+  font-weight: 600;
+}
+.tpl-grid .tpl-tree .tpl-title {
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.tpl-grid .tpl-tree .tpl-title b {
+  flex: none;
+  min-width: 34px;
+}
+.tpl-grid .tpl-tree .tpl-title em {
+  flex: none;
+  font-weight: 500;
+}
+.admin-page .tpl-grid .tpl-tree .tpl-fold {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  box-shadow: none;
+  color: #4d6178;
+  font-size: 13px;
+  line-height: 1;
+}
+.admin-page .tpl-grid .tpl-tree button.tpl-fold:hover {
+  background: #e8f0fa;
+}
+.tpl-wait {
+  margin: 14px 0 0;
+}
+.admin-notice.tpl-warnings {
+  background: #fff8e6;
+  color: #6b4700;
+}
+.admin-dialog input[type="file"] {
+  height: auto;
+  padding: 8px 10px;
+}
+.admin-dialog input[type="file"]::file-selector-button {
+  margin-right: 12px;
+  padding: 5px 12px;
+  border: 1px solid #c9d6e4;
+  border-radius: 7px;
+  background: #f3f7fc;
+  color: #0b4a94;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.admin-page .admin-row-actions .button {
+  padding: 6px 12px;
+  font-size: 13px;
+  line-height: normal;
+}
+@media (max-width: 1100px) {
+  .tpl-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
