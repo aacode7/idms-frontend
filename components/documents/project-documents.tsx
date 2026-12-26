@@ -23,7 +23,8 @@ import { closedReason, type Project } from "../../lib/api/projects";
 import { listMembers, type ProjectMember } from "../../lib/api/team";
 import { useAuth } from "../../lib/auth/session";
 import { ConfirmDialog } from "../admin/page-frame";
-import { dayText, Dialog, DueText, StagePill, timeText } from "./doc-ui";
+import { DataTable, type Column } from "../data-table";
+import { dateText, dayText, Dialog, DueText, StagePill, timeText } from "./doc-ui";
 
 type Panel = "add" | "mappings" | "import" | "dates" | "editor" | null;
 
@@ -101,6 +102,195 @@ export function ProjectDocuments({ project }: { project: Project }) {
   }
 
   const allSelected = Boolean(rows?.length) && selected.length === rows?.length;
+  const emptyText =
+    filters.status || filters.scope_id || filters.assigned_to_id || filters.overdue
+      ? "No document matches these filters."
+      : canCreate
+        ? "No documents yet. Add one, use a mapping, or import a list from Excel."
+        : "No documents yet. The Project Manager adds them.";
+  // The filters choose documents; "all revisions" shows every revision of those.
+  const shownRevisions = revisions?.filter((item) => rows?.some((row) => row.id === item.document_id));
+
+  /** The columns of FRS 3.6 and 3.7, with who sent a document and its last update. */
+  const columns: Column<DocumentRow>[] = [
+    ...(canEdit
+      ? [
+          {
+            key: "select",
+            label: "Select",
+            required: true,
+            srOnlyLabel: true,
+            className: "doc-select",
+            render: (row: DocumentRow) => (
+              <input
+                type="checkbox"
+                aria-label={`Select ${row.name}`}
+                checked={selected.includes(row.id)}
+                onChange={(event) =>
+                  setSelected(event.target.checked ? [...selected, row.id] : selected.filter((id) => id !== row.id))
+                }
+              />
+            ),
+          },
+        ]
+      : []),
+    {
+      key: "name",
+      label: "Document",
+      required: true,
+      className: "doc-name",
+      sortValue: (row) => row.name,
+      render: (row) => (
+        <>
+          <a className="projects-name" href={`/documents/${row.id}`}>
+            {row.name}
+          </a>
+          <small className="loc-muted">{row.scope ?? "No scope"}</small>
+          {row.needs_numbers && <span className="doc-needs">Numbers needed</span>}
+        </>
+      ),
+    },
+    { key: "scope", label: "Scope", defaultHidden: true, sortValue: (row) => row.scope, render: (row) => row.scope ?? "—" },
+    {
+      key: "numbers",
+      label: "Numbers",
+      defaultHidden: true,
+      sortValue: (row) => row.yokogawa_number,
+      render: (row) =>
+        row.needs_numbers ? (
+          <span className="doc-needs">Numbers needed</span>
+        ) : (
+          <>
+            {row.yokogawa_number}
+            <small className="loc-muted">{row.purchaser_number}</small>
+          </>
+        ),
+    },
+    { key: "revision", label: "Rev", render: (row) => row.revision ?? "—" },
+    { key: "stage", label: "Stage", sortValue: (row) => row.workflow_stage ?? row.status, render: (row) => <StagePill row={row} /> },
+    {
+      key: "assigned_to",
+      label: "With",
+      sortValue: (row) => row.assigned_to,
+      render: (row) => (
+        <>
+          {row.assigned_to ?? "—"}
+          {row.assigned_to && row.assigned_from && <small className="loc-muted">Sent by {row.assigned_from}</small>}
+        </>
+      ),
+    },
+    { key: "assigned_from", label: "Sent by", defaultHidden: true, sortValue: (row) => row.assigned_from, render: (row) => row.assigned_from ?? "—" },
+    { key: "editor", label: "Editor", defaultHidden: true, sortValue: (row) => row.editor, render: (row) => row.editor ?? "—" },
+    { key: "due_at", label: "Due", sortValue: (row) => row.due_at, render: (row) => <DueText row={row} /> },
+    {
+      key: "planned",
+      label: "Planned",
+      sortValue: (row) => row.planned_submission_date,
+      render: (row) => dayText(row.planned_submission_date),
+    },
+    {
+      key: "updated_at",
+      label: "Updated",
+      firstOrder: "desc",
+      sortValue: (row) => row.updated_at,
+      render: (row) => <span title={timeText(row.updated_at)}>{dateText(row.updated_at)}</span>,
+    },
+    {
+      key: "actions",
+      label: "Actions",
+      required: true,
+      srOnlyLabel: true,
+      className: "admin-actions-cell",
+      render: (row) => (
+        <div className="admin-row-actions">
+          <a className="button secondary projects-open" href={`/documents/${row.id}`} aria-label={`Open ${row.name}`}>
+            Open
+          </a>
+          {canDelete && row.status !== "finalized" && (
+            <button
+              type="button"
+              className="danger-link"
+              onClick={() => {
+                setDeleteError("");
+                setToDelete(row);
+              }}
+            >
+              Delete
+            </button>
+          )}
+        </div>
+      ),
+    },
+  ];
+
+  const toolbar = (
+    <div className="loc-toolbar projects-toolbar doc-filters">
+      <select
+        aria-label="Document status"
+        value={filters.status ?? ""}
+        onChange={(event) => setFilters({ ...filters, status: event.target.value as DocumentStatus | "" })}
+      >
+        <option value="">All statuses</option>
+        {(Object.keys(statusLabels) as DocumentStatus[]).map((status) => (
+          <option key={status} value={status}>
+            {statusLabels[status]}
+          </option>
+        ))}
+      </select>
+      <select
+        aria-label="Scope"
+        value={filters.scope_id ?? ""}
+        onChange={(event) => setFilters({ ...filters, scope_id: event.target.value })}
+      >
+        <option value="">All scopes</option>
+        {scopes.map((scope) => (
+          <option key={scope.id} value={scope.id}>
+            {scope.name}
+          </option>
+        ))}
+      </select>
+      <select
+        aria-label="Assigned to"
+        value={filters.assigned_to_id ?? ""}
+        onChange={(event) => setFilters({ ...filters, assigned_to_id: event.target.value })}
+      >
+        <option value="">Anyone</option>
+        {members.map((member) => (
+          <option key={member.user_id} value={member.user_id}>
+            {member.name}
+          </option>
+        ))}
+      </select>
+      <label className="admin-check">
+        <input
+          type="checkbox"
+          checked={Boolean(filters.overdue)}
+          onChange={(event) => setFilters({ ...filters, overdue: event.target.checked || undefined })}
+        />
+        Overdue only
+      </label>
+      <label className="admin-check">
+        <input type="checkbox" checked={latestOnly} onChange={(event) => setLatestOnly(event.target.checked)} />
+        Latest revisions only
+      </label>
+      {canEdit && latestOnly && Boolean(rows?.length) && (
+        <label className="admin-check">
+          <input
+            type="checkbox"
+            aria-label="Select all documents"
+            checked={allSelected}
+            onChange={(event) => setSelected(event.target.checked ? (rows ?? []).map((row) => row.id) : [])}
+          />
+          Select all
+        </label>
+      )}
+      {canEdit && selected.length > 0 && (
+        <button type="button" className="secondary" onClick={() => setPanel("dates")}>
+          Set planned date ({selected.length})
+        </button>
+      )}
+    </div>
+  );
 
   return (
     <section className="admin-card project-wide" aria-labelledby="documents-title">
@@ -124,62 +314,6 @@ export function ProjectDocuments({ project }: { project: Project }) {
         )}
       </div>
 
-      <div className="loc-toolbar projects-toolbar">
-        <select
-          aria-label="Document status"
-          value={filters.status ?? ""}
-          onChange={(event) => setFilters({ ...filters, status: event.target.value as DocumentStatus | "" })}
-        >
-          <option value="">All statuses</option>
-          {(Object.keys(statusLabels) as DocumentStatus[]).map((status) => (
-            <option key={status} value={status}>
-              {statusLabels[status]}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="Scope"
-          value={filters.scope_id ?? ""}
-          onChange={(event) => setFilters({ ...filters, scope_id: event.target.value })}
-        >
-          <option value="">All scopes</option>
-          {scopes.map((scope) => (
-            <option key={scope.id} value={scope.id}>
-              {scope.name}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="Assigned to"
-          value={filters.assigned_to_id ?? ""}
-          onChange={(event) => setFilters({ ...filters, assigned_to_id: event.target.value })}
-        >
-          <option value="">Anyone</option>
-          {members.map((member) => (
-            <option key={member.user_id} value={member.user_id}>
-              {member.name}
-            </option>
-          ))}
-        </select>
-        <label className="admin-check">
-          <input
-            type="checkbox"
-            checked={Boolean(filters.overdue)}
-            onChange={(event) => setFilters({ ...filters, overdue: event.target.checked || undefined })}
-          />
-          Overdue only
-        </label>
-        <label className="admin-check">
-          <input type="checkbox" checked={latestOnly} onChange={(event) => setLatestOnly(event.target.checked)} />
-          Latest revisions only
-        </label>
-        {canEdit && selected.length > 0 && (
-          <button type="button" className="secondary" onClick={() => setPanel("dates")}>
-            Set planned date ({selected.length})
-          </button>
-        )}
-      </div>
-
       {error && (
         <p className="admin-notice admin-notice-error" role="alert">
           {error}
@@ -192,117 +326,27 @@ export function ProjectDocuments({ project }: { project: Project }) {
       )}
       {!rows && <p className="admin-muted">Loading documents…</p>}
 
-      {rows && latestOnly && rows.length === 0 && (
-        <p className="loc-empty">
-          {filters.status || filters.scope_id || filters.assigned_to_id || filters.overdue
-            ? "No document matches these filters."
-            : "No documents yet."}
-        </p>
+      {rows && latestOnly && (
+        <DataTable
+          id="project-documents"
+          label="Documents"
+          tableClassName="loc-table projects-table doc-table"
+          columns={columns}
+          rows={rows}
+          rowKey={(row) => row.id}
+          rowClassName={(row) => (row.overdue ? "doc-row-overdue" : undefined)}
+          emptyText={error ? "" : emptyText}
+          toolbar={toolbar}
+        />
       )}
-
-      {rows && latestOnly && rows.length > 0 && (
-        <div className="projects-table-wrap">
-          <table className="loc-table projects-table doc-table">
-            <thead>
-              <tr>
-                {canEdit && (
-                  <th scope="col">
-                    <input
-                      type="checkbox"
-                      aria-label="Select all documents"
-                      checked={allSelected}
-                      onChange={(event) => setSelected(event.target.checked ? rows.map((row) => row.id) : [])}
-                    />
-                  </th>
-                )}
-                <th scope="col">Document</th>
-                <th scope="col">Numbers</th>
-                <th scope="col">Rev</th>
-                <th scope="col">Stage</th>
-                <th scope="col">With</th>
-                <th scope="col">Due</th>
-                <th scope="col">Planned submission</th>
-                {canDelete && (
-                  <th scope="col">
-                    <span className="sr-only">Actions</span>
-                  </th>
-                )}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.id} className={row.overdue ? "doc-row-overdue" : undefined}>
-                  {canEdit && (
-                    <td>
-                      <input
-                        type="checkbox"
-                        aria-label={`Select ${row.name}`}
-                        checked={selected.includes(row.id)}
-                        onChange={(event) =>
-                          setSelected(
-                            event.target.checked ? [...selected, row.id] : selected.filter((id) => id !== row.id),
-                          )
-                        }
-                      />
-                    </td>
-                  )}
-                  <td>
-                    <a className="projects-name" href={`/documents/${row.id}`}>
-                      {row.name}
-                    </a>
-                    <small className="loc-muted">{row.scope ?? "No scope"}</small>
-                  </td>
-                  <td>
-                    {row.needs_numbers ? (
-                      <span className="doc-needs">Numbers needed</span>
-                    ) : (
-                      <>
-                        {row.yokogawa_number}
-                        <small className="loc-muted">{row.purchaser_number}</small>
-                      </>
-                    )}
-                  </td>
-                  <td>{row.revision ?? "—"}</td>
-                  <td>
-                    <StagePill row={row} />
-                  </td>
-                  <td>
-                    {row.assigned_to ?? "—"}
-                    {row.editor && row.editor !== row.assigned_to && (
-                      <small className="loc-muted">Editor: {row.editor}</small>
-                    )}
-                  </td>
-                  <td>
-                    <DueText row={row} />
-                  </td>
-                  <td>{dayText(row.planned_submission_date)}</td>
-                  {canDelete && (
-                    <td className="admin-actions-cell">
-                      {row.status !== "finalized" && (
-                        <button
-                          type="button"
-                          className="danger-link"
-                          onClick={() => {
-                            setDeleteError("");
-                            setToDelete(row);
-                          }}
-                        >
-                          Delete
-                        </button>
-                      )}
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      {!latestOnly && toolbar}
 
       {!latestOnly && (
         <div className="projects-table-wrap">
-          {!revisions ? (
+          {!shownRevisions ? (
             <p className="admin-muted">Loading revisions…</p>
+          ) : shownRevisions.length === 0 ? (
+            <p className="admin-muted">{emptyText}</p>
           ) : (
             <table className="loc-table projects-table">
               <thead>
@@ -314,7 +358,7 @@ export function ProjectDocuments({ project }: { project: Project }) {
                 </tr>
               </thead>
               <tbody>
-                {revisions.map((row) => (
+                {shownRevisions.map((row) => (
                   <tr key={row.revision_id}>
                     <td>
                       <a className="projects-name" href={`/documents/${row.document_id}`}>
@@ -370,7 +414,7 @@ export function ProjectDocuments({ project }: { project: Project }) {
           scopes={scopes}
           editors={editors}
           onClose={() => setPanel(null)}
-          onDone={(count) => done(`${count} ${count === 1 ? "document" : "documents"} now have that Editor.`)}
+          onDone={(count) => done(count === 0 ? "No unfinished document has that scope, so nothing changed." : `The Editor of ${count} ${count === 1 ? "document" : "documents"} was set.`)}
         />
       )}
       {toDelete && (
@@ -487,7 +531,7 @@ function AddDocument({
         }}
       >
         <div className="admin-form">
-          <label htmlFor="doc-name">Document name</label>
+          <label htmlFor="doc-name" className="field-required">Document name</label>
           <input id="doc-name" value={name} onChange={(event) => setName(event.target.value)} maxLength={300} required autoFocus />
           <label htmlFor="doc-mapping">Start from a mapping</label>
           <select
@@ -776,7 +820,7 @@ function PlannedDates({
   const [date, setDate] = useState("");
   const { busy, error, run } = useSubmit();
   return (
-    <Dialog title={`Planned submission date for ${documentIds.length} documents`} onClose={onClose}>
+    <Dialog title={`Planned submission date for ${documentIds.length} ${documentIds.length === 1 ? "document" : "documents"}`} onClose={onClose}>
       <form
         onSubmit={(event: FormEvent) => {
           event.preventDefault();

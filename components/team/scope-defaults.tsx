@@ -46,7 +46,8 @@ export function ScopeDefaults({
         setScopes(scopeList);
       })
       .catch((failure) => setError(errorText(failure, "Scope defaults could not be loaded.")));
-  }, [projectId]);
+    // A person who leaves the team or changes role is no longer a default.
+  }, [projectId, members]);
 
   const active = members.filter((member) => member.is_active);
   const choices = (slot: Slot) =>
@@ -65,6 +66,10 @@ export function ScopeDefaults({
   async function save(event: FormEvent) {
     event.preventDefault();
     if (!scopeId) return;
+    if (!people.editor && !people.reviewer && !people.approver) {
+      setError("Choose at least one person for this scope.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {

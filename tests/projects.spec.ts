@@ -96,7 +96,7 @@ test("the project list sorts, keeps the chosen columns and exports what is filte
   const names = table.locator(".projects-name");
   await expect(names).toHaveText([/^Habshan Upgrade/, /^Ruwais Expansion/]);
   // The row buttons are on screen without scrolling the table sideways.
-  await expect(page.getByRole("button", { name: "Delete" }).first()).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("button", { name: "More actions for Habshan Upgrade" })).toBeInViewport({ ratio: 1 });
   await table.getByRole("button", { name: "Project" }).click();
   await table.getByRole("button", { name: "Project" }).click();
   await expect(names).toHaveText([/^Ruwais Expansion/, /^Habshan Upgrade/]);
@@ -225,4 +225,52 @@ test("people who only view projects see no project actions", async ({ page }) =>
   await expect(page.getByRole("row", { name: /Habshan/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "＋ New project" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Archive" })).toHaveCount(0);
+});
+
+test("a project row opens the project and keeps the other actions in a menu", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/dashboard");
+  await expect(page.getByRole("link", { name: "Open Habshan Upgrade" })).toHaveAttribute("href", "/projects/p1");
+  // A project on hold is read-only, so it has no Edit button.
+  await expect(page.getByRole("row", { name: /Ruwais/ }).getByRole("button", { name: "Edit" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Delete…" })).toHaveCount(0);
+  await page.getByRole("button", { name: "More actions for Ruwais Expansion" }).click();
+  await expect(page.getByRole("button", { name: "Delete…" })).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Delete…" })).toHaveCount(0);
+  await page.getByRole("button", { name: "More actions for Ruwais Expansion" }).click();
+  await page.getByRole("button", { name: "Clone" }).click();
+  await expect(page.getByRole("dialog", { name: "Clone Ruwais Expansion" })).toBeVisible();
+});
+
+test("the project form lies over the top bar and keeps its buttons on screen", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 640 });
+  await mockApi(page);
+  await page.goto("/dashboard");
+  await page.getByRole("button", { name: "＋ New project" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("heading", { name: "New project" })).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByRole("button", { name: "Create project" })).toBeInViewport({ ratio: 1 });
+  // Nothing of the window is behind the top bar.
+  const box = (await dialog.boundingBox())!;
+  expect(await dialog.evaluate((node, [x, y]) => node.contains(document.elementFromPoint(x, y)), [box.x + box.width / 2, box.y + 4])).toBe(true);
+  await expect(dialog.getByRole("radio", { name: /Own cover sheet/ })).toBeDisabled();
+  await expect(dialog.getByText("None uploaded yet.")).toBeAttached();
+  await dialog.getByLabel("Yokogawa affiliate").selectOption("c1");
+  await expect(dialog.getByLabel("Affiliate location")).toHaveValue("Not set in Master data");
+});
+
+test("a checkbox takes only clicks on itself and its words", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/dashboard");
+  await page.getByRole("button", { name: "＋ New project" }).click();
+  const box = page.getByRole("checkbox", { name: "Replace sections" });
+  await box.scrollIntoViewIfNeeded();
+  await expect(box).toBeChecked();
+  const label = (await page.locator("label", { hasText: "Replace sections" }).boundingBox())!;
+  await page.mouse.click(label.x + label.width + 40, label.y + label.height / 2);
+  await expect(box).toBeChecked();
+  await page.getByText("Replace sections").click();
+  await expect(box).not.toBeChecked();
+  expect(await box.evaluate((node) => getComputedStyle(node).boxShadow)).toBe("none");
 });

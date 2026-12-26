@@ -5,6 +5,7 @@ import { errorText } from "../../lib/api/client";
 import { listCustomerTypes, type SimpleEntry } from "../../lib/api/master-data";
 import {
   archiveProject,
+  closedReason,
   deleteProject,
   exportProjectsUrl,
   listProjects,
@@ -17,6 +18,7 @@ import {
 import { useAuth } from "../../lib/auth/session";
 import { ConfirmDialog } from "../admin/page-frame";
 import { DataTable, type Column } from "../data-table";
+import { RowMenu } from "../row-menu";
 import { CloneDialog } from "./project-dialogs";
 import { ProjectForm } from "./project-form";
 
@@ -60,6 +62,7 @@ const dateColumn = (
   key,
   label,
   defaultHidden,
+  className: "projects-date",
   firstOrder: "desc",
   sortValue: (project) => project[key],
   render: (project) => dateText(project[key]),
@@ -180,6 +183,7 @@ export function ProjectsList() {
           value={search}
           onChange={(event) => setSearch(event.target.value)}
           placeholder="Search by name or number…"
+          title="Finds project names and numbers, customers and PO numbers"
         />
       </label>
       <select
@@ -277,21 +281,25 @@ export function ProjectsList() {
         const canEdit = can("projects", "edit", project.id);
         const canDelete = can("projects", "delete", project.id);
         return (
-              <div className="admin-row-actions">
-                {canEdit && (
-                  <button type="button" className="secondary" onClick={() => setEditing(project)}>
-                    Edit
-                  </button>
-                )}
+          <div className="admin-row-actions">
+            <a className="button secondary projects-open" href={`/projects/${project.id}`} aria-label={`Open ${project.name}`}>
+              Open
+            </a>
+            {canEdit && !closedReason(project) && (
+              <button type="button" className="secondary" onClick={() => setEditing(project)}>
+                Edit
+              </button>
+            )}
+            {(canCreate || canEdit || canDelete) && (
+              <RowMenu label={`More actions for ${project.name}`}>
                 {canCreate && (
-                  <button type="button" className="secondary" onClick={() => setCloning(project)}>
+                  <button type="button" onClick={() => setCloning(project)}>
                     Clone
                   </button>
                 )}
                 {canEdit && (
                   <button
                     type="button"
-                    className="secondary"
                     disabled={busyId === project.id}
                     onClick={() => void toggleArchive(project)}
                   >
@@ -301,22 +309,25 @@ export function ProjectsList() {
                 {canDelete && (
                   <button
                     type="button"
-                    className="danger-link"
+                    className="row-menu-danger"
                     onClick={() => {
                       setDeleteError("");
                       setToDelete(project);
                     }}
                   >
-                    Delete
+                    Delete…
                   </button>
                 )}
-              </div>
+              </RowMenu>
+            )}
+          </div>
         );
       },
     },
   ];
 
   return (
+    <>
     <section className="projects-card" aria-labelledby="projects-title">
       <div className="loc-head projects-head">
         <h2 id="projects-title">Projects</h2>
@@ -349,7 +360,7 @@ export function ProjectsList() {
         <DataTable
           id="projects"
           label="Projects"
-          tableClassName="loc-table projects-table"
+          tableClassName="loc-table projects-table projects-home"
           columns={columns}
           rows={projects}
           rowKey={(project) => project.id}
@@ -357,7 +368,9 @@ export function ProjectsList() {
           toolbar={toolbar}
         />
       )}
+    </section>
 
+      {/* Outside the card: the card is a layer below the top bar. */}
       {editing && (
         <ProjectForm
           project={editing === "new" ? null : editing}
@@ -399,6 +412,6 @@ export function ProjectsList() {
           </p>
         </ConfirmDialog>
       )}
-    </section>
+    </>
   );
 }

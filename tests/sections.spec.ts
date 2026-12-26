@@ -15,7 +15,7 @@ async function mockApi(page: Page, options: { canEdit?: boolean; lock?: { status
     section("f", 0, null, "Front matter"),
     section("a", 1, "1", "Introduction", { edit_count: 3, updated_by: "Ravi Kumar" }),
     section("b", 1, "2", "Scope of Supply", { locked_by_id: "u-other", locked_by: "Mia Chen", lock_expires_at: now }),
-    section("c", 2, "2.1", "Hardware"),
+    section("c", 2, "2.1", "2.1\tHardware"),
   ];
   await page.route("**/onlyoffice/web-apps/apps/api/documents/api.js", (route) =>
     route.fulfill({
@@ -155,4 +155,10 @@ test("a reader opens sections read-only without trying to lock", async ({ page }
   await page.goto("/documents/d1/sections/a");
   await expect(page.getByText("ONLYOFFICE view: Introduction.docx")).toBeVisible();
   expect(calls.some((call) => call.path === "/sections/a/lock")).toBe(false);
+});
+
+test("a heading with its own number shows the number once", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/documents/d1");
+  await expect(page.locator(".sec-title").last()).toHaveText("2.1Hardware");
 });

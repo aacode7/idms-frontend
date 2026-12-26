@@ -18,6 +18,10 @@ export function dayText(value: string | null | undefined) {
   });
 }
 
+/** The day of a moment in time; timeText adds the hour. */
+export const dateText = (value: string | null | undefined) =>
+  value ? new Date(value).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "—";
+
 export function timeText(value: string | null | undefined) {
   if (!value) return "—";
   return new Date(value).toLocaleString(undefined, {

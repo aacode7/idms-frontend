@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { errorText } from "../../lib/api/client";
 import type { DocumentRow } from "../../lib/api/documents";
 import {
@@ -15,9 +15,8 @@ import {
 } from "../../lib/api/workflow";
 import { useAuth } from "../../lib/auth/session";
 import { PageFrame } from "../admin/page-frame";
+import { DataTable, type Column, type SortState } from "../data-table";
 import { DueText, StagePill } from "../documents/doc-ui";
-
-type Column<T> = { label: string; cell: (row: T) => ReactNode };
 
 function useRows<T>(load: () => Promise<T[]>, deps: unknown[]) {
   const { mode } = useAuth();
@@ -39,18 +38,23 @@ function useRows<T>(load: () => Promise<T[]>, deps: unknown[]) {
   return { rows, error };
 }
 
+/** One waiting list as the shared table: every column sorts (FRS 3.8), and the columns can be chosen. */
 function WorkTable<T extends DocumentRow>({
+  id,
   rows,
   error,
   empty,
   columns,
   label,
+  sort,
 }: {
+  id: string;
   rows: T[] | null;
   error: string;
   empty: string;
   columns: Column<T>[];
   label: string;
+  sort: SortState;
 }) {
   if (error)
     return (
@@ -61,41 +65,44 @@ function WorkTable<T extends DocumentRow>({
   if (!rows) return <p className="admin-muted">Loading…</p>;
   if (!rows.length) return <p className="loc-empty">{empty}</p>;
   return (
-    <div className="loc-table-wrap">
-      <table className="loc-table projects-table work-table" aria-label={label}>
-        <thead>
-          <tr>
-            <th>Document</th>
-            {columns.map((column) => (
-              <th key={column.label}>{column.label}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.id} className={row.overdue ? "doc-row-overdue" : undefined}>
-              <td>
-                <a className="project-link" href={`/documents/${row.id}`}>
-                  {row.name}
-                </a>
-                <small className="project-sub">
-                  {row.project ?? ""}
-                  {row.revision ? ` · Rev ${row.revision}` : ""}
-                </small>
-              </td>
-              {columns.map((column) => (
-                <td key={column.label}>{column.cell(row)}</td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <DataTable
+      id={id}
+      label={label}
+      rows={rows}
+      rowKey={(row) => row.id}
+      emptyText={empty}
+      defaultSort={sort}
+      tableClassName="loc-table projects-table projects-home work-table"
+      rowClassName={(row) => (row.overdue ? "doc-row-overdue" : undefined)}
+      columns={[
+        {
+          key: "name",
+          label: "Document",
+          required: true,
+          sortValue: (row) => row.name,
+          render: (row) => (
+            <>
+              <a className="project-link" href={`/documents/${row.id}`}>
+                {row.name}
+              </a>
+              {row.revision && <small className="project-sub">Rev {row.revision}</small>}
+            </>
+          ),
+        },
+        { key: "project", label: "Project", sortValue: (row) => row.project, render: (row) => row.project ?? "—" },
+        ...columns,
+      ]}
+    />
   );
 }
 
-const stage: Column<DocumentRow> = { label: "Stage", cell: (row) => <StagePill row={row} /> };
-const due: Column<DocumentRow> = { label: "Due", cell: (row) => <DueText row={row} /> };
+const stage: Column<DocumentRow> = {
+  key: "stage",
+  label: "Stage",
+  sortValue: (row) => ["editing", "review", "approval", "approved"].indexOf(row.workflow_stage ?? ""),
+  render: (row) => <StagePill row={row} />,
+};
+const due: Column<DocumentRow> = { key: "due", label: "Due", sortValue: (row) => row.due_at, render: (row) => <DueText row={row} /> };
 const days = (value: number | null) => (value === null ? "—" : `${value} ${Math.abs(value) === 1 ? "day" : "days"}`);
 
 const tabs: { key: MyWorkTab; label: string; empty: string }[] = [
@@ -129,12 +136,14 @@ export function MyWork() {
           rows={rows}
           error={error}
           empty={current.empty}
+          id={`my-work-${tab}`}
           label={current.label}
+          sort={{ key: "due", order: "asc" }}
           columns={[
             stage,
             tab === "sent"
-              ? { label: "With", cell: (row) => row.assigned_to ?? "—" }
-              : { label: "From", cell: (row) => row.assigned_from ?? "—" },
+              ? { key: "with", label: "With", sortValue: (row) => row.assigned_to, render: (row) => row.assigned_to ?? "—" }
+              : { key: "from", label: "From", sortValue: (row) => row.assigned_from, render: (row) => row.assigned_from ?? "—" },
             due,
           ]}
         />
@@ -153,14 +162,18 @@ export function ReviewQueue() {
           rows={rows}
           error={error}
           empty="No documents are waiting for your review."
+          id="review-queue"
           label="Review queue"
+          sort={{ key: "due", order: "asc" }}
           columns={[
-            { label: "Editor", cell: (row) => row.editor ?? "—" },
-            { label: "Waiting", cell: (row) => days(row.age_days) },
+            { key: "editor", label: "Editor", sortValue: (row) => row.editor, render: (row) => row.editor ?? "—" },
+            { key: "waiting", label: "Waiting", firstOrder: "desc", sortValue: (row) => row.age_days, render: (row) => days(row.age_days) },
             due,
             {
+              key: "left",
               label: "Left",
-              cell: (row) =>
+              sortValue: (row) => row.days_remaining,
+              render: (row) =>
                 row.days_remaining === null ? "—" : row.days_remaining < 0 ? <span className="doc-overdue-text">{days(-row.days_remaining)} late</span> : days(row.days_remaining),
             },
           ]}
@@ -180,19 +193,24 @@ export function ApprovalQueue() {
           rows={rows}
           error={error}
           empty="No documents are waiting for your approval."
+          id="approval-queue"
           label="Approval queue"
+          sort={{ key: "waiting", order: "desc" }}
           columns={[
-            { label: "Reviewer", cell: (row) => row.reviewer ?? "—" },
+            { key: "reviewer", label: "Reviewer", sortValue: (row) => row.reviewer, render: (row) => row.reviewer ?? "—" },
             {
+              key: "comments",
               label: "Comments",
-              cell: (row) => (
+              firstOrder: "desc",
+              sortValue: (row) => row.open_comments,
+              render: (row) => (
                 <span>
                   <strong className={row.open_comments ? "doc-overdue-text" : undefined}>{row.open_comments} open</strong>
                   <span className="admin-muted"> · {row.closed_comments} closed</span>
                 </span>
               ),
             },
-            { label: "Waiting", cell: (row) => days(row.days_waiting) },
+            { key: "waiting", label: "Waiting", firstOrder: "desc", sortValue: (row) => row.days_waiting, render: (row) => days(row.days_waiting) },
             due,
           ]}
         />
@@ -227,11 +245,13 @@ export function PendingWorkflow() {
           rows={shown}
           error={error}
           empty="No documents are pending."
+          id="pending-workflow"
           label="Pending workflow"
+          sort={{ key: "in_stage", order: "desc" }}
           columns={[
             stage,
-            { label: "With", cell: (row) => row.assigned_to ?? "—" },
-            { label: "In stage", cell: (row) => days(row.days_in_stage) },
+            { key: "with", label: "With", sortValue: (row) => row.assigned_to, render: (row) => row.assigned_to ?? "—" },
+            { key: "in_stage", label: "In stage", firstOrder: "desc", sortValue: (row) => row.days_in_stage, render: (row) => days(row.days_in_stage) },
             due,
           ]}
         />

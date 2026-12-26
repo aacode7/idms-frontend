@@ -243,3 +243,50 @@ test("the activity tab lists what was recorded on the document", async ({ page }
   await expect(page.getByRole("table", { name: "Document activity" })).toContainText("Set numbers");
   await expect(page.getByRole("table", { name: "Document activity" })).toContainText("Yokogawa number: YK-1");
 });
+
+test("only the Editor marks a comment as addressed; the Reviewer closes it", async ({ page }) => {
+  await mockApi(page, "reviewer", "review");
+  await page.goto("/documents/d1");
+  await page.getByRole("tab", { name: "Comments" }).click();
+  await expect(page.getByRole("button", { name: "Close", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Mark addressed" })).toHaveCount(0);
+});
+
+test("the Editor cannot close the Reviewer's comment", async ({ page }) => {
+  await mockApi(page, "editor", "editing");
+  await page.goto("/documents/d1");
+  await page.getByRole("tab", { name: "Comments" }).click();
+  await expect(page.getByRole("button", { name: "Mark addressed" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Close", exact: true })).toHaveCount(0);
+});
+
+test("the review queue sorts by project, due date and age", async ({ page }) => {
+  await mockApi(page, "reviewer", "review");
+  const row = (id: string, name: string, project: string, due: string, age: number) => ({ ...documentRow(id, name, { ...stages.review, due_at: due }), project, age_days: age, days_remaining: 3 });
+  await page.route("**/api/v1/queues/review", (route) =>
+    route.fulfill({ contentType: "application/json", body: JSON.stringify([
+      row("d1", "First", "Zulu", "2027-01-01T00:00:00Z", 1), row("d2", "Second", "Alpha", "2027-01-09T00:00:00Z", 8), row("d3", "Third", "Mike", "2027-01-05T00:00:00Z", 4),
+    ]) }));
+  await page.goto("/queues/review");
+  const names = page.locator("tbody .project-link");
+  await expect(names).toHaveText(["First", "Third", "Second"]);
+  await page.getByRole("button", { name: /^Project/ }).click();
+  await expect(names).toHaveText(["Second", "Third", "First"]);
+  await page.getByRole("button", { name: /^Waiting/ }).click();
+  await expect(names).toHaveText(["Second", "Third", "First"]);
+  await page.getByRole("button", { name: /^Waiting/ }).click();
+  await expect(names).toHaveText(["First", "Third", "Second"]);
+});
+
+test("a blank field is explained in plain words", async ({ page }) => {
+  await mockApi(page, "editor", "editing");
+  await page.route("**/api/v1/documents/d1/comments", (route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify({ detail: [{ type: "string_too_short", loc: ["body", "body"], msg: "String should have at least 1 character", ctx: { min_length: 1 } }] }) })
+      : route.fallback());
+  await page.goto("/documents/d1");
+  await page.getByRole("tab", { name: "Comments" }).click();
+  await page.getByLabel("New comment").fill("x");
+  await page.getByRole("button", { name: "Add comment" }).click();
+  await expect(page.getByText("Enter the text.")).toBeVisible();
+});

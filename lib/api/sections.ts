@@ -4,6 +4,7 @@
 
 import { del, get, post, put, send, upload } from "./client";
 import type { ViewerConfig } from "./office";
+import { plainTitle } from "./templates";
 
 export type Section = {
   id: string;
@@ -44,20 +45,24 @@ export type SearchInput = { query: string; match_case: boolean; whole_word: bool
 /** How often an open editor renews its lock (the lock lasts 30 minutes). */
 export const lockRenewMs = 10 * 60 * 1000;
 
+/** Imported Word headings bring their number inside the title; the screens show `number` beside it. */
+const plain = (sections: Section[]) =>
+  sections.map((section) => ({ ...section, title: plainTitle(section.title, section.number) }));
+
 export const listSections = (revisionId: string) =>
-  get<Section[]>(`/revisions/${revisionId}/sections`);
+  get<Section[]>(`/revisions/${revisionId}/sections`).then(plain);
 export const addSection = (
   revisionId: string,
   body: { title: string; level: number; after_section_id?: string | null },
-) => post<Section[]>(`/revisions/${revisionId}/sections`, body);
+) => post<Section[]>(`/revisions/${revisionId}/sections`, body).then(plain);
 /** A section with sub-sections must be emptied first (422). */
 export const deleteSection = (sectionId: string) => del(`/sections/${sectionId}`);
 /** Every section once; front matter stays first. */
 export const reorderSections = (revisionId: string, sectionIds: string[]) =>
-  put<Section[]>(`/revisions/${revisionId}/sections/order`, { section_ids: sectionIds });
+  put<Section[]>(`/revisions/${revisionId}/sections/order`, { section_ids: sectionIds }).then(plain);
 /** Replaces every section of the revision with the file's sections. */
 export const importWord = (revisionId: string, file: File) =>
-  upload<Section[]>(`/revisions/${revisionId}/import`, file);
+  upload<Section[]>(`/revisions/${revisionId}/import`, file).then(plain);
 
 /** 409: someone else is editing it. 403: not the Editor holding it. 422: numbers missing or not the current revision. */
 export const lockSection = (sectionId: string) =>

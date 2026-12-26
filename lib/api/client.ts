@@ -17,6 +17,28 @@ export class ApiError extends Error {
   }
 }
 
+const fieldNames: Record<string, string> = {
+  body: "text",
+  query: "text to find",
+  replacement: "new text",
+  po_number: "PO number",
+  yokogawa_number: "Yokogawa document number",
+};
+
+/** One field error of the API as a sentence a person can act on. */
+function fieldMessage(
+  error: { type?: string; msg?: string; loc?: unknown[]; ctx?: { max_length?: number } } | undefined,
+): string {
+  const key = Array.isArray(error?.loc) ? error.loc.filter((part) => typeof part === "string").at(-1) : null;
+  const field = key ? (fieldNames[String(key)] ?? String(key).replace(/_id$/, "").replaceAll("_", " ")) : null;
+  const limit = error?.ctx?.max_length;
+  if (field && /_ids$|^labels$/.test(String(key)) && /too_short$/.test(error?.type ?? "")) return "Choose at least one.";
+  if (field && /^(string_too_short|too_short|missing)$/.test(error?.type ?? "")) return `Enter the ${field}.`;
+  if (field && limit && /too_long$/.test(error?.type ?? ""))
+    return `The ${field} is too long. Use at most ${limit.toLocaleString("en")} characters.`;
+  return error?.msg ? `${field ? `${field}: ` : ""}${error.msg}` : "Some fields are not valid. Check them and try again.";
+}
+
 /** `{detail: "sentence"}`, or FastAPI's `{detail: [...]}` for field errors. */
 export async function toApiError(response: Response): Promise<ApiError> {
   const payload = (await response.json().catch(() => null)) as Record<
@@ -28,11 +50,7 @@ export async function toApiError(response: Response): Promise<ApiError> {
   if (typeof detail === "string") {
     message = detail;
   } else if (Array.isArray(detail)) {
-    const first = detail[0] as { msg?: string; loc?: unknown[] } | undefined;
-    const field = Array.isArray(first?.loc) ? first.loc.at(-1) : null;
-    message = first?.msg
-      ? `${field ? `${String(field).replaceAll("_", " ")}: ` : ""}${first.msg}`
-      : "Some fields are not valid. Check them and try again.";
+    message = fieldMessage(detail[0]);
   } else if (response.status === 403) {
     message = "You don't have permission to do that.";
   } else if (response.status >= 500) {

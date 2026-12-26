@@ -30,7 +30,7 @@ function Dialog({
   return (
     <div className="delete-backdrop" role="presentation">
       <form
-        className="delete-dialog admin-dialog"
+        className="delete-dialog admin-dialog project-small"
         role="dialog"
         aria-modal="true"
         aria-label={title}
@@ -84,6 +84,10 @@ export function StatusDialog({
       submitLabel="Change status"
       onCancel={onCancel}
       onSubmit={async () => {
+        if (!reason.trim()) {
+          setError("Write a reason.");
+          return;
+        }
         setBusy(true);
         setError("");
         try {
@@ -109,7 +113,12 @@ export function StatusDialog({
           </option>
         ))}
       </select>
-      <label htmlFor="status-reason">Reason</label>
+      {status !== "active" && (
+        <p className="admin-field-hint">
+          Until the project is active again, people can only view and export it.
+        </p>
+      )}
+      <label htmlFor="status-reason" className="field-required">Reason</label>
       <textarea
         id="status-reason"
         value={reason}
@@ -144,6 +153,10 @@ export function CloneDialog({
       submitLabel="Clone project"
       onCancel={onCancel}
       onSubmit={async () => {
+        if (!name.trim() || !number.trim()) {
+          setError("Give the new project a name and a number.");
+          return;
+        }
         setBusy(true);
         setError("");
         try {
@@ -161,9 +174,11 @@ export function CloneDialog({
     >
       <p className="admin-muted">
         The new project gets the same customer, affiliate, settings, team and
-        scope defaults. Documents are not copied.
+        scope defaults. Documents and uploaded sections are not copied.
+        {project.cover_sheet_mode === "project" &&
+          " It starts with the generic cover sheet, because this one is made for the first project."}
       </p>
-      <label htmlFor="clone-name">Project name</label>
+      <label htmlFor="clone-name" className="field-required">Project name</label>
       <input
         id="clone-name"
         value={name}
@@ -172,7 +187,7 @@ export function CloneDialog({
         required
         autoFocus
       />
-      <label htmlFor="clone-number">Project number</label>
+      <label htmlFor="clone-number" className="field-required">Project number</label>
       <input
         id="clone-number"
         value={number}

@@ -98,10 +98,9 @@ export function DocumentPage({ documentId, extras = {} }: { documentId: string; 
       title={document?.name ?? "Document"}
       lead={
         document && (
-          <span className="project-head-meta">
+          <span className="project-head-meta doc-head-meta">
             <StagePill row={document} />
             <span>Rev {document.revision ?? "—"}</span>
-            <span>·</span>
             {document.needs_numbers ? (
               <span className="doc-needs">Numbers needed</span>
             ) : (
@@ -111,13 +110,11 @@ export function DocumentPage({ documentId, extras = {} }: { documentId: string; 
             )}
             {document.assigned_to && (
               <>
-                <span>·</span>
                 <span>With {document.assigned_to}</span>
               </>
             )}
             {document.due_at && (
               <>
-                <span>·</span>
                 <span>
                   Due <DueText row={document} />
                 </span>

@@ -108,6 +108,8 @@ export type SectionReplacement = {
   project_id: string;
   document_id: string | null;
   section_title: string;
+  /** How many documents have a section with this title now. */
+  used_in?: number;
   url: string;
   created_at: string;
   updated_at: string;

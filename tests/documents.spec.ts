@@ -72,6 +72,12 @@ test("the project shows its documents with overdue rows and missing numbers", as
   const overdue = page.getByRole("row", { name: /Cable Schedule/ });
   await expect(overdue).toHaveClass(/doc-row-overdue/);
   await expect(overdue).toContainText("Numbers needed");
+  await expect(overdue.getByRole("link", { name: "Open Cable Schedule" })).toHaveAttribute("href", "/documents/d2");
+  // The FRS 3.7 columns are shown; the numbers are one click away in the Columns menu.
+  await expect(page.getByRole("columnheader", { name: "Updated" })).toBeVisible();
+  await page.getByRole("button", { name: "Columns" }).click();
+  await page.getByRole("group", { name: "Columns to show" }).getByLabel("Numbers").check();
+  await page.keyboard.press("Escape");
   await expect(page.getByRole("row", { name: /Instrument Datasheet/ })).toContainText("YK-d1");
   await page.getByLabel("Latest revisions only").uncheck();
   await expect(page.getByRole("row", { name: /Instrument Datasheet/ })).toContainText("Yes");

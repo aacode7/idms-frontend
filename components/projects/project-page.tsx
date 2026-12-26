@@ -18,7 +18,7 @@ import {
   type StatusChange,
 } from "../../lib/api/projects";
 import { useAuth } from "../../lib/auth/session";
-import { PageFrame } from "../admin/page-frame";
+import { ConfirmDialog, PageFrame } from "../admin/page-frame";
 import { ProjectDocuments } from "../documents/project-documents";
 import { CloneDialog, StatusDialog } from "./project-dialogs";
 import { ProjectForm } from "./project-form";
@@ -37,6 +37,7 @@ export function ProjectPage({ projectId }: { projectId: string }) {
   const [notice, setNotice] = useState("");
   const [dialog, setDialog] = useState<"edit" | "status" | "clone" | null>(null);
   const [busy, setBusy] = useState(false);
+  const [removing, setRemoving] = useState<SectionReplacement | null>(null);
 
   const [title, setTitle] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -95,7 +96,7 @@ export function ProjectPage({ projectId }: { projectId: string }) {
       setTitle("");
       setFile(null);
       if (fileInput.current) fileInput.current.value = "";
-    }, `Sections titled “${title.trim()}” will be replaced in the final output.`);
+    }, `Sections titled “${title.trim()}” use your file in the preview and exports.`);
   };
 
   const details: [string, string | null][] = project
@@ -116,6 +117,7 @@ export function ProjectPage({ projectId }: { projectId: string }) {
   return (
     <PageFrame
       back={{ href: "/dashboard", label: "Projects" }}
+      wide
       eyebrow="PROJECT"
       title={project?.name ?? "Project"}
       lead={
@@ -262,7 +264,7 @@ export function ProjectPage({ projectId }: { projectId: string }) {
             <h2 id="replacements-title">Section replacements</h2>
             <p className="admin-muted">
               {project.section_replacement
-                ? "In the final output, a section whose title matches is swapped for the uploaded Word file."
+                ? "In the preview and the exported Word or PDF file, a section with this title is swapped for your Word file. The heading number does not matter. The document itself is not changed."
                 : "Section replacement is off for this project, so these files are not used until it is switched on."}
             </p>
             {canChange && (
@@ -300,6 +302,7 @@ export function ProjectPage({ projectId }: { projectId: string }) {
                   <tr>
                     <th scope="col">Section title</th>
                     <th scope="col">Applies to</th>
+                    <th scope="col">Found in</th>
                     <th scope="col">Updated</th>
                     <th scope="col">
                       <span className="sr-only">Actions</span>
@@ -313,6 +316,13 @@ export function ProjectPage({ projectId }: { projectId: string }) {
                         <strong>{row.section_title}</strong>
                       </td>
                       <td>{row.document_id ? "One document" : "Every document"}</td>
+                      <td>
+                        {row.used_in ? (
+                          `${row.used_in} ${row.used_in === 1 ? "document" : "documents"}`
+                        ) : (
+                          <span className="repl-unused">No document has this section</span>
+                        )}
+                      </td>
                       <td>{dateText(row.updated_at)}</td>
                       <td className="admin-actions-cell">
                         <div className="admin-row-actions">
@@ -324,12 +334,7 @@ export function ProjectPage({ projectId }: { projectId: string }) {
                               type="button"
                               className="danger-link"
                               disabled={busy}
-                              onClick={() =>
-                                void run(async () => {
-                                  await removeReplacement(project.id, row.id);
-                                  setReplacements((rows) => rows.filter((item) => item.id !== row.id));
-                                }, `The replacement for “${row.section_title}” was removed.`)
-                              }
+                              onClick={() => setRemoving(row)}
                             >
                               Remove
                             </button>
@@ -345,6 +350,27 @@ export function ProjectPage({ projectId }: { projectId: string }) {
         </div>
       )}
 
+      {project && removing && (
+        <ConfirmDialog
+          title="Remove this section replacement?"
+          confirmLabel="Remove"
+          busyLabel="Removing…"
+          danger
+          busy={busy}
+          onCancel={() => setRemoving(null)}
+          onConfirm={() =>
+            void run(async () => {
+              await removeReplacement(project.id, removing.id);
+              setReplacements((rows) => rows.filter((item) => item.id !== removing.id));
+            }, `The replacement for “${removing.section_title}” was removed.`).finally(() => setRemoving(null))
+          }
+        >
+          <p>
+            The uploaded Word file for “{removing.section_title}” is deleted.
+            Documents use their own section again.
+          </p>
+        </ConfirmDialog>
+      )}
       {project && dialog === "edit" && (
         <ProjectForm
           project={project}

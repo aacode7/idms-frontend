@@ -19,6 +19,7 @@ import {
 import type { DocumentDetail } from "../../lib/api/documents";
 import { listSections, type Section } from "../../lib/api/sections";
 import { listMembers, type ProjectMember } from "../../lib/api/team";
+import { projectRole } from "../../lib/api/workflow";
 import { useAuth } from "../../lib/auth/session";
 import { timeText } from "./doc-ui";
 import { useProjectClosed } from "./project-closed";
@@ -71,7 +72,9 @@ export function CommentsPanel({ document }: { document: DocumentDetail }) {
   }, [comments]);
 
   const isCurrent = revisionId === document.revision_id;
-  const canAddress = user && !closed ? [document.editor_id, document.assigned_to_id].includes(user.id) : false;
+  const canAddress = Boolean(user && !closed && document.editor_id === user.id);
+  // The Editor answers and marks as addressed; the Reviewer checks and closes (FRS 3.8).
+  const isEditor = projectRole(user, document.project_id) === "editor";
 
   const replace = (row: Comment) =>
     setComments((current) => (current ?? []).map((comment) => (comment.id === row.id ? row : comment)));
@@ -146,6 +149,7 @@ export function CommentsPanel({ document }: { document: DocumentDetail }) {
             userId={user?.id ?? ""}
             canComment={canComment && isCurrent}
             canAddress={canAddress}
+            canClose={canComment && isCurrent && (!isEditor || root.author_id === user?.id)}
             onChanged={replace}
             onReplied={(row) => setComments((current) => [...(current ?? []), row])}
             onDeleted={(id) => setComments((current) => (current ?? []).filter((comment) => comment.id !== id))}
@@ -165,6 +169,7 @@ function Thread({
   userId,
   canComment,
   canAddress,
+  canClose,
   onChanged,
   onReplied,
   onDeleted,
@@ -177,6 +182,7 @@ function Thread({
   userId: string;
   canComment: boolean;
   canAddress: boolean;
+  canClose: boolean;
   onChanged: (row: Comment) => void;
   onReplied: (row: Comment) => void;
   onDeleted: (id: string) => void;
@@ -211,7 +217,7 @@ function Thread({
               Mark addressed
             </button>
           )}
-          {canComment && root.status !== "closed" && (
+          {canClose && root.status !== "closed" && (
             <button type="button" className="secondary" disabled={busy} onClick={() => run(async () => onChanged(await closeComment(root.id)))}>
               Close
             </button>

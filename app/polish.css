@@ -1102,11 +1102,6 @@ button.danger-link:hover {
 .project-wide {
   grid-column: 1 / -1;
 }
-.project-radios {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 20px;
-}
 @media (max-width: 640px) {
   .project-fields {
     grid-template-columns: 1fr;
@@ -1187,8 +1182,9 @@ button.danger-link:hover {
 .loc-table.projects-table th {
   white-space: nowrap;
 }
-.projects-table td:nth-child(3),
-.projects-table td:nth-child(6) {
+.projects-table:not(.projects-home) td:nth-child(3),
+.projects-table:not(.projects-home) td:nth-child(6),
+.projects-table td.projects-date {
   white-space: nowrap;
 }
 .projects-table .admin-row-actions {
@@ -1799,32 +1795,23 @@ a.admin-primary.button {
 .doc-table th {
   white-space: nowrap;
 }
-.doc-table td:nth-child(2) {
-  white-space: normal;
+.doc-table td.doc-name {
   min-width: 180px;
+  white-space: normal;
 }
-.loc-table.doc-table th:first-child,
-.doc-table td:first-child {
+.projects-table.doc-table td.doc-select {
   width: 28px;
+  min-width: 0;
   padding-right: 4px;
 }
 .doc-table {
   min-width: 860px;
-}
-.doc-table td:nth-child(6) {
-  white-space: normal;
 }
 .doc-overdue-text small {
   display: block;
   font-size: 11.5px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-}
-.projects-table.doc-table td:first-child {
-  min-width: 0;
-}
-.doc-table td:nth-child(6) {
-  white-space: nowrap;
 }
 
 /* Sections */
@@ -2811,7 +2798,7 @@ a.dash-tile:hover {
   content: " *" / "";
   color: #b42318;
 }
-.delete-dialog .project-required-note {
+.delete-dialog p.project-required-note {
   margin: 0 0 16px;
   color: #5a6e83;
   font-size: 13px;
@@ -3921,4 +3908,310 @@ a.dash-tile:hover {
 .delete-dialog > div.md-status {
   display: block;
   margin: 0;
+}
+
+/* Checkboxes and radio buttons, on every screen: one size, no glow or
+   animation on a click, and only the box and its words can be clicked. */
+input:is([type="checkbox"], [type="radio"]) {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  box-shadow: none;
+  accent-color: #0f5bb5;
+  transition: none;
+  cursor: pointer;
+}
+input:is([type="checkbox"], [type="radio"]):focus {
+  outline: none;
+  box-shadow: none;
+}
+input:is([type="checkbox"], [type="radio"]):focus-visible {
+  outline: 2px solid #105eb7;
+  outline-offset: 2px;
+}
+input:is([type="checkbox"], [type="radio"]):disabled {
+  cursor: not-allowed;
+}
+.admin-check {
+  justify-self: start;
+  width: fit-content;
+  max-width: 100%;
+  cursor: pointer;
+}
+.data-table-menu label {
+  justify-self: start;
+}
+.loc-toolbar .admin-check {
+  margin: 0;
+}
+.loc-toolbar select {
+  max-width: 190px;
+}
+.bar-search input {
+  margin: 0;
+}
+.settings-inline input[type="file"] {
+  height: 42px;
+  padding: 5px 8px;
+  color: #4d5d70;
+  font-size: 13px;
+}
+.settings-inline input[type="file"]::file-selector-button {
+  height: 30px;
+  margin-right: 10px;
+  padding: 0 12px;
+  border: 1px solid #cfd9e5;
+  border-radius: 7px;
+  background: #f3f7fc;
+  color: #13263d;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* The "More" menu of a table row */
+.row-menu {
+  inset: auto;
+  min-width: 150px;
+  margin: 0;
+  padding: 6px;
+  border: 1px solid #d5e0ec;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 12px 30px rgba(11, 45, 92, 0.16);
+}
+.row-menu button {
+  display: block;
+  width: 100%;
+  height: 38px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: #13263d;
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+}
+.row-menu button:hover:not(:disabled),
+.row-menu button:focus-visible {
+  background: #f0f6fd;
+}
+.row-menu button.row-menu-danger {
+  color: #b42318;
+}
+.row-menu button.row-menu-danger:hover {
+  background: #fdecec;
+}
+.projects-table .admin-row-actions a.projects-open {
+  padding: 6px 12px;
+  border-color: #b9d0ec;
+  background: #eef5fd;
+  color: #0b4a94;
+  font-size: 13px;
+}
+.projects-table .admin-row-actions a.projects-open:hover {
+  background: #dfecfb;
+}
+
+/* The project form: the title and the buttons stay, the fields scroll. */
+.delete-dialog.project-dialog {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 40px);
+  padding: 0;
+  overflow: hidden;
+}
+.project-dialog > h2 {
+  flex: none;
+  margin: 0;
+  padding: 20px 28px 16px;
+  border-bottom: 1px solid #e6ecf3;
+}
+.project-dialog > p {
+  flex: none;
+}
+.delete-dialog.project-dialog > p.admin-muted {
+  padding: 28px;
+}
+.delete-dialog.project-dialog > p.delete-error {
+  margin: 12px 28px 0;
+  padding: 9px 12px;
+}
+/* The status and clone windows */
+.delete-dialog.project-small .admin-form > p {
+  margin-bottom: 16px;
+}
+.delete-dialog.project-small .admin-form > select + p {
+  margin-top: -6px;
+}
+.delete-dialog.project-small > p.delete-error {
+  margin-top: 14px;
+}
+.delete-dialog.project-dialog > div {
+  flex: none;
+  margin: 0;
+  padding: 14px 28px 18px;
+}
+.delete-dialog.project-dialog > div.project-body {
+  display: block;
+  flex: 0 1 auto;
+  min-height: 0;
+  padding: 16px 28px 4px;
+  border-bottom: 1px solid #e6ecf3;
+  overflow-y: auto;
+}
+.project-fields input[readonly] {
+  background: #f5f8fb;
+  color: #4d5d70;
+}
+.pm-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px 16px;
+  max-height: 190px;
+  overflow-y: auto;
+  padding: 3px;
+}
+.pm-picker .admin-check {
+  margin: 0;
+}
+.project-dialog .pm-picker p {
+  grid-column: 1 / -1;
+}
+.pm-picker .admin-check .admin-muted {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+/* Output: the cover sheet as three cards, then the two switches */
+.delete-dialog p.project-group {
+  margin: 0 0 8px;
+  color: #13263d;
+  font-size: 13px;
+  font-weight: 600;
+}
+.project-covers {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.project-covers label {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid #d5dfea;
+  border-radius: 10px;
+  background: #fff;
+  cursor: pointer;
+}
+.project-covers label:hover {
+  border-color: #8fb3dd;
+}
+.project-covers label.is-chosen {
+  border-color: #0f5bb5;
+  background: #f1f7fe;
+  box-shadow: inset 0 0 0 1px #0f5bb5;
+}
+.project-covers label.is-off {
+  border-color: #e3e9f0;
+  background: #f7f9fb;
+  cursor: not-allowed;
+}
+.project-covers label.is-off strong {
+  color: #6b7a8c;
+}
+.project-covers input {
+  margin-top: 2px;
+}
+.project-covers strong {
+  display: block;
+  font-size: 14px;
+  line-height: 1.35;
+}
+.project-covers small,
+.project-options small {
+  display: block;
+  margin-top: 3px;
+  color: #5a6e83;
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.45;
+}
+.project-options {
+  display: grid;
+  gap: 12px;
+  padding-top: 4px;
+}
+.delete-dialog .project-options p.project-group {
+  margin: 0;
+}
+.project-options .admin-check {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.project-options small {
+  margin-left: 24px;
+}
+@media (max-width: 640px) {
+  .project-covers {
+    grid-template-columns: 1fr;
+  }
+}
+.repl-unused {
+  color: #9a5b00;
+}
+.data-table .doc-row-overdue td.admin-actions-cell {
+  background: #fff6f5;
+}
+
+/* Document windows: the buttons at the end of a form are a row of their own. */
+.admin-dialog > form > div:last-child:not(.admin-form) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 20px;
+}
+.admin-dialog > form > div:last-child:not(.admin-form) > button {
+  margin: 0;
+}
+.admin-dialog > form .admin-notice {
+  margin-top: 12px;
+}
+.doc-dialog-wide .admin-check {
+  margin: 10px 0 12px;
+}
+.admin-page .cm-form textarea {
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid #d3d8dd;
+  border-radius: 8px;
+  background: #fff;
+  font: inherit;
+  font-size: 14px;
+}
+.doc-head-meta {
+  gap: 4px 18px;
+}
+td.doc-name .doc-needs {
+  display: inline-block;
+  margin-top: 4px;
+}
+.work-table .project-sub {
+  display: block;
+}
+/* The document filters and the Columns button share one row. */
+.admin-page .doc-filters {
+  gap: 8px 14px;
+}
+.admin-page .doc-filters select {
+  width: auto;
+  min-width: 128px;
+  max-width: 180px;
 }

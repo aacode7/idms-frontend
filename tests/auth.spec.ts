@@ -33,7 +33,11 @@ async function mockApi(
       signedIn = false;
       return route.fulfill({ status: 204 });
     }
-    if (path === "/projects") return json([], options.projectsStatus ?? 200);
+    if (path === "/projects") {
+      // A session that ended answers 401 everywhere from then on.
+      if (options.projectsStatus === 401) signedIn = false;
+      return json([], options.projectsStatus ?? 200);
+    }
     return json([]);
   });
   return calls;

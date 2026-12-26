@@ -16,7 +16,6 @@ import {
   type SimpleEntry,
 } from "../../lib/api/master-data";
 import {
-  coverSheetLabels,
   createProject,
   projectInput,
   updateProject,
@@ -59,6 +58,17 @@ const requiredText: [keyof ProjectInput, string][] = [
   ["po_number", "PO number"],
   ["customer_name", "Customer name"],
   ["end_user_name", "End user name"],
+];
+
+/** What each choice means, in the words of the person filling in the form. */
+const coverTexts: Record<CoverSheetMode, [string, string]> = {
+  generic: ["Generic cover sheet", "The standard first page."],
+  project: ["Own cover sheet", "A first page made for this project."],
+  skip: ["No cover sheet", "The document starts with its first section."],
+};
+const optionTexts: ["section_replacement" | "placeholder_replacement", string, string][] = [
+  ["section_replacement", "Replace sections", "Sections you upload on the project page take the place of those with the same title."],
+  ["placeholder_replacement", "Fill in placeholders", "Words such as {{Project Name}} become this project's details."],
 ];
 
 /** Inactive entries stay choosable only when the project already uses them. */
@@ -156,6 +166,11 @@ export function ProjectForm({
 
   const patterns = lists ? usable(lists.patterns, project?.revision_pattern_id ?? null) : [];
   const companies = lists ? usable(lists.companies, project?.company_id ?? null) : [];
+  // The location comes with the affiliate; it is kept in Master data.
+  const affiliate = companies.find((row) => row.id === draft.company_id);
+  const affiliateLocation = affiliate
+    ? lists?.locations.find((row) => row.id === affiliate.location_id)?.name ?? "Not set in Master data"
+    : "";
   const canAddLists = can("master_data", "create");
   const covers = lists ? usable(lists.covers, project?.cover_sheet_id ?? null) : [];
 
@@ -178,7 +193,7 @@ export function ProjectForm({
         )}
         {!lists && !loadError && <p className="admin-muted">Loading…</p>}
         {lists && (
-          <>
+          <div className="project-body">
             <p className="project-required-note">Fields marked * are required.</p>
             <fieldset className="project-fields">
               <legend>Project</legend>
@@ -323,38 +338,51 @@ export function ProjectForm({
                   <EmptyList what="Yokogawa affiliate" href="/master-data/companies" canAdd={canAddLists} />
                 )}
               </label>
+              <label>
+                Affiliate location
+                <input value={affiliateLocation} placeholder="Filled in from the affiliate" readOnly tabIndex={-1} />
+              </label>
               <label className="project-wide">
                 Remarks
-                <textarea {...text("remarks")} rows={2} />
+                <textarea {...text("remarks")} rows={2} maxLength={2000} />
               </label>
             </fieldset>
 
             <fieldset className="project-fields">
               <legend>Output</legend>
-              <div className="project-wide project-radios" role="radiogroup" aria-label="Cover sheet">
-                {(Object.keys(coverSheetLabels) as CoverSheetMode[]).map((mode) => (
-                  <label key={mode} className="admin-check">
-                    <input
-                      type="radio"
-                      name="cover-sheet-mode"
-                      value={mode}
-                      checked={draft.cover_sheet_mode === mode}
-                      disabled={mode === "project" && covers.length === 0}
-                      onChange={() =>
-                        set({
-                          cover_sheet_mode: mode,
-                          cover_sheet_id:
-                            mode === "project" ? draft.cover_sheet_id ?? covers[0]?.id ?? null : null,
-                        })
-                      }
-                    />
-                    {coverSheetLabels[mode]}
-                  </label>
-                ))}
+              <div className="project-wide">
+                <p className="project-group" id="cover-choice">Cover sheet</p>
+                <div className="project-covers" role="radiogroup" aria-labelledby="cover-choice">
+                  {(Object.keys(coverTexts) as CoverSheetMode[]).map((mode) => {
+                    const none = mode === "project" && covers.length === 0;
+                    return (
+                      <label key={mode} className={draft.cover_sheet_mode === mode ? "is-chosen" : none ? "is-off" : undefined}>
+                        <input
+                          type="radio"
+                          name="cover-sheet-mode"
+                          value={mode}
+                          checked={draft.cover_sheet_mode === mode}
+                          disabled={none}
+                          onChange={() =>
+                            set({
+                              cover_sheet_mode: mode,
+                              cover_sheet_id:
+                                mode === "project" ? draft.cover_sheet_id ?? covers[0]?.id ?? null : null,
+                            })
+                          }
+                        />
+                        <span>
+                          <strong>{coverTexts[mode][0]}</strong>
+                          <small>{none ? "None uploaded yet. Add one on the Cover sheets page." : coverTexts[mode][1]}</small>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
               </div>
               {draft.cover_sheet_mode === "project" && (
                 <label className="project-wide">
-                  Project cover sheet
+                  Which cover sheet
                   <select
                     value={draft.cover_sheet_id ?? ""}
                     onChange={(event) => set({ cover_sheet_id: event.target.value || null })}
@@ -368,24 +396,25 @@ export function ProjectForm({
                   </select>
                 </label>
               )}
-              <label className="admin-check project-wide">
-                <input
-                  type="checkbox"
-                  checked={draft.section_replacement}
-                  onChange={(event) => set({ section_replacement: event.target.checked })}
-                />
-                Swap in section replacements in the final output
-              </label>
-              <label className="admin-check project-wide">
-                <input
-                  type="checkbox"
-                  checked={draft.placeholder_replacement}
-                  onChange={(event) => set({ placeholder_replacement: event.target.checked })}
-                />
-                Fill in placeholders such as {"{{Project Name}}"}
-              </label>
+              <div className="project-wide project-options">
+                <p className="project-group">In the final document</p>
+                {optionTexts.map(([key, label, hint]) => (
+                  <div key={key}>
+                    <label className="admin-check">
+                      <input
+                        type="checkbox"
+                        checked={draft[key]}
+                        aria-describedby={`${key}-hint`}
+                        onChange={(event) => set({ [key]: event.target.checked } as Partial<ProjectInput>)}
+                      />
+                      {label}
+                    </label>
+                    <small id={`${key}-hint`}>{hint}</small>
+                  </div>
+                ))}
+              </div>
             </fieldset>
-          </>
+          </div>
         )}
         {error && (
           <p className="delete-error" role="alert">
