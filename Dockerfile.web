@@ -64,6 +64,7 @@ WORKDIR /srv/idms-frontend
 COPY --from=frontend-builder /srv/idms-frontend/package.json ./
 COPY --from=frontend-builder /srv/idms-frontend/node_modules ./node_modules
 COPY --from=frontend-builder /srv/idms-frontend/.next ./.next
+COPY --from=frontend-builder /srv/idms-frontend/public ./public
 COPY idms-frontend/supervisord.conf /etc/supervisor/conf.d/idms-web.conf
 
 EXPOSE 9000
