@@ -4,6 +4,7 @@
 
 import type { CurrentUser } from "../../types/auth";
 import { fileUrl, get, post } from "./client";
+import { readerZone } from "../dates";
 import type { DocumentRow } from "./documents";
 
 export type WorkflowAction =
@@ -67,7 +68,6 @@ export const takeAction = (documentId: string, action: WorkflowAction, body: Act
   post<DocumentRow>(`/documents/${documentId}/workflow/${action}`, body);
 export const workflowHistory = (documentId: string) => get<HistoryRow[]>(`/documents/${documentId}/history`);
 
-const readerZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 export const myWork = (tab: MyWorkTab) => get<WorkRow[]>("/my-work", { tab });
 export const myWorkCounts = () => get<MyWorkCounts>("/my-work/counts");
 export const reviewQueue = () => get<WorkRow[]>("/queues/review");

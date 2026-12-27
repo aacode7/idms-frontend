@@ -2,6 +2,7 @@
 // (FRS 3.10, 3.11, 4.1).
 
 import { fileUrl, get, post, type Query } from "./client";
+import { readerZone } from "../dates";
 import type { DocumentRow } from "./documents";
 
 export type Notification = {
@@ -70,7 +71,6 @@ export type AuditFilters = {
 
 export const auditPageSize = 100;
 /** The days in the filter and the times in the Excel file are the reader's own. */
-const readerZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 export const searchAudit = (filters: AuditFilters, offset = 0, oldestFirst = false) =>
   get<AuditRow[]>("/audit", {
     ...filters,
@@ -93,6 +93,7 @@ export type ReportFilters = {
   customer_type_id?: string;
   /** Document status only. */
   status?: string;
+  comments?: string;
   /** Due-date performance only. */
   result?: string;
   date_from?: string;
@@ -118,6 +119,7 @@ export type StatusRow = ReportPlace & {
   planned_submission_date: string | null;
   due_at: string | null;
   stage_overdue: boolean;
+  open_comments: number;
 };
 export type RevisionRow = ReportPlace & {
   revision_id: string;
@@ -178,11 +180,11 @@ export type Dashboard = {
   users_by_role?: { role: string; count: number }[];
   pending_by_stage?: { stage: string; count: number }[];
   my_queue?: { assigned: number; overdue: number; due_this_week: number };
-  planned_next_14_days?: { id: string; name: string; project_id: string; planned_submission_date: string; stage: string | null }[];
+  planned_next_14_days?: { id: string; name: string; project_id: string; project: string; planned_submission_date: string; stage: string | null }[];
   average_days_per_stage?: Record<string, number | null>;
   comments?: { open: number; addressed: number; closed: number };
   approved_vs_rejected_by_week?: { week: string; approved: number; rejected: number }[];
-  documents_per_user?: { user_id: string; name: string | null; holding: number; editor_of: number }[];
+  documents_per_user?: { user_id: string; name: string | null; holding: number }[];
   recent_activity?: {
     occurred_at: string;
     actor: string | null;
@@ -191,7 +193,8 @@ export type Dashboard = {
     document_id: string | null;
     document: string | null;
     project_id: string | null;
+    project: string | null;
   }[];
 };
 
-export const getDashboard = (filters: DashboardFilters) => get<Dashboard>("/dashboard", filters as Query);
+export const getDashboard = (filters: DashboardFilters) => get<Dashboard>("/dashboard", { ...filters, time_zone: readerZone() } as Query);

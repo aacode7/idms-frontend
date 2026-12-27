@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { ApiError } from "../../lib/auth/api";
+import { timeText } from "../../lib/dates";
 import { AppBar } from "../app-bar";
 
 /** Shared frame for the account, user and team screens. */
@@ -114,10 +115,4 @@ export function errorText(error: unknown, fallback: string): string {
   return fallback;
 }
 
-export const formatDateTime = (value: string | null) =>
-  value
-    ? new Intl.DateTimeFormat(undefined, {
-        dateStyle: "medium",
-        timeStyle: "short",
-      }).format(new Date(value))
-    : "Never";
+export const formatDateTime = (value: string | null) => (value ? timeText(value) : "Never");

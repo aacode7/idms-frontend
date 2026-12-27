@@ -23,7 +23,8 @@ import { ProjectDocuments } from "../documents/project-documents";
 import { CloneDialog, StatusDialog } from "./project-dialogs";
 import { ProjectForm } from "./project-form";
 import { ProjectNotices } from "./project-notices";
-import { dateText, StatusPill } from "./projects-list";
+import { dateText } from "../../lib/dates";
+import { StatusPill } from "./projects-list";
 
 const yesNo = (value: boolean) => (value ? "On" : "Off");
 

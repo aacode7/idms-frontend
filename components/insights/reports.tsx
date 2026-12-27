@@ -15,12 +15,11 @@ import {
   type StatusRow,
   type WorkloadRow,
 } from "../../lib/api/insights";
-import { listCustomerTypes } from "../../lib/api/master-data";
 import { useAuth } from "../../lib/auth/session";
 import { PageFrame } from "../admin/page-frame";
 import { DataTable, type Column, type SortState } from "../data-table";
 import { dateText, dayText, DueText, timeText } from "../documents/doc-ui";
-import { useProjects } from "./audit-log";
+import { FilterRow, wrongDates as datesCross } from "./filter-row";
 
 type Row = ReportRows[ReportName];
 type Choice = { value: string; label: string };
@@ -30,6 +29,8 @@ type View<T> = {
   text: string;
   /** What the two dates mean; without it the report has no dates. */
   dates?: string;
+  /** Offers to show only the documents with comments of one kind. */
+  comments?: boolean;
   /** The buttons above the table: one value of the rows, also sent with the downloads. */
   choice?: { filter: "status" | "result"; of: (row: T) => string; options: Choice[] };
   columns: Column<T>[];
@@ -91,6 +92,7 @@ const documentStatus: View<StatusRow> = {
   name: "document-status",
   label: "Document status",
   text: "Where every document stands, who has it and when it is due.",
+  comments: true,
   choice: { filter: "status", of: (row) => row.status, options: choices(statusText) },
   sort: { key: "document", order: "asc" },
   rowKey: (row) => row.document_id,
@@ -109,6 +111,7 @@ const documentStatus: View<StatusRow> = {
     { key: "due_at", label: "Stage due", sortValue: (row) => row.due_at, render: (row) => <DueText row={row} /> },
     { key: "planned", label: "Planned", className: "work-short", sortValue: (row) => row.planned_submission_date, render: (row) => dayText(row.planned_submission_date) },
     { key: "editor", label: "Editor", defaultHidden: true, className: "work-person", sortValue: (row) => row.editor, render: (row) => row.editor ?? "—" },
+    { key: "open_comments", label: "Open comments", defaultHidden: true, firstOrder: "desc", className: "rep-number", sortValue: (row) => row.open_comments, render: (row) => row.open_comments },
     { key: "scope", label: "Scope", defaultHidden: true, sortValue: (row) => row.scope, render: (row) => row.scope ?? "—" },
     { key: "purchaser_number", label: "Purchaser number", defaultHidden: true, sortValue: (row) => row.purchaser_number, render: (row) => row.purchaser_number ?? "—" },
   ],
@@ -206,7 +209,7 @@ const workload: View<WorkloadRow> = {
 };
 
 const views = [documentStatus, revisionHistory, dueDates, workload] as unknown as View<Row>[];
-const kept = ["project_id", "customer_type_id", "status", "result", "date_from", "date_to"] as const;
+const kept = ["project_id", "customer_type_id", "status", "comments", "result", "date_from", "date_to"] as const;
 
 /** Saves a file the server needs a few seconds to make, and says so when it fails. */
 async function download(url: string) {
@@ -222,9 +225,7 @@ async function download(url: string) {
 
 /** The four reports of FRS 4.4, each with its own filters, on screen and as Excel or PDF. */
 export function Reports() {
-  const projects = useProjects();
   const { mode } = useAuth();
-  const [customerTypes, setCustomerTypes] = useState<{ id: string; name: string }[]>([]);
   const [name, setName] = useState<ReportName | null>(null);
   const [filters, setFilters] = useState<ReportFilters>({});
   const [loaded, setLoaded] = useState<{ key: string; rows: Row[] } | null>(null);
@@ -238,23 +239,17 @@ export function Reports() {
     setName(views.find((item) => item.name === query.get("report"))?.name ?? "document-status");
   }, []);
 
-  useEffect(() => {
-    if (mode === "checking") return;
-    listCustomerTypes(true)
-      .then((rows) => setCustomerTypes(rows as { id: string; name: string }[]))
-      .catch(() => setCustomerTypes([]));
-  }, [mode]);
-
   const view = views.find((item) => item.name === name) ?? views[0];
   // Only what this report uses; the rest is kept for when the person switches back.
   const used: ReportFilters = {
     project_id: filters.project_id,
     customer_type_id: filters.customer_type_id,
+    ...(view.comments ? { comments: filters.comments } : {}),
     ...(view.dates ? { date_from: filters.date_from, date_to: filters.date_to } : {}),
   };
   const picked = view.choice ? (filters[view.choice.filter] ?? "") : "";
   const wanted: ReportFilters = view.choice && picked ? { ...used, [view.choice.filter]: picked } : used;
-  const wrongDates = Boolean(used.date_from && used.date_to && used.date_from > used.date_to);
+  const wrongDates = datesCross(used);
   const key = JSON.stringify([view.name, used]);
 
   useEffect(() => {
@@ -323,43 +318,16 @@ export function Reports() {
             </button>
           ))}
         </div>
-        <div className="rep-filters" role="group" aria-label="Filters">
-          <select aria-label="Project" value={filters.project_id ?? ""} onChange={(event) => set({ project_id: event.target.value })}>
-            <option value="">All projects</option>
-            {projects.map((project) => (
-              <option key={project.id} value={project.id}>
-                {project.name}
-              </option>
-            ))}
-          </select>
-          {customerTypes.length > 0 && (
-            <select aria-label="Customer type" value={filters.customer_type_id ?? ""} onChange={(event) => set({ customer_type_id: event.target.value })}>
-              <option value="">All customer types</option>
-              {customerTypes.map((row) => (
-                <option key={row.id} value={row.id}>
-                  {row.name}
-                </option>
-              ))}
+        <FilterRow filters={filters} onChange={set} onReset={filtered ? () => setFilters({}) : undefined} dates={view.dates}>
+          {view.comments && (
+            <select aria-label="Comments" value={filters.comments ?? ""} onChange={(event) => set({ comments: event.target.value })}>
+              <option value="">With or without comments</option>
+              <option value="open">With open comments</option>
+              <option value="addressed">With addressed comments</option>
+              <option value="closed">With closed comments</option>
             </select>
           )}
-          {view.dates && (
-            <>
-              <label>
-                {view.dates} from
-                <input type="date" max={filters.date_to || undefined} value={filters.date_from ?? ""} onChange={(event) => set({ date_from: event.target.value })} />
-              </label>
-              <label>
-                to
-                <input aria-label={`${view.dates} to`} type="date" min={filters.date_from || undefined} value={filters.date_to ?? ""} onChange={(event) => set({ date_to: event.target.value })} />
-              </label>
-            </>
-          )}
-          {filtered && (
-            <button type="button" className="secondary" onClick={() => setFilters({})}>
-              Reset
-            </button>
-          )}
-        </div>
+        </FilterRow>
         {(error || wrongDates) && (
           <p className="admin-notice admin-notice-error" role="alert">
             {wrongDates ? "The first date is after the second one." : error}

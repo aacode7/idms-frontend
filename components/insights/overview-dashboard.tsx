@@ -1,14 +1,14 @@
 "use client";
 
-import { FormEvent, useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { errorText } from "../../lib/api/client";
-import { actionLabels } from "../../lib/api/workflow";
 import { getDashboard, type Dashboard, type DashboardFilters } from "../../lib/api/insights";
-import { listCustomerTypes } from "../../lib/api/master-data";
-import { listProjects, type Project } from "../../lib/api/projects";
 import { useAuth } from "../../lib/auth/session";
+import { dayText, shortDay, timeText } from "../../lib/dates";
 import { PageFrame } from "../admin/page-frame";
-import { dayText, timeText } from "../documents/doc-ui";
+import { activityVerb } from "./audit-text";
+import { FilterRow, wrongDates } from "./filter-row";
+import { useProjects } from "./audit-log";
 
 const labels: Record<string, string> = {
   active: "Active",
@@ -17,6 +17,7 @@ const labels: Record<string, string> = {
   initiated: "Initiated",
   in_progress: "In progress",
   finalized: "Finalized",
+  closed: "Closed",
   editing: "Editing",
   review: "Review",
   approval: "Approval",
@@ -25,57 +26,55 @@ const labels: Record<string, string> = {
   missed: "Missed",
   overdue: "Overdue",
   upcoming: "Upcoming",
-  no_date: "No due date",
+  no_date: "No date set",
+  open: "Open",
+  addressed: "Addressed",
 };
-const label = (key: string) => labels[key] ?? key.replace(/_/g, " ");
-const verbs: Record<string, string> = { comment: "commented on", delete_comment: "deleted a comment on", export_report: "exported a report" };
-const activity = (action: string) => verbs[action] ?? (actionLabels[action] ?? label(action)).toLowerCase();
+const kept = ["project_id", "customer_type_id", "date_from", "date_to"] as const;
 
-function Tile({ value, text, href, tone }: { value: number; text: string; href?: string; tone?: "alert" }) {
-  const body = (
-    <>
+function Tile({ value, text, href, alert }: { value: number; text: string; href: string; alert?: boolean }) {
+  return (
+    <a className={`dash-tile${alert && value ? " dash-tile-alert" : ""}`} href={href}>
       <strong>{value}</strong>
       <span>{text}</span>
-    </>
-  );
-  return href ? (
-    <a className={`dash-tile${tone ? " dash-tile-alert" : ""}`} href={href}>
-      {body}
     </a>
-  ) : (
-    <div className={`dash-tile${tone ? " dash-tile-alert" : ""}`}>{body}</div>
   );
 }
 
-function Card({ title, children, wide }: { title: string; children: ReactNode; wide?: boolean }) {
+function Card({ title, note, more, children }: { title: string; note?: string; more?: { href?: string; label: string }; children: ReactNode }) {
   return (
-    <section className={`admin-card dash-card${wide ? " dash-wide" : ""}`} aria-label={title}>
-      <h2>{title}</h2>
+    <section className="admin-card dash-card" aria-label={title}>
+      <header>
+        <h2>{title}</h2>
+        {note && <small>{note}</small>}
+        {more?.href && <a href={more.href}>{more.label}</a>}
+      </header>
       {children}
     </section>
   );
 }
 
-/** Horizontal bars for one measure: label, bar, value. Thin marks, one hue. */
-function Bars({ rows, unit = "", href }: { rows: { key: string; label: string; value: number | null }[]; unit?: string; href?: (key: string) => string }) {
-  const max = Math.max(1, ...rows.map((row) => row.value ?? 0));
+type Bar = { key: string; label: string; value: number; text?: string; href?: string; alert?: boolean };
+
+/** Horizontal bars for one measure: label, bar, value. Thin marks, one hue; a row opens the list behind it. */
+function Bars({ rows }: { rows: Bar[] }) {
+  const max = Math.max(1, ...rows.map((row) => row.value));
   return (
     <ul className="dash-bars">
       {rows.map((row) => {
-        const value = row.value ?? 0;
-        const text = row.value === null ? "—" : `${row.value}${unit}`;
+        const text = row.text ?? String(row.value);
         const inner = (
           <>
             <span className="dash-bar-label">{row.label}</span>
             <span className="dash-bar-track">
-              <span className="dash-bar" style={{ width: `${(value / max) * 100}%` }} />
+              <span className="dash-bar" style={{ width: `${(row.value / max) * 100}%` }} />
             </span>
-            <span className="dash-bar-value">{text}</span>
+            <span className={`dash-bar-value${row.alert && row.value ? " dash-bar-alert" : ""}`}>{text}</span>
           </>
         );
         return (
           <li key={row.key} title={`${row.label}: ${text}`}>
-            {href ? <a href={href(row.key)}>{inner}</a> : inner}
+            {row.href ? <a href={row.href}>{inner}</a> : <div>{inner}</div>}
           </li>
         );
       })}
@@ -86,7 +85,7 @@ function Bars({ rows, unit = "", href }: { rows: { key: string; label: string; v
 /** Approved vs rejected per week: two series side by side, legend above. */
 function WeeklyBars({ rows }: { rows: { week: string; approved: number; rejected: number }[] }) {
   const [hover, setHover] = useState<number | null>(null);
-  if (!rows.length) return <p className="admin-muted">No approvals or rejections in this period.</p>;
+  if (!rows.some((row) => row.approved || row.rejected)) return <p className="admin-muted">Nothing was approved or rejected in this period.</p>;
   const max = Math.max(1, ...rows.flatMap((row) => [row.approved, row.rejected]));
   return (
     <div className="dash-weekly">
@@ -105,10 +104,14 @@ function WeeklyBars({ rows }: { rows: { week: string; approved: number; rejected
             tabIndex={0}
           >
             <div className="dash-col-bars">
-              <span className="dash-col-bar dash-series-1" style={{ height: `${(row.approved / max) * 100}%` }} />
-              <span className="dash-col-bar dash-series-2" style={{ height: `${(row.rejected / max) * 100}%` }} />
+              {([row.approved, row.rejected] as const).map((value, series) => (
+                <span key={series} className="dash-col-slot">
+                  {value > 0 && rows.length <= 12 && <b>{value}</b>}
+                  {value > 0 && <span className={`dash-col-bar dash-series-${series + 1}`} style={{ height: `${(value / max) * 100}%` }} />}
+                </span>
+              ))}
             </div>
-            <small>{dayText(row.week).replace(/, \d{4}$/, "")}</small>
+            <small>{shortDay(row.week)}</small>
             {hover === index && (
               <span className="dash-tip" role="tooltip">
                 Week of {dayText(row.week)}
@@ -142,220 +145,209 @@ function WeeklyBars({ rows }: { rows: { week: string; approved: number; rejected
   );
 }
 
-/** The role-based dashboard (FRS 4.1). Each role gets its own widgets. */
+/** The role-based dashboard (FRS 4.1). Each role gets its own widgets; a widget opens the list behind it. */
 export function OverviewDashboard() {
   const { mode, can } = useAuth();
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [customerTypes, setCustomerTypes] = useState<{ id: string; name: string }[]>([]);
-  const [draft, setDraft] = useState<DashboardFilters>({});
-  const [filters, setFilters] = useState<DashboardFilters>({});
+  const projects = useProjects();
+  const [filters, setFilters] = useState<DashboardFilters | null>(null);
   const [data, setData] = useState<Dashboard | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (mode === "checking") return;
-    listProjects().then(setProjects).catch(() => setProjects([]));
-    listCustomerTypes(true)
-      .then((rows) => setCustomerTypes(rows as { id: string; name: string }[]))
-      .catch(() => setCustomerTypes([]));
-  }, [mode]);
+    const query = new URLSearchParams(window.location.search);
+    setFilters(Object.fromEntries(kept.map((key) => [key, query.get(key)]).filter(([, value]) => value)));
+  }, []);
+
+  const chosen: DashboardFilters = Object.fromEntries(Object.entries(filters ?? {}).filter(([, value]) => value));
+  const filtered = Object.keys(chosen).length > 0;
+  const crossed = wrongDates(chosen);
+  const key = JSON.stringify(chosen);
 
   useEffect(() => {
-    if (mode === "checking") return;
+    if (mode === "checking" || !filters || crossed) return;
     let cancelled = false;
     setError("");
-    getDashboard(filters)
+    // The address follows the choices, so Back from a report returns to the same dashboard.
+    window.history.replaceState(window.history.state, "", `/overview${filtered ? `?${new URLSearchParams(chosen)}` : ""}`);
+    getDashboard(chosen)
       .then((value) => !cancelled && setData(value))
-      .catch((failure) => !cancelled && setError(errorText(failure, "The dashboard could not be loaded.")));
+      .catch((failure) => {
+        if (cancelled) return;
+        setData(null); // never old numbers under new filters
+        setError(errorText(failure, "The dashboard could not be loaded."));
+      });
     return () => {
       cancelled = true;
     };
-  }, [mode, filters]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, filters === null, key, crossed]);
 
-  const set = (patch: Partial<DashboardFilters>) => setDraft((current) => ({ ...current, ...patch }));
-  const apply = (event: FormEvent) => {
-    event.preventDefault();
-    setFilters(Object.fromEntries(Object.entries(draft).filter(([, value]) => value)) as DashboardFilters);
+  // A widget opens the matching list with the same filters.
+  const scope = { ...(chosen.project_id && { project_id: chosen.project_id }), ...(chosen.customer_type_id && { customer_type_id: chosen.customer_type_id }) };
+  const period = { ...(chosen.date_from && { date_from: chosen.date_from }), ...(chosen.date_to && { date_to: chosen.date_to }) };
+  const report = (name: string, extra: Record<string, string> = {}) =>
+    can("reports", "view") ? `/reports?${new URLSearchParams({ report: name, ...scope, ...extra })}` : undefined;
+  const projectName = projects.find((project) => project.id === chosen.project_id)?.name;
+  const work = (path: string, query: Record<string, string> = {}) => {
+    const search = new URLSearchParams({ ...query, ...(projectName && { project: projectName }) }).toString();
+    return search ? `${path}?${search}` : path;
   };
-  // A widget opens the matching report for the same project and customer type (FRS 4.1).
-  const report = (name: string, extra: Record<string, string> = {}) => {
-    if (!can("reports", "view")) return undefined;
-    const scope = { ...(filters.project_id && { project_id: filters.project_id }), ...(filters.customer_type_id && { customer_type_id: filters.customer_type_id }) };
-    const query = new URLSearchParams({ report: name, ...scope, ...extra });
-    return `/reports?${query}`;
+  const stageList = (stage: string) => {
+    if (data?.role === "admin" || data?.role === "project_manager") return work("/workflow/pending", { stage });
+    if (data?.role === "reviewer" && stage === "review") return work("/queues/review");
+    if (data?.role === "approver" && stage === "approval") return work("/queues/approval");
+    return undefined;
   };
-  const projectName = (id: string) => projects.find((project) => project.id === id)?.name ?? "";
+  const days = (value: number | null) => (value === null ? "—" : value < 1 ? "< 1 day" : `${value} ${value === 1 ? "day" : "days"}`);
 
   return (
-    <PageFrame back={{ href: "/dashboard", label: "Home" }} eyebrow="DASHBOARD" title="Dashboard" lead="Where the work stands, for your role.">
-      <form className="admin-card settings-inline insight-filters dash-filters" onSubmit={apply} aria-label="Filter the dashboard">
-        <label>
-          Customer type
-          <select aria-label="Customer type" value={draft.customer_type_id ?? ""} onChange={(event) => set({ customer_type_id: event.target.value })}>
-            <option value="">All</option>
-            {customerTypes.map((row) => (
-              <option key={row.id} value={row.id}>
-                {row.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Project
-          <select aria-label="Project" value={draft.project_id ?? ""} onChange={(event) => set({ project_id: event.target.value })}>
-            <option value="">All projects</option>
-            {projects.map((project) => (
-              <option key={project.id} value={project.id}>
-                {project.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          From
-          <input aria-label="From" type="date" value={draft.date_from ?? ""} onChange={(event) => set({ date_from: event.target.value })} />
-        </label>
-        <label>
-          To
-          <input aria-label="To" type="date" value={draft.date_to ?? ""} onChange={(event) => set({ date_to: event.target.value })} />
-        </label>
-        <button className="admin-primary">Apply</button>
-      </form>
-      {error && (
+    <PageFrame wide back={{ href: "/dashboard", label: "Home" }} eyebrow="DASHBOARD" title="Dashboard" lead="Where the work stands. Click a number to open the list behind it.">
+      <FilterRow
+        filters={filters ?? {}}
+        dates="Period"
+        onChange={(patch) => setFilters((current) => ({ ...current, ...patch }))}
+        onReset={filtered ? () => setFilters({}) : undefined}
+      />
+      {(chosen.date_from || chosen.date_to) && !crossed && (
+        <p className="dash-hint">The period applies to due dates, decisions, days per stage, comments and activity. Everything else shows today.</p>
+      )}
+      {(error || crossed) && (
         <p className="admin-notice admin-notice-error" role="alert">
-          {error}
+          {crossed ? "The first date is after the second one." : error}
         </p>
       )}
-      {!data && !error && <p className="admin-muted">Loading the dashboard…</p>}
-      {data && (
-        <div className="dash-grid">
-          {(data.my_queue || data.due_dates || data.comments) && (
-            <div className="dash-tiles dash-wide">
-              {data.my_queue && (
-                <>
-                  <Tile value={data.my_queue.assigned} text="Waiting for me" href="/my-work" />
-                  <Tile value={data.my_queue.overdue} text="Mine overdue" href="/my-work?tab=overdue" tone={data.my_queue.overdue ? "alert" : undefined} />
-                  <Tile value={data.my_queue.due_this_week} text="Mine due this week" href="/my-work?tab=due_week" />
-                </>
-              )}
-              {data.due_dates && (
-                <>
-                  <Tile value={data.due_dates.overdue} text="Documents overdue" href={report("due-date-performance", { result: "overdue" })} tone={data.due_dates.overdue ? "alert" : undefined} />
-                  <Tile value={data.due_dates.met} text="Due dates met" href={report("due-date-performance", { result: "met" })} />
-                  <Tile value={data.due_dates.missed} text="Due dates missed" href={report("due-date-performance", { result: "missed" })} />
-                </>
-              )}
-              {data.comments && <Tile value={data.comments.open} text="Open comments" />}
-            </div>
+      {!data && !error && !crossed && <p className="admin-muted">Loading the dashboard…</p>}
+      {data && !crossed && (
+        <>
+          {data.my_queue && (
+            <section className="dash-tiles" aria-label="My queue">
+              <Tile value={data.my_queue.assigned} text="Waiting for me" href={work("/my-work")} />
+              <Tile value={data.my_queue.overdue} text="Mine overdue" href={work("/my-work", { tab: "overdue" })} alert />
+              <Tile value={data.my_queue.due_this_week} text="Mine due this week" href={work("/my-work", { tab: "due_week" })} />
+            </section>
           )}
-          {data.project_status && (
-            <Card title="Projects by status">
-              <Bars rows={data.project_status.map((row) => ({ key: row.status, label: label(row.status), value: row.count }))} />
-            </Card>
-          )}
-          {data.document_status && (
-            <Card title="Documents by status">
-              <Bars rows={data.document_status.map((row) => ({ key: row.status, label: label(row.status), value: row.count }))} href={can("reports", "view") ? (key) => report("document-status", { status: key })! : undefined} />
-            </Card>
-          )}
-          {data.pending_by_stage && (
-            <Card title="Pending by stage">
-              <Bars rows={data.pending_by_stage.map((row) => ({ key: row.stage, label: label(row.stage), value: row.count }))} href={(key) => `/workflow/pending?stage=${key}`} />
-            </Card>
-          )}
-          {data.average_days_per_stage && (
-            <Card title="Average days per stage">
-              <Bars
-                unit=" d"
-                rows={Object.entries(data.average_days_per_stage).map(([stage, value]) => ({ key: stage, label: label(stage), value }))}
-              />
-            </Card>
-          )}
-          {data.comments && (
-            <Card title="Review comments">
-              <Bars rows={(["open", "addressed", "closed"] as const).map((key) => ({ key, label: label(key === "open" ? "Open" : key === "addressed" ? "Addressed" : "Closed"), value: data.comments![key] }))} />
-            </Card>
-          )}
-          {data.users_by_role && (
-            <Card title="Active users by role">
-              <Bars rows={data.users_by_role.map((row) => ({ key: row.role, label: row.role, value: row.count }))} />
-            </Card>
-          )}
-          {data.approved_vs_rejected_by_week && (
-            <Card title="Approved and rejected per week" wide>
-              <WeeklyBars rows={data.approved_vs_rejected_by_week} />
-            </Card>
-          )}
-          {data.documents_per_user && (
-            <Card title="Workload by person">
-              {data.documents_per_user.length === 0 ? (
-                <p className="admin-muted">Nobody holds a document right now.</p>
-              ) : (
-                <table className="loc-table dash-table">
-                  <thead>
-                    <tr>
-                      <th>Person</th>
-                      <th>Holding</th>
-                      <th>Editor of</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.documents_per_user.slice(0, 10).map((row) => (
-                      <tr key={row.user_id}>
-                        <td>{row.name ?? "—"}</td>
-                        <td>{row.holding}</td>
-                        <td>{row.editor_of}</td>
-                      </tr>
+          <div className="dash-grid">
+            {data.project_status && (
+              <Card title="Projects by status">
+                <Bars
+                  rows={data.project_status.map((row) => ({
+                    key: row.status,
+                    label: labels[row.status],
+                    value: row.count,
+                    text: `${row.count} · ${Math.round(row.percent)}%`,
+                    href: chosen.project_id
+                      ? `/projects/${chosen.project_id}`
+                      : `/dashboard?${new URLSearchParams({ status: row.status, ...(chosen.customer_type_id && { customer_type_id: chosen.customer_type_id }) })}`,
+                  }))}
+                />
+              </Card>
+            )}
+            {data.document_status && (
+              <Card title="Documents by status">
+                <Bars rows={data.document_status.map((row) => ({ key: row.status, label: labels[row.status], value: row.count, href: report("document-status", { status: row.status }) }))} />
+              </Card>
+            )}
+            {data.due_dates && (
+              <Card title="Due dates">
+                <Bars
+                  rows={(["met", "missed", "overdue", "upcoming", "no_date"] as const).map((result) => ({
+                    key: result,
+                    label: labels[result],
+                    value: data.due_dates![result],
+                    href: report("due-date-performance", { result, ...period }),
+                    alert: result === "overdue",
+                  }))}
+                />
+              </Card>
+            )}
+            {data.pending_by_stage && (
+              <Card title="Pending by stage">
+                <Bars rows={data.pending_by_stage.map((row) => ({ key: row.stage, label: labels[row.stage], value: row.count, href: stageList(row.stage) }))} />
+              </Card>
+            )}
+            {data.average_days_per_stage && (
+              <Card title="Average days per stage">
+                <Bars rows={Object.entries(data.average_days_per_stage).map(([stage, value]) => ({ key: stage, label: labels[stage], value: value ?? 0, text: days(value), href: stageList(stage) }))} />
+              </Card>
+            )}
+            {data.comments && (
+              <Card title="Review comments">
+                <Bars rows={(["open", "addressed", "closed"] as const).map((state) => ({ key: state, label: labels[state], value: data.comments![state], href: report("document-status", { comments: state }) }))} />
+              </Card>
+            )}
+            {data.users_by_role && (
+              <Card title="Active users by role">
+                <Bars rows={data.users_by_role.map((row) => ({ key: row.role, label: row.role, value: row.count, href: `/admin/users?${new URLSearchParams({ status: "active", q: row.role })}` }))} />
+              </Card>
+            )}
+            {data.role === "approver" && data.approved_vs_rejected_by_week && (
+              <Card title="My decisions per week">
+                <WeeklyBars rows={data.approved_vs_rejected_by_week} />
+              </Card>
+            )}
+          </div>
+          <div className="dash-grid dash-grid-large">
+            {data.role !== "approver" && data.approved_vs_rejected_by_week && (
+              <Card title="Approved and rejected per week">
+                <WeeklyBars rows={data.approved_vs_rejected_by_week} />
+              </Card>
+            )}
+            {data.documents_per_user && (
+              <Card title="Documents per person" note="held now" more={{ href: report("user-workload"), label: "See the workload" }}>
+                {data.documents_per_user.length === 0 ? (
+                  <p className="admin-muted">Nobody holds a document right now.</p>
+                ) : (
+                  <Bars rows={data.documents_per_user.slice(0, 8).map((row) => ({ key: row.user_id, label: row.name ?? "—", value: row.holding }))} />
+                )}
+              </Card>
+            )}
+            {data.planned_next_14_days && (
+              <Card title="Planned for the next 14 days" more={data.planned_next_14_days.length > 8 ? { href: report("due-date-performance", { result: "upcoming" }), label: "See all planned" } : undefined}>
+                {data.planned_next_14_days.length === 0 ? (
+                  <p className="admin-muted">No submissions are planned in the next two weeks.</p>
+                ) : (
+                  <ul className="dash-list">
+                    {data.planned_next_14_days.slice(0, 8).map((row) => (
+                      <li key={row.id}>
+                        <span>
+                          <a href={`/documents/${row.id}`}>{row.name}</a>
+                          <small>{[row.project, row.stage && labels[row.stage]].filter(Boolean).join(" · ")}</small>
+                        </span>
+                        <time>{dayText(row.planned_submission_date)}</time>
+                      </li>
                     ))}
-                  </tbody>
-                </table>
-              )}
-            </Card>
-          )}
-          {data.planned_next_14_days && (
-            <Card title="Planned for the next 14 days">
-              {data.planned_next_14_days.length === 0 ? (
-                <p className="admin-muted">No submissions are planned in the next two weeks.</p>
-              ) : (
-                <ul className="dash-list">
-                  {data.planned_next_14_days.map((row) => (
-                    <li key={row.id}>
-                      <a href={`/documents/${row.id}`}>{row.name}</a>
-                      <small>
-                        {[projectName(row.project_id), row.stage ? label(row.stage) : null].filter(Boolean).join(" · ")}
-                      </small>
-                      <span>{dayText(row.planned_submission_date)}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Card>
-          )}
-          {data.recent_activity && (
-            <Card title="Recent activity" wide>
-              {data.recent_activity.length === 0 ? (
-                <p className="admin-muted">Nothing has happened yet.</p>
-              ) : (
-                <ul className="dash-list">
-                  {data.recent_activity.map((row, index) => (
-                    <li key={index}>
-                      <span>
-                        <strong>{row.actor ?? "System"}</strong> {activity(row.action)}
-                        {row.document && row.document_id && (
-                          <>
-                            {" "}
-                            · <a href={`/documents/${row.document_id}`}>{row.document}</a>
-                          </>
-                        )}
-                      </span>
-                      <span className="admin-muted">{timeText(row.occurred_at)}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Card>
-          )}
-        </div>
+                  </ul>
+                )}
+              </Card>
+            )}
+            {data.recent_activity && (
+              <Card title="Recent activity" more={can("audit_settings", "view") ? { href: "/admin/audit", label: "See the audit log" } : undefined}>
+                {data.recent_activity.length === 0 ? (
+                  <p className="admin-muted">{filtered ? "Nothing happened here with these filters." : "Nothing has happened yet."}</p>
+                ) : (
+                  <ul className="dash-list">
+                    {data.recent_activity.map((row, index) => (
+                      <li key={index}>
+                        <span>
+                          <strong>{row.actor ?? "System"}</strong> {activityVerb(row.action)}{" "}
+                          {row.document_id ? (
+                            <a href={`/documents/${row.document_id}`}>{row.document}</a>
+                          ) : (
+                            <>
+                              {row.entity_type !== "project" && "a document in "}
+                              {row.project ? <a href={`/projects/${row.project_id}`}>{row.project}</a> : "a project"}
+                            </>
+                          )}
+                        </span>
+                        <time>{timeText(row.occurred_at)}</time>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Card>
+            )}
+          </div>
+        </>
       )}
     </PageFrame>
   );

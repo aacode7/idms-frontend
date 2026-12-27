@@ -96,6 +96,9 @@ function Holder({ row }: { row: WorkRow }) {
 /** What can be done from a list. The other steps need the document open in front of you. */
 const listActions: WorkflowAction[] = ["reassign", "remind", "recall", "close"];
 
+/** The dashboard links here with ?project=Name when it is filtered to one project. */
+const linkedProject = () => (typeof window === "undefined" ? "" : (new URLSearchParams(window.location.search).get("project") ?? ""));
+
 /** One workflow page: a card with the shared table and the row actions (FRS 3.2, 4.3). */
 function WorkPage({
   id,
@@ -127,7 +130,8 @@ function WorkPage({
   const [open, setOpen] = useState<{ row: WorkRow; action: WorkflowAction } | null>(null);
   const [done, setDone] = useState("");
   const menu = (row: WorkRow) => listActions.filter((action) => row.allowed_actions.includes(action));
-  const projects = [...new Set((rows ?? []).map((row) => row.project ?? ""))].filter(Boolean).sort((a, b) => a.localeCompare(b));
+  // The linked project stays a choice when it has no rows here: the list is then empty, not everyone's.
+  const projects = [...new Set([linkedProject(), ...(rows ?? []).map((row) => row.project ?? "")])].filter(Boolean).sort((a, b) => a.localeCompare(b));
 
   const all: Column<WorkRow>[] = [
     {
@@ -221,6 +225,7 @@ function WorkPage({
             tableClassName="loc-table projects-table projects-home work-table"
             rowClassName={(row) => (row.stage_overdue ? "doc-row-overdue" : undefined)}
             columns={all}
+            initialFilters={{ project: linkedProject() }}
           />
         )}
       </section>

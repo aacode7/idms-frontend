@@ -6,32 +6,9 @@ import {
   statusLabels,
   type DocumentRow,
 } from "../../lib/api/documents";
+import { dateText, dayOf, dayText, timeText } from "../../lib/dates";
 
-/** "2026-12-24" shown in local time, without shifting a day. */
-export function dayText(value: string | null | undefined) {
-  if (!value) return "—";
-  const [year, month, day] = value.slice(0, 10).split("-").map(Number);
-  return new Date(year, month - 1, day).toLocaleDateString(undefined, {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
-}
-
-/** The day of a moment in time; timeText adds the hour. */
-export const dateText = (value: string | null | undefined) =>
-  value ? new Date(value).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "—";
-
-export function timeText(value: string | null | undefined) {
-  if (!value) return "—";
-  return new Date(value).toLocaleString(undefined, {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
+export { dateText, dayText, timeText };
 
 export function StagePill({ row }: { row: Pick<DocumentRow, "workflow_stage" | "status"> }) {
   const stage = row.workflow_stage;
@@ -46,8 +23,11 @@ const many = (count: number) => `${count} ${count === 1 ? "day" : "days"}`;
 
 /** Whole days from today to a due date, on the reader's calendar: 0 is today, -2 two days ago. */
 function daysTo(value: string) {
-  const day = (date: Date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
-  return Math.round((day(new Date(value)) - day(new Date())) / 86_400_000);
+  const day = (moment: string | Date) => {
+    const [year, month, date] = dayOf(moment);
+    return Date.UTC(year, month - 1, date);
+  };
+  return Math.round((day(value) - day(new Date())) / 86_400_000);
 }
 
 /** "2 days late", "Due today", "3 days left"; empty without a due date. */

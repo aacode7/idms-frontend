@@ -14,6 +14,7 @@ import {
   type PermissionAction,
   type PermissionModule,
 } from "../../types/auth";
+import { setDatePreferences } from "../dates";
 import { apiUrl, checkSession, logout } from "./api";
 
 type AuthState = {
@@ -109,7 +110,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<
     "checking" | "enabled" | "unavailable" | "leaving"
   >("checking");
-  const [user, setUser] = useState<CurrentUser | null>(null);
+  const [user, setCurrent] = useState<CurrentUser | null>(null);
+  const setUser = (person: CurrentUser) => {
+    setDatePreferences(person); // before anything is drawn with them
+    setCurrent(person);
+  };
 
   useEffect(() => {
     let cancelled = false;

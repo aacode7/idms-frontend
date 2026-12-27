@@ -16,7 +16,7 @@ import {
 } from "../../lib/api/master-data";
 import { useAuth } from "../../lib/auth/session";
 import { ConfirmDialog, PageFrame } from "../admin/page-frame";
-import { dateText } from "../projects/projects-list";
+import { dateText } from "../../lib/dates";
 
 /** Document mappings (FRS 3.4): which sections make up each document. */
 export function MappingsAdmin() {

@@ -16,20 +16,12 @@ import {
   type ProjectStatus,
 } from "../../lib/api/projects";
 import { useAuth } from "../../lib/auth/session";
+import { dateText } from "../../lib/dates";
 import { ConfirmDialog } from "../admin/page-frame";
 import { DataTable, type Column } from "../data-table";
 import { RowMenu } from "../row-menu";
 import { CloneDialog } from "./project-dialogs";
 import { ProjectForm } from "./project-form";
-
-export const dateText = (value: string | null | undefined) =>
-  value
-    ? new Date(value).toLocaleDateString(undefined, {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      })
-    : "—";
 
 export function StatusPill({ project }: { project: Project }) {
   if (project.archived_at)
@@ -85,6 +77,15 @@ export function ProjectsList() {
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const canCreate = can("projects", "create");
+
+  // The dashboard links here with ?status=on_hold.
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search);
+    const status = query.get("status") as ProjectStatus | null;
+    const customer_type_id = query.get("customer_type_id") ?? "";
+    if ((status && status in statusLabels) || customer_type_id)
+      setFilters((current) => ({ ...current, customer_type_id, status: status && status in statusLabels ? status : "" }));
+  }, []);
 
   useEffect(() => {
     if (mode === "checking") return;

@@ -8,9 +8,8 @@ import {
   uploadSignature,
 } from "../../lib/auth/api";
 import { useAuth } from "../../lib/auth/session";
-import { errorText, PageFrame } from "./page-frame";
-
-const dateFormats = ["", "DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD", "DD MMM YYYY"];
+import { dateFormats, dayOf, formatDay } from "../../lib/dates";
+import { errorText, formatDateTime, PageFrame } from "./page-frame";
 
 /** Time zones the browser knows, with the person's own first. */
 function timeZones(current: string | null): string[] {
@@ -18,9 +17,11 @@ function timeZones(current: string | null): string[] {
     supportedValuesOf?: (key: string) => string[];
   };
   const all = intl.supportedValuesOf?.("timeZone") ?? [];
-  const local = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  return [...new Set([current ?? "", local, ...all].filter(Boolean))];
+  return [...new Set([current ?? "", ...all].filter(Boolean))];
 }
+
+const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+const zoneName = (zone: string) => zone.replace(/_/g, " ");
 
 export function AccountSettings() {
   const { mode, user, refresh } = useAuth();
@@ -36,13 +37,22 @@ export function AccountSettings() {
   const [signatureBusy, setSignatureBusy] = useState(false);
   const [signatureError, setSignatureError] = useState("");
 
+  // Only when the saved details change: the session is read again whenever the
+  // person returns to this tab, and that must not undo what they are typing.
   useEffect(() => {
-    if (!user) return;
-    setName(user.name);
-    setTimeZone(user.time_zone ?? "");
-    setDateFormat(user.date_format ?? "");
-    setEmails(user.email_notifications);
-  }, [user]);
+    setName(user?.name ?? "");
+    setTimeZone(user?.time_zone ?? "");
+    setDateFormat(user?.date_format ?? "");
+    setEmails(user?.email_notifications ?? true);
+  }, [user?.name, user?.time_zone, user?.date_format, user?.email_notifications]);
+
+  const changed =
+    user !== null &&
+    (name.trim() !== user.name ||
+      timeZone !== (user.time_zone ?? "") ||
+      dateFormat !== (user.date_format ?? "") ||
+      emails !== user.email_notifications);
+  const today = dayOf(new Date());
 
   useEffect(() => {
     if (!user?.has_signature) {
@@ -127,7 +137,7 @@ export function AccountSettings() {
             aria-labelledby="profile-title"
           >
             <h2 id="profile-title">Your details</h2>
-            {notice && (
+            {notice && !changed && (
               <p className="admin-notice admin-notice-ok" role="status">
                 {notice}
               </p>
@@ -151,10 +161,10 @@ export function AccountSettings() {
               value={timeZone}
               onChange={(event) => setTimeZone(event.target.value)}
             >
-              <option value="">Use my browser's time zone</option>
+              <option value="">Same as this computer ({zoneName(localZone())})</option>
               {timeZones(user.time_zone).map((zone) => (
                 <option key={zone} value={zone}>
-                  {zone}
+                  {zoneName(zone)}
                 </option>
               ))}
             </select>
@@ -164,9 +174,10 @@ export function AccountSettings() {
               value={dateFormat}
               onChange={(event) => setDateFormat(event.target.value)}
             >
+              <option value="">Same as this browser ({formatDay(today, null)})</option>
               {dateFormats.map((format) => (
                 <option key={format} value={format}>
-                  {format || "Default"}
+                  {formatDay(today, format)} ({format})
                 </option>
               ))}
             </select>
@@ -178,11 +189,13 @@ export function AccountSettings() {
               />
               Send me email notifications
             </label>
-            <button className="admin-primary" disabled={saving}>
+            <p className="admin-field-hint">The bell at the top shows your notifications either way.</p>
+            <button className="admin-primary" disabled={saving || !changed || !name.trim()}>
               {saving ? "Saving…" : "Save details"}
             </button>
           </form>
 
+          <div className="account-side">
           <section className="admin-card" aria-labelledby="who-title">
             <h2 id="who-title">Your access</h2>
             <dl className="account-details">
@@ -194,12 +207,14 @@ export function AccountSettings() {
               <dd>{user.company_name ?? "—"}</dd>
               <dt>Location</dt>
               <dd>{user.location_name ?? "—"}</dd>
+              <dt>Last sign-in</dt>
+              <dd>{formatDateTime(user.last_login_at)}</dd>
             </dl>
             <p className="admin-muted">
-              Your email, role, company and location are set by your IDMS
-              Admin.
+              Only an IDMS Admin can change these.
             </p>
-
+          </section>
+          <section className="admin-card" aria-labelledby="signature-title">
             <h2 id="signature-title">Signature</h2>
             {signatureError && (
               <p className="admin-notice admin-notice-error" role="alert">
@@ -243,6 +258,7 @@ export function AccountSettings() {
             </div>
             <p className="admin-field-hint">A PNG or JPG image.</p>
           </section>
+          </div>
         </div>
       )}
     </PageFrame>

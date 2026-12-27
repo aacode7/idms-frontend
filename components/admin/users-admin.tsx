@@ -61,6 +61,12 @@ export function UsersAdmin() {
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<StatusFilter>("all");
+  // The dashboard links here with ?status=active&q=Editor.
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search);
+    if (query.get("q")) setSearch(query.get("q")!);
+    if (query.get("status") === "active") setFilter("active");
+  }, []);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");

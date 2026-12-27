@@ -321,6 +321,17 @@ test("a stuck document is reassigned from the pending list", async ({ page }) =>
   expect(calls.filter((call) => call.path === "/workflow/pending").length).toBeGreaterThan(1);
 });
 
+test("a link from the dashboard shows one project, also when nothing waits there", async ({ page }) => {
+  await mockApi(page, "admin", "review");
+  const rows = page.getByRole("table", { name: "Pending workflow" }).locator("tbody tr");
+  await page.goto("/workflow/pending?project=Jubail+Tank+Farm");
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("Cable Schedule");
+  await page.goto("/workflow/pending?project=Quiet+Project");
+  await expect(page.getByText("Nothing matches the search or filters.")).toBeVisible();
+  await expect(page.getByText("Cable Schedule")).toHaveCount(0);
+});
+
 test("workflow lists can be searched, filtered by project and exported", async ({ page }) => {
   await mockApi(page, "project_manager", "review");
   await page.goto("/workflow/pending?stage=editing");

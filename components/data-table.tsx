@@ -103,6 +103,7 @@ export function DataTable<T>({
   className = "",
   tableClassName = "admin-table",
   rowClassName,
+  initialFilters = {},
 }: {
   /** Saves this list's columns and sort under this name. */
   id: string;
@@ -127,13 +128,15 @@ export function DataTable<T>({
   /** The look of the table itself. */
   tableClassName?: string;
   rowClassName?: (row: T) => string | undefined;
+  /** Column filters chosen at the start, by column key. */
+  initialFilters?: Record<string, string>;
 }) {
   const server = onSort !== undefined;
   const local = useTableSort(id, defaultSort);
   const sort = server ? (serverSort ?? null) : local.sort;
   const [shown, setShown] = useState<Record<string, boolean>>({});
   const [search, setSearch] = useState("");
-  const [filters, setFilters] = useState<Record<string, string>>({});
+  const [filters, setFilters] = useState<Record<string, string>>(initialFilters);
   const [menuOpen, setMenuOpen] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
 

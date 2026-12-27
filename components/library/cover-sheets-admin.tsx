@@ -18,7 +18,7 @@ import { listProjects, type Project } from "../../lib/api/projects";
 import { useAuth } from "../../lib/auth/session";
 import { ConfirmDialog, PageFrame } from "../admin/page-frame";
 import { OfficeViewer } from "../office/office-viewer";
-import { dateText } from "../projects/projects-list";
+import { dateText } from "../../lib/dates";
 
 const kindLabels: Record<CoverSheetKind, string> = {
   generic: "Generic",
