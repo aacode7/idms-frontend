@@ -131,7 +131,7 @@ export function StatusDialog({
   );
 }
 
-/** A clone copies the details, team and scope defaults, not the documents. */
+/** A clone copies the details and the team, not the documents. */
 export function CloneDialog({
   project,
   onCancel,
@@ -173,8 +173,8 @@ export function CloneDialog({
       }}
     >
       <p className="admin-muted">
-        The new project gets the same customer, affiliate, settings, team and
-        scope defaults. Documents and uploaded sections are not copied.
+        The new project gets the same customer, affiliate, settings and
+        team. Documents and uploaded sections are not copied.
         {project.cover_sheet_mode === "project" &&
           " It starts with the generic cover sheet, because this one is made for the first project."}
       </p>

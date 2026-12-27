@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useState, type ReactNode } from "react";
 import { errorText } from "../../lib/api/client";
 import type { DocumentDetail, DocumentRow } from "../../lib/api/documents";
 import { documentAudit, type AuditRow } from "../../lib/api/insights";
@@ -12,6 +12,8 @@ import {
   type HistoryRow,
   type WorkflowAction,
 } from "../../lib/api/workflow";
+import { auditWords, detailText } from "../insights/audit-text";
+import { RowMenu } from "../row-menu";
 import { dateText, dayText, Dialog, dueState, timeText } from "./doc-ui";
 import { useProjectClosed } from "./project-closed";
 
@@ -61,14 +63,39 @@ export const actionButton = (action: WorkflowAction, document: DocumentRow) => s
 
 /** Steps that move a document forward, so an unanswered comment is worth a second look. */
 const forward: WorkflowAction[] = ["send_for_review", "forward_for_approval", "approve", "finalize"];
+/** The person's own next steps are buttons; everything else is in the menu. */
+const nextSteps: WorkflowAction[] = [...forward, "return_to_editor", "reject"];
 
-/** The workflow buttons in the document header. */
-export function WorkflowActions({ document, onDone }: { document: DocumentDetail; onDone: () => void }) {
+/** The workflow buttons in the document header, and a menu with the rest. */
+export function WorkflowActions({
+  document,
+  quiet,
+  menu,
+  onStart,
+  before,
+  onDone,
+}: {
+  document: DocumentDetail;
+  /** Another button is the main one now. */
+  quiet?: boolean;
+  /** More entries for the menu. */
+  menu?: ReactNode;
+  /** An action was chosen. */
+  onStart: () => void;
+  /** Waited for before the action is sent. */
+  before: () => Promise<void>;
+  onDone: () => void;
+}) {
   const [open, setOpen] = useState<WorkflowAction | null>(null);
   const [done, setDone] = useState("");
   const closed = useProjectClosed();
   const actions = closed ? [] : document.allowed_actions;
-  if (!actions.length && !done) return null;
+  const start = (action: WorkflowAction) => () => {
+    setDone("");
+    setOpen(action);
+    onStart();
+  };
+  const others = actions.filter((action) => !nextSteps.includes(action));
   return (
     <>
       {done && (
@@ -76,26 +103,34 @@ export function WorkflowActions({ document, onDone }: { document: DocumentDetail
           {done}
         </span>
       )}
-      {actions.map((action) => {
+      {actions.filter((action) => nextSteps.includes(action)).map((action) => {
         const item = spec(action, document);
         return (
           <button
             key={action}
             type="button"
-            className={item.primary ? "admin-primary" : item.danger ? "secondary wf-danger" : "secondary"}
-            onClick={() => {
-              setDone("");
-              setOpen(action);
-            }}
+            className={item.primary && !quiet ? "admin-primary" : item.danger ? "secondary wf-danger" : "secondary"}
+            onClick={start(action)}
           >
             {item.button}
           </button>
         );
       })}
+      {(others.length > 0 || menu) && (
+        <RowMenu label="More for this document">
+          {others.map((action) => (
+            <button key={action} type="button" className={action === "close" ? "row-menu-danger" : undefined} onClick={start(action)}>
+              {spec(action, document).button}
+            </button>
+          ))}
+          {menu}
+        </RowMenu>
+      )}
       {open && (
         <ActionDialog
           document={document}
           action={open}
+          before={before}
           onClose={() => setOpen(null)}
           onDone={(message) => {
             setOpen(null);
@@ -111,11 +146,13 @@ export function WorkflowActions({ document, onDone }: { document: DocumentDetail
 export function ActionDialog({
   document,
   action,
+  before,
   onClose,
   onDone,
 }: {
   document: DocumentRow;
   action: WorkflowAction;
+  before?: () => Promise<void>;
   onClose: () => void;
   onDone: (message: string) => void;
 }) {
@@ -149,6 +186,7 @@ export function ActionDialog({
     setBusy(true);
     setError("");
     try {
+      await before?.();
       const row = await takeAction(document.id, action, {
         to_user_id: item.person ? person || null : undefined,
         reason: reason.trim() || null,
@@ -339,9 +377,7 @@ export function HistoryPanel({ document }: { document: DocumentDetail }) {
   );
 }
 
-const words = (value: string) => value.replace(/_/g, " ").replace(/^./, (first) => first.toUpperCase());
-
-/** Every recorded change to this document, newest first (FRS 3.10). */
+/** Every recorded change to this document, newest first (FRS 3.2). */
 export function ActivityPanel({ document }: { document: DocumentDetail }) {
   const [rows, setRows] = useState<AuditRow[] | null>(null);
   const [error, setError] = useState("");
@@ -375,13 +411,8 @@ export function ActivityPanel({ document }: { document: DocumentDetail }) {
             <tr key={row.id}>
               <td>{timeText(row.occurred_at)}</td>
               <td>{row.actor ?? "System"}</td>
-              <td>{actionLabels[row.action] ?? words(row.action)}</td>
-              <td className="insight-details">
-                {Object.entries(row.details ?? {})
-                  .filter(([, value]) => value !== null && value !== "" && typeof value !== "object")
-                  .map(([key, value]) => `${words(key)}: ${String(value)}`)
-                  .join(" · ")}
-              </td>
+              <td>{actionLabels[row.action] ?? auditWords(row.action)}</td>
+              <td className="insight-details">{detailText(row.details)}</td>
             </tr>
           ))}
         </tbody>

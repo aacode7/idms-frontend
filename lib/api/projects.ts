@@ -1,5 +1,5 @@
 // Projects (FRS 3.5): the project record, its status, clone and archive,
-// scope defaults and section replacements. The team is in ./team.
+// and section replacements. The team is in ./team.
 
 import { del, fileUrl, get, post, put, upload } from "./client";
 
@@ -85,24 +85,6 @@ export type StatusChange = {
   changed_at: string;
 };
 
-export type ScopeDefault = {
-  scope_id: string;
-  scope: string | null;
-  default_editor_id: string | null;
-  default_editor: string | null;
-  default_reviewer_id: string | null;
-  default_reviewer: string | null;
-  default_approver_id: string | null;
-  default_approver: string | null;
-};
-
-export type ScopeDefaultInput = {
-  scope_id: string;
-  default_editor_id: string | null;
-  default_reviewer_id: string | null;
-  default_approver_id: string | null;
-};
-
 export type SectionReplacement = {
   id: string;
   project_id: string;
@@ -154,7 +136,7 @@ export const changeStatus = (
 export const statusHistory = (id: string) =>
   get<StatusChange[]>(`/projects/${id}/status-history`);
 
-/** Copies the details, team and scope defaults, not the documents. */
+/** Copies the details and the team, not the documents. */
 export const cloneProject = (
   id: string,
   body: { name: string; project_number: string },
@@ -163,13 +145,6 @@ export const archiveProject = (id: string) =>
   post<Project>(`/projects/${id}/archive`);
 export const unarchiveProject = (id: string) =>
   post<Project>(`/projects/${id}/unarchive`);
-
-export const listScopeDefaults = (id: string) =>
-  get<ScopeDefault[]>(`/projects/${id}/scope-defaults`);
-export const setScopeDefault = (id: string, body: ScopeDefaultInput) =>
-  put<ScopeDefault[]>(`/projects/${id}/scope-defaults`, body);
-export const removeScopeDefault = (id: string, scopeId: string) =>
-  del(`/projects/${id}/scope-defaults/${scopeId}`);
 
 export const listReplacements = (id: string) =>
   get<SectionReplacement[]>(`/projects/${id}/section-replacements`);

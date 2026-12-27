@@ -2,7 +2,7 @@
 // planning documents, document numbers, revisions, compare, preview,
 // export and customer submissions.
 
-import { del, fileUrl, get, post, put, upload, type ImportResult } from "./client";
+import { del, fileUrl, get, post, put, send, upload, type ImportResult } from "./client";
 import type { ViewerConfig } from "./office";
 import type { WorkflowAction } from "./workflow";
 
@@ -56,6 +56,10 @@ export type DocumentRow = {
   finalized_at: string | null;
   created_at: string;
   updated_at: string;
+  /** The workflow buttons for this person, decided by the server. Sent with lists and the document page. */
+  allowed_actions?: WorkflowAction[];
+  /** True only for the Editor holding the document in editing (FRS 5). */
+  can_edit_content?: boolean;
   /** Present in My Work and the queues. */
   project?: string | null;
 };
@@ -69,9 +73,7 @@ export type Revision = {
 };
 
 export type DocumentDetail = DocumentRow & {
-  /** The workflow buttons for this person, decided by the server. */
   allowed_actions: WorkflowAction[];
-  /** True only for the Editor holding the document in editing. */
   can_edit_content: boolean;
   revisions: Revision[];
 };
@@ -87,10 +89,24 @@ export type RevisionListRow = {
 };
 
 export type DocumentFilters = {
-  status?: DocumentStatus | "";
+  status?: string;
+  stage?: string;
   scope_id?: string;
   assigned_to_id?: string;
   overdue?: boolean;
+  q?: string;
+};
+
+/** A template name found in the final file, with its value ("" is still empty). */
+export type FilledField = { name: string; value: string; in: ("document" | "cover")[] };
+
+export type FieldReport = {
+  /** False when placeholder replacement is off for this document. */
+  filling: boolean;
+  cover_sheet: boolean;
+  fields: FilledField[];
+  /** Words in < > or {{ }} that IDMS has no value for; they stay as written. */
+  unknown: string[];
 };
 
 export type NewDocument = {
@@ -178,18 +194,21 @@ export const stageLabels: Record<WorkflowStage, string> = {
   closed: "Closed",
 };
 
-export const listDocuments = (projectId: string, filters: DocumentFilters = {}) =>
-  get<DocumentRow[]>(`/projects/${projectId}/documents`, {
-    status: filters.status || undefined,
-    scope_id: filters.scope_id || undefined,
-    assigned_to_id: filters.assigned_to_id || undefined,
-    overdue: filters.overdue === undefined ? undefined : String(filters.overdue),
-  });
+export const listDocuments = (projectId: string) => get<DocumentRow[]>(`/projects/${projectId}/documents`);
+/** The same rows as on the screen, as an Excel file. */
+export const documentsExportUrl = (projectId: string, filters: DocumentFilters, timeZone: string) =>
+  fileUrl(`/projects/${projectId}/documents/export`, { ...filters, time_zone: timeZone });
 /** One row per revision, for the "latest revisions only" toggle switched off. */
 export const listAllRevisions = (projectId: string) =>
   get<RevisionListRow[]>(`/projects/${projectId}/documents/revisions`);
 export const createDocument = (projectId: string, body: NewDocument) =>
   post<DocumentRow>(`/projects/${projectId}/documents`, body);
+/** The person's own Word file becomes a document, one section for every heading. */
+export const uploadDocument = (projectId: string, file: File, body: Omit<NewDocument, "mapping_id">) =>
+  upload<DocumentRow>(`/projects/${projectId}/documents/upload`, file, body);
+/** A file saved in Document merge becomes a document with the same sections. */
+export const createFromMerge = (projectId: string, body: Omit<NewDocument, "mapping_id"> & { merge_id: string }) =>
+  post<DocumentRow>(`/projects/${projectId}/documents/from-merge`, body);
 export const createFromMappings = (projectId: string, items: FromMapping[]) =>
   post<DocumentRow[]>(`/projects/${projectId}/documents/from-mappings`, items);
 /** Columns: Name, Scope, Planned Submission Date. */
@@ -200,11 +219,9 @@ export const setPlannedDates = (projectId: string, documentIds: string[], date: 
     document_ids: documentIds,
     planned_submission_date: date,
   });
-export const assignEditorByScope = (projectId: string, scopeId: string, editorId: string) =>
-  post<{ updated: number }>(`/projects/${projectId}/documents/assign-editor`, {
-    scope_id: scopeId,
-    editor_id: editorId,
-  });
+/** For the documents chosen, or for every unfinished document of a scope. */
+export const assignEditor = (projectId: string, editorId: string, to: { scope_id: string } | { document_ids: string[] }) =>
+  post<{ updated: number }>(`/projects/${projectId}/documents/assign-editor`, { editor_id: editorId, ...to });
 
 export const getDocument = (id: string) => get<DocumentDetail>(`/documents/${id}`);
 export const updateDocument = (id: string, body: DocumentUpdate) =>
@@ -224,8 +241,12 @@ export const compareRevisions = (id: string, fromRevisionId?: string, toRevision
     from_revision_id: fromRevisionId,
     to_revision_id: toRevisionId,
   });
-export const previewDocument = (id: string, revisionId?: string) =>
-  get<ViewerConfig>(`/documents/${id}/preview`, { revision_id: revisionId });
+/** The final output with its cover sheet. `changes` marks what is new since the revision before. */
+export const previewDocument = (id: string, revisionId?: string, changes = false) =>
+  get<ViewerConfig & { report: FieldReport }>(`/documents/${id}/preview`, {
+    revision_id: revisionId,
+    changes: changes || undefined,
+  });
 export const exportDocxUrl = (id: string, revisionId?: string) =>
   fileUrl(`/documents/${id}/export.docx`, { revision_id: revisionId });
 export const exportPdf = (id: string, revisionId?: string) =>

@@ -103,7 +103,7 @@ export function MergeDetailPage({ mergeId }: { mergeId: string }) {
       )}
       {justSaved && merge?.result && (
         <p className="admin-notice admin-notice-ok" role="status">
-          {merge.result.template} is now in Source templates and can be used in document mappings.{" "}
+          {merge.result.template} is now in Source templates. It can be used in document mappings, and a Project Manager can add it to a project as a merged file.{" "}
           <a href={`/admin/templates/${merge.result.template_id}`}>Open the template</a>
         </p>
       )}

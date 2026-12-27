@@ -128,9 +128,12 @@ test("an on-hold project can only be viewed", async ({ page }) => {
   await page.goto("/projects/p1");
   await expect(page.getByText("This project is on hold. It can only be viewed and exported until it is active again.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Edit project" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "＋ Add document" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Upload replacement" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "＋ Add documents" })).toHaveCount(0);
+  await page.getByRole("button", { name: "More for this project" }).click();
   await expect(page.getByRole("button", { name: "Change status" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("tab", { name: "Section replacements" }).click();
+  await expect(page.getByRole("button", { name: "Upload replacement" })).toHaveCount(0);
   await page.goto("/projects/p1/team");
   await expect(page.getByRole("heading", { name: "Add a member" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Remove" })).toHaveCount(0);
@@ -142,7 +145,7 @@ test("a document in an archived project hides every change", async ({ page }) =>
   await expect(page.getByText("This project is archived. It can only be viewed and exported until it is active again.")).toBeVisible();
   await expect(page.locator(".admin-head-actions").getByRole("button", { name: "Send for review" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Numbers/ })).toHaveCount(0);
-  await page.getByRole("tab", { name: "Comments" }).click();
+  await page.getByRole("button", { name: /^Comments/ }).click();
   await expect(page.getByLabel("New comment")).toHaveCount(0);
 });
 

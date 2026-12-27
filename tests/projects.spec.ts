@@ -21,7 +21,6 @@ async function mockApi(page: Page, role: Parameters<typeof meFor>[0] = "admin") 
     { user_id: "u2", name: "Ravi Kumar", email: "ravi@example.test", is_active: true, role_id: "r-ed", role_name: "Editor", workflow_role: "editor", added_at: now },
     { user_id: "u3", name: "Mia Chen", email: "mia@example.test", is_active: true, role_id: "r-rv", role_name: "Reviewer", workflow_role: "reviewer", added_at: now },
   ];
-  let defaults: unknown[] = [];
   await page.route("**/api/v1/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -55,11 +54,6 @@ async function mockApi(page: Page, role: Parameters<typeof meFor>[0] = "admin") 
     if (path === "/projects/p1/section-replacements" && method === "POST")
       return json({ id: "sr1", project_id: "p1", document_id: null, section_title: "Scope of Supply", url: "/files/sr1", created_at: now, updated_at: now }, 201);
     if (path === "/projects/p1/members") return json(members);
-    if (path === "/projects/p1/scope-defaults" && method === "GET") return json(defaults);
-    if (path === "/projects/p1/scope-defaults" && method === "PUT") {
-      defaults = [{ scope_id: "s1", scope: "Instrumentation", default_editor_id: "u2", default_editor: "Ravi Kumar", default_reviewer_id: "u3", default_reviewer: "Mia Chen", default_approver_id: null, default_approver: null }];
-      return json(defaults);
-    }
     if (path === "/master-data/customer-types") return json([{ id: "ct1", name: "EPC", is_active: true }]);
     if (path === "/master-data/locations") return json([{ id: "l1", name: "Abu Dhabi", is_active: true }]);
     if (path === "/master-data/companies") return json([{ id: "c1", code: "YME", affiliate: "Yokogawa Middle East", location_id: null, address: null, is_active: true }]);
@@ -167,11 +161,13 @@ test("a status change needs a reason and appears in the history", async ({ page 
   const calls = await mockApi(page);
   await page.goto("/projects/p1");
   await expect(page.getByRole("heading", { name: "Habshan Upgrade" })).toBeVisible();
+  await page.getByRole("button", { name: "More for this project" }).click();
   await page.getByRole("button", { name: "Change status" }).click();
   await page.getByLabel("New status").selectOption("on_hold");
   await page.getByLabel("Reason").fill("Waiting for client");
   await page.getByRole("button", { name: "Change status" }).last().click();
-  await expect(page.getByText("Waiting for client")).toBeVisible();
+  await page.getByRole("tab", { name: "Details" }).click();
+  await expect(page.getByRole("list", { name: "Status history" })).toContainText("Waiting for client");
   expect(calls.find((call) => call.path === "/projects/p1/status")?.body).toEqual({
     status: "on_hold", reason: "Waiting for client",
   });
@@ -180,8 +176,10 @@ test("a status change needs a reason and appears in the history", async ({ page 
 test("archiving and cloning from the project page", async ({ page }) => {
   const calls = await mockApi(page);
   await page.goto("/projects/p1");
+  await page.getByRole("button", { name: "More for this project" }).click();
   await page.getByRole("button", { name: "Archive" }).click();
   await expect(page.getByText(/It is hidden from the project list/)).toBeVisible();
+  await page.getByRole("button", { name: "More for this project" }).click();
   await page.getByRole("button", { name: "Clone" }).click();
   await page.getByLabel("Project number").fill("P-200");
   await page.getByRole("button", { name: "Clone project" }).click();
@@ -194,6 +192,7 @@ test("archiving and cloning from the project page", async ({ page }) => {
 test("a section replacement is uploaded as a Word file", async ({ page }) => {
   const calls = await mockApi(page);
   await page.goto("/projects/p1");
+  await page.getByRole("tab", { name: "Section replacements" }).click();
   await page.getByLabel("Section title").fill("Scope of Supply");
   await page.getByLabel("Word file (.docx)").setInputFiles({
     name: "scope.docx",
@@ -205,18 +204,25 @@ test("a section replacement is uploaded as a Word file", async ({ page }) => {
   expect(calls.some((call) => call.method === "POST" && call.path === "/projects/p1/section-replacements")).toBe(true);
 });
 
-test("scope defaults pick people from the team", async ({ page }) => {
-  const calls = await mockApi(page);
+test("the Team page is about people only", async ({ page }) => {
+  await mockApi(page);
   await page.goto("/projects/p1/team");
-  const form = page.getByRole("form", { name: "Set scope defaults" });
-  await form.getByLabel("Scope").selectOption("s1");
-  await form.getByLabel("Editor").selectOption("u2");
-  await form.getByLabel("Reviewer").selectOption("u3");
-  await form.getByRole("button", { name: "Save defaults" }).click();
-  await expect(page.getByRole("row", { name: /Instrumentation/ })).toContainText("Mia Chen");
-  expect(calls.find((call) => call.method === "PUT" && call.path === "/projects/p1/scope-defaults")?.body).toEqual({
-    scope_id: "s1", default_editor_id: "u2", default_reviewer_id: "u3", default_approver_id: null,
-  });
+  await expect(page.getByRole("table")).toContainText("Mia Chen");
+  await expect(page.getByText(/scope default/i)).toHaveCount(0);
+});
+
+test("the project opens on its documents and keeps the details on their own tab", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/projects/p1");
+  await expect(page.getByRole("tab", { name: "Documents" })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tab", { name: "Details" }).click();
+  await expect(page).toHaveURL(/tab=details/);
+  const panel = page.getByRole("tabpanel", { name: "Details" });
+  for (const heading of ["Project", "Customer", "Yokogawa", "Finished documents", "Status history"])
+    await expect(panel.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+  await expect(panel).toContainText("Generic cover sheet");
+  await page.reload();
+  await expect(panel).toBeVisible();
 });
 
 test("people who only view projects see no project actions", async ({ page }) => {

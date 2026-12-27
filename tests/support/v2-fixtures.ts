@@ -1,3 +1,5 @@
+import type { Page } from "@playwright/test";
+
 // Shared v2 rows for the document, editing and workflow tests.
 export const now = "2026-12-24T10:00:00+00:00";
 
@@ -33,3 +35,26 @@ export const detail = (row: ReturnType<typeof documentRow>, extra: Record<string
 });
 
 export const scopes = [{ id: "s1", name: "Instrumentation", is_active: true }, { id: "s2", name: "Control System", is_active: true }];
+
+/** ONLYOFFICE without its server: shows which file it was given, and `window.__type()` acts as typing. */
+export const mockOffice = (page: Page) =>
+  page.route("**/onlyoffice/web-apps/apps/api/documents/api.js", (route) =>
+    route.fulfill({
+      contentType: "application/javascript",
+      body: `window.DocsAPI = { DocEditor: function (id, config) {
+        window.__editorConfig = config;
+        window.__type = function () { config.events.onDocumentStateChange({ data: true }); };
+        document.getElementById(id).textContent = "ONLYOFFICE " + config.editorConfig.mode + ": " + config.document.title;
+        setTimeout(function () { config.events.onDocumentReady(); }, 10);
+        this.destroyEditor = function () {};
+      } };`,
+    }),
+  );
+
+/** What `GET /documents/{id}/preview` answers. */
+export const preview = (key = "pv-1", report: Record<string, unknown> = {}) => ({
+  config: { document: { title: "Final output.docx", key }, documentType: "word", editorConfig: { mode: "view" }, token: "signed" },
+  document_server_url: "/onlyoffice",
+  download_url: "/files/final.docx",
+  report: { filling: true, cover_sheet: false, fields: [], unknown: [], ...report },
+});

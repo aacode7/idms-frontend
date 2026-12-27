@@ -1,8 +1,8 @@
-import { DocumentWorkspace } from "../../../../components/documents/document-workspace";
+import { DocumentPage } from "../../../../components/documents/document-page";
 
 export const metadata = { title: "Document · IDMS" };
 
 export default async function DocumentRoute({ params }: { params: Promise<{ documentId: string }> }) {
   const { documentId } = await params;
-  return <DocumentWorkspace documentId={documentId} />;
+  return <DocumentPage documentId={documentId} />;
 }

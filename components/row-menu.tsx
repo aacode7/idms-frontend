@@ -2,9 +2,9 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
-/** The "More" button of a table row. The menu opens above everything else, so
+/** The "More" button of a table row or a page header. The menu opens above everything else, so
  * a scrolling table never cuts it off; Escape or a click outside closes it. */
-export function RowMenu({ label, children }: { label: string; children: ReactNode }) {
+export function RowMenu({ label, text, children }: { label: string; /** Instead of "More". */ text?: string; children: ReactNode }) {
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -14,10 +14,17 @@ export function RowMenu({ label, children }: { label: string; children: ReactNod
   useEffect(() => {
     if (!open) return;
     const close = () => menu.current?.hidePopover();
-    window.addEventListener("scroll", close, true);
+    const at = button.current?.getBoundingClientRect();
+    // One frame later: a page that is put straight back did not move.
+    const onScroll = () =>
+      requestAnimationFrame(() => {
+        const now = button.current?.getBoundingClientRect();
+        if (at && now && Math.hypot(now.top - at.top, now.left - at.left) > 2) close();
+      });
+    window.addEventListener("scroll", onScroll, true);
     window.addEventListener("resize", close);
     return () => {
-      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("resize", close);
     };
   }, [open]);
@@ -41,7 +48,11 @@ export function RowMenu({ label, children }: { label: string; children: ReactNod
         aria-expanded={open}
         popoverTarget={id}
       >
-        More <span aria-hidden="true">▾</span>
+        {text ?? (
+          <>
+            More <span aria-hidden="true">▾</span>
+          </>
+        )}
       </button>
       <div
         ref={menu}

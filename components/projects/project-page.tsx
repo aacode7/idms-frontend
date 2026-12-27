@@ -20,15 +20,23 @@ import {
 import { useAuth } from "../../lib/auth/session";
 import { ConfirmDialog, PageFrame } from "../admin/page-frame";
 import { ProjectDocuments } from "../documents/project-documents";
+import { RowMenu } from "../row-menu";
 import { CloneDialog, StatusDialog } from "./project-dialogs";
 import { ProjectForm } from "./project-form";
 import { ProjectNotices } from "./project-notices";
-import { dateText } from "../../lib/dates";
+import { dateText, timeText } from "../../lib/dates";
 import { StatusPill } from "./projects-list";
 
 const yesNo = (value: boolean) => (value ? "On" : "Off");
 
-/** One project: its details, status history and section replacements. */
+const tabs = [
+  { key: "documents", label: "Documents" },
+  { key: "details", label: "Details" },
+  { key: "replacements", label: "Section replacements" },
+] as const;
+type Tab = (typeof tabs)[number]["key"];
+
+/** One project: its documents, its details and its section replacements (FRS 3.5, 3.6). */
 export function ProjectPage({ projectId }: { projectId: string }) {
   const { mode, can } = useAuth();
   const [project, setProject] = useState<Project | null>(null);
@@ -39,6 +47,17 @@ export function ProjectPage({ projectId }: { projectId: string }) {
   const [dialog, setDialog] = useState<"edit" | "status" | "clone" | null>(null);
   const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState<SectionReplacement | null>(null);
+
+  const [tab, setTab] = useState<Tab>("documents");
+  // Links can open a tab: /projects/{id}?tab=details
+  useEffect(() => {
+    const asked = new URLSearchParams(window.location.search).get("tab");
+    if (tabs.some((item) => item.key === asked)) setTab(asked as Tab);
+  }, []);
+  const openTab = (next: Tab) => {
+    setTab(next);
+    window.history.replaceState(window.history.state, "", next === "documents" ? window.location.pathname : `?tab=${next}`);
+  };
 
   const [title, setTitle] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -100,18 +119,42 @@ export function ProjectPage({ projectId }: { projectId: string }) {
     }, `Sections titled “${title.trim()}” use your file in the preview and exports.`);
   };
 
-  const details: [string, string | null][] = project
+  const details: { title: string; rows: [string, string | null][] }[] = project
     ? [
-        ["Project number", project.project_number],
-        ["PO number", project.po_number],
-        ["Customer", project.customer_name],
-        ["Customer type", project.customer_type],
-        ["End user", project.end_user_name],
-        ["End user location", project.end_user_location],
-        ["Yokogawa affiliate", project.affiliate],
-        ["Affiliate location", project.affiliate_location],
-        ["Revision pattern", project.revision_pattern],
-        ["Created", dateText(project.created_at)],
+        {
+          title: "Project",
+          rows: [
+            ["Project number", project.project_number],
+            ["PO number", project.po_number],
+            ["Revision pattern", project.revision_pattern],
+            ["Created", dateText(project.created_at)],
+            ["Remarks", project.remarks],
+          ],
+        },
+        {
+          title: "Customer",
+          rows: [
+            ["Customer", project.customer_name],
+            ["Customer type", project.customer_type],
+            ["End user", project.end_user_name],
+            ["End user location", project.end_user_location],
+          ],
+        },
+        {
+          title: "Yokogawa",
+          rows: [
+            ["Affiliate", project.affiliate],
+            ["Affiliate location", project.affiliate_location],
+          ],
+        },
+        {
+          title: "Finished documents",
+          rows: [
+            ["Cover sheet", coverSheetLabels[project.cover_sheet_mode]],
+            ["Section replacements", yesNo(project.section_replacement)],
+            ["Fill in values", yesNo(project.placeholder_replacement)],
+          ],
+        },
       ]
     : [];
 
@@ -126,7 +169,7 @@ export function ProjectPage({ projectId }: { projectId: string }) {
           <span className="project-head-meta">
             <StatusPill project={project} />
             <span>{project.project_number}</span>
-            <span>·</span>
+            {project.customer_name && <span>{project.customer_name}</span>}
             <span>
               {project.member_count} {project.member_count === 1 ? "member" : "members"}
             </span>
@@ -139,38 +182,37 @@ export function ProjectPage({ projectId }: { projectId: string }) {
             <a className="button secondary" href={`/projects/${project.id}/team`}>
               Team
             </a>
-            {canEdit && !project.archived_at && (
-              <button type="button" className="secondary" onClick={() => setDialog("status")}>
-                Change status
-              </button>
-            )}
-            {can("projects", "create") && (
-              <button type="button" className="secondary" onClick={() => setDialog("clone")}>
-                Clone
-              </button>
-            )}
-            {canEdit && (
-              <button
-                type="button"
-                className="secondary"
-                disabled={busy}
-                onClick={() =>
-                  void run(async () => {
-                    setProject(
-                      project.archived_at
-                        ? await unarchiveProject(project.id)
-                        : await archiveProject(project.id),
-                    );
-                  }, project.archived_at ? "The project was unarchived." : "The project was archived.")
-                }
-              >
-                {project.archived_at ? "Unarchive" : "Archive"}
-              </button>
-            )}
             {canChange && (
-              <button type="button" className="admin-primary" onClick={() => setDialog("edit")}>
+              <button type="button" className="secondary" onClick={() => setDialog("edit")}>
                 Edit project
               </button>
+            )}
+            {(canEdit || can("projects", "create")) && (
+              <RowMenu label="More for this project">
+                {canEdit && !project.archived_at && (
+                  <button type="button" onClick={() => setDialog("status")}>
+                    Change status
+                  </button>
+                )}
+                {can("projects", "create") && (
+                  <button type="button" onClick={() => setDialog("clone")}>
+                    Clone
+                  </button>
+                )}
+                {canEdit && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      void run(async () => {
+                        setProject(project.archived_at ? await unarchiveProject(project.id) : await archiveProject(project.id));
+                      }, project.archived_at ? "The project was unarchived." : "The project was archived.")
+                    }
+                  >
+                    {project.archived_at ? "Unarchive" : "Archive"}
+                  </button>
+                )}
+              </RowMenu>
             )}
           </>
         )
@@ -197,158 +239,153 @@ export function ProjectPage({ projectId }: { projectId: string }) {
       <ProjectNotices project={project} warnings={!closedReason(project)} />
 
       {project && (
-        <div className="project-grid">
-          <section className="admin-card" aria-labelledby="details-title">
-            <h2 id="details-title">Details</h2>
-            <dl className="project-details">
-              {details.map(([label, value]) => (
-                <div key={label}>
-                  <dt>{label}</dt>
-                  <dd>{value || "—"}</dd>
-                </div>
-              ))}
-              {project.remarks && (
-                <div className="project-wide">
-                  <dt>Remarks</dt>
-                  <dd>{project.remarks}</dd>
-                </div>
-              )}
-            </dl>
-          </section>
-
-          <div>
-            <section className="admin-card" aria-labelledby="output-title">
-              <h2 id="output-title">Output</h2>
-              <dl className="project-details">
-                <div className="project-wide">
-                  <dt>Cover sheet</dt>
-                  <dd>{coverSheetLabels[project.cover_sheet_mode]}</dd>
-                </div>
-                <div>
-                  <dt>Section replacement</dt>
-                  <dd>{yesNo(project.section_replacement)}</dd>
-                </div>
-                <div>
-                  <dt>Placeholders</dt>
-                  <dd>{yesNo(project.placeholder_replacement)}</dd>
-                </div>
-              </dl>
-            </section>
-
-            <section className="admin-card" aria-labelledby="history-title">
-              <h2 id="history-title">Status history</h2>
-              {history.length === 0 ? (
-                <p className="admin-muted">
-                  {statusLabels[project.status]} since it was created.
-                </p>
-              ) : (
-                <ol className="project-history">
-                  {history.map((change) => (
-                    <li key={change.changed_at}>
-                      <strong>
-                        {statusLabels[change.from_status]} → {statusLabels[change.to_status]}
-                      </strong>
-                      <span> — {change.reason}</span>
-                      <small>
-                        {change.changed_by ?? "Someone"}, {dateText(change.changed_at)}
-                      </small>
-                    </li>
-                  ))}
-                </ol>
-              )}
-            </section>
+        <section className="admin-card doc-tabs-card">
+          <div className="rep-tabs" role="tablist" aria-label="Project">
+            {tabs.map((item) => (
+              <button key={item.key} type="button" role="tab" aria-selected={item.key === tab} onClick={() => openTab(item.key)}>
+                {item.label}
+                {item.key === "replacements" && replacements.length > 0 && ` ${replacements.length}`}
+              </button>
+            ))}
           </div>
+          <div role="tabpanel" aria-label={tabs.find((item) => item.key === tab)!.label}>
+            {tab === "documents" && <ProjectDocuments project={project} />}
 
-          <ProjectDocuments project={project} />
-
-          <section className="admin-card project-wide" aria-labelledby="replacements-title">
-            <h2 id="replacements-title">Section replacements</h2>
-            <p className="admin-muted">
-              {project.section_replacement
-                ? "In the preview and the exported Word or PDF file, a section with this title is swapped for your Word file. The heading number does not matter. The document itself is not changed."
-                : "Section replacement is off for this project, so these files are not used until it is switched on."}
-            </p>
-            {canChange && (
-              <form className="settings-inline" onSubmit={uploadReplacement}>
-                <label>
-                  Section title
-                  <input
-                    value={title}
-                    onChange={(event) => setTitle(event.target.value)}
-                    placeholder="e.g. Scope of Supply"
-                    maxLength={300}
-                    required
-                  />
-                </label>
-                <label>
-                  Word file (.docx)
-                  <input
-                    ref={fileInput}
-                    type="file"
-                    accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                    onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-                    required
-                  />
-                </label>
-                <button className="admin-primary" disabled={busy || !file}>
-                  Upload replacement
-                </button>
-              </form>
-            )}
-            {replacements.length === 0 ? (
-              <p className="admin-muted">No section replacements yet.</p>
-            ) : (
-              <table className="admin-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Section title</th>
-                    <th scope="col">Applies to</th>
-                    <th scope="col">Found in</th>
-                    <th scope="col">Updated</th>
-                    <th scope="col">
-                      <span className="sr-only">Actions</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {replacements.map((row) => (
-                    <tr key={row.id}>
-                      <td>
-                        <strong>{row.section_title}</strong>
-                      </td>
-                      <td>{row.document_id ? "One document" : "Every document"}</td>
-                      <td>
-                        {row.used_in ? (
-                          `${row.used_in} ${row.used_in === 1 ? "document" : "documents"}`
-                        ) : (
-                          <span className="repl-unused">No document has this section</span>
-                        )}
-                      </td>
-                      <td>{dateText(row.updated_at)}</td>
-                      <td className="admin-actions-cell">
-                        <div className="admin-row-actions">
-                          <a className="button secondary" href={row.url}>
-                            Download
-                          </a>
-                          {canChange && (
-                            <button
-                              type="button"
-                              className="danger-link"
-                              disabled={busy}
-                              onClick={() => setRemoving(row)}
-                            >
-                              Remove
-                            </button>
-                          )}
+            {tab === "details" && (
+              <div className="pdetails">
+                {details.map((group) => (
+                  <section key={group.title}>
+                    <h2>{group.title}</h2>
+                    <dl>
+                      {group.rows.map(([label, value]) => (
+                        <div key={label}>
+                          <dt>{label}</dt>
+                          <dd>{value || "—"}</dd>
                         </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                      ))}
+                    </dl>
+                  </section>
+                ))}
+                <section className="pdetails-history">
+                  <h2>Status history</h2>
+                  <ol className="wf-history" aria-label="Status history">
+                    {history.map((change) => (
+                      <li key={change.changed_at}>
+                        <span className="wf-dot" aria-hidden="true" />
+                        <div>
+                          <strong>
+                            {statusLabels[change.from_status]} → {statusLabels[change.to_status]}
+                          </strong>
+                          <p>
+                            {change.changed_by ?? "Someone"}
+                            <span className="admin-muted"> · {timeText(change.changed_at)}</span>
+                          </p>
+                          {change.reason && <blockquote>{change.reason}</blockquote>}
+                        </div>
+                      </li>
+                    ))}
+                    <li>
+                      <span className="wf-dot" aria-hidden="true" />
+                      <div>
+                        <strong>Created</strong>
+                        <p className="admin-muted">{timeText(project.created_at)}</p>
+                      </div>
+                    </li>
+                  </ol>
+                </section>
+              </div>
             )}
-          </section>
-        </div>
+
+            {tab === "replacements" && (
+              <div>
+              <p className="admin-muted">
+                {project.section_replacement
+                  ? "In the preview and the exported Word or PDF file, a section with this title is swapped for your Word file. The heading number does not matter. The document itself is not changed."
+                  : "Section replacement is off for this project, so these files are not used until it is switched on."}
+              </p>
+              {canChange && (
+                <form className="settings-inline" onSubmit={uploadReplacement}>
+                  <label>
+                    Section title
+                    <input
+                      value={title}
+                      onChange={(event) => setTitle(event.target.value)}
+                      placeholder="e.g. Scope of Supply"
+                      maxLength={300}
+                      required
+                    />
+                  </label>
+                  <label>
+                    Word file (.docx)
+                    <input
+                      ref={fileInput}
+                      type="file"
+                      accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                      onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+                      required
+                    />
+                  </label>
+                  <button className="admin-primary" disabled={busy || !file}>
+                    Upload replacement
+                  </button>
+                </form>
+              )}
+              {replacements.length === 0 ? (
+                <p className="admin-muted">No section replacements yet.</p>
+              ) : (
+                <table className="admin-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Section title</th>
+                      <th scope="col">Applies to</th>
+                      <th scope="col">Found in</th>
+                      <th scope="col">Updated</th>
+                      <th scope="col">
+                        <span className="sr-only">Actions</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {replacements.map((row) => (
+                      <tr key={row.id}>
+                        <td>
+                          <strong>{row.section_title}</strong>
+                        </td>
+                        <td>{row.document_id ? "One document" : "Every document"}</td>
+                        <td>
+                          {row.used_in ? (
+                            `${row.used_in} ${row.used_in === 1 ? "document" : "documents"}`
+                          ) : (
+                            <span className="repl-unused">No document has this section</span>
+                          )}
+                        </td>
+                        <td>{dateText(row.updated_at)}</td>
+                        <td className="admin-actions-cell">
+                          <div className="admin-row-actions">
+                            <a className="button secondary" href={row.url}>
+                              Download
+                            </a>
+                            {canChange && (
+                              <button
+                                type="button"
+                                className="danger-link"
+                                disabled={busy}
+                                onClick={() => setRemoving(row)}
+                              >
+                                Remove
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+              </div>
+            )}
+          </div>
+        </section>
       )}
 
       {project && removing && (

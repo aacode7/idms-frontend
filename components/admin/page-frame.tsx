@@ -16,7 +16,7 @@ export function PageFrame({
   children,
 }: {
   back: { href: string; label: string };
-  eyebrow: string;
+  eyebrow?: string;
   title: string;
   lead?: ReactNode;
   actions?: ReactNode;
@@ -33,7 +33,7 @@ export function PageFrame({
         </a>
         <div className="admin-head">
           <div>
-            <p className="admin-eyebrow">{eyebrow}</p>
+            {eyebrow && <p className="admin-eyebrow">{eyebrow}</p>}
             <h1>{title}</h1>
             {lead && <p className="admin-lead">{lead}</p>}
           </div>

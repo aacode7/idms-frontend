@@ -32,6 +32,8 @@ export type Column<T> = {
   required?: boolean;
   /** Header text is for screen readers only (e.g. an actions column). */
   srOnlyLabel?: boolean;
+  /** Shown instead of the label (e.g. a "select all" box). */
+  header?: ReactNode;
   className?: string;
 };
 
@@ -314,7 +316,9 @@ export function DataTable<T>({
                       className={column.className}
                       aria-sort={active ? (sort!.order === "asc" ? "ascending" : "descending") : undefined}
                     >
-                      {column.srOnlyLabel ? (
+                      {column.header ? (
+                        column.header
+                      ) : column.srOnlyLabel ? (
                         <span className="sr-only">{column.label}</span>
                       ) : sortable(column) ? (
                         <button

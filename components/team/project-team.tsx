@@ -12,7 +12,6 @@ import {
   type ProjectMember,
 } from "../../lib/api/team";
 import { useAuth } from "../../lib/auth/session";
-import { ScopeDefaults } from "./scope-defaults";
 import {
   projectRoles,
   type DirectoryUser,
@@ -426,10 +425,6 @@ export function ProjectTeam() {
             </table>
           )}
         </section>
-      )}
-
-      {state === "ready" && (
-        <ScopeDefaults projectId={projectId} members={members} canManage={canManage} />
       )}
 
       {toRemove && (

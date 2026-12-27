@@ -2,7 +2,7 @@
 // with its text is one small Word file, edited on its own in ONLYOFFICE
 // under a 30-minute lock that the open editor renews.
 
-import { del, get, post, put, send, upload } from "./client";
+import { del, get, post, put, queryString, send, upload } from "./client";
 import type { ViewerConfig } from "./office";
 import { plainTitle } from "./templates";
 
@@ -36,7 +36,8 @@ export type SearchResult = {
     section_id: string;
     title: string;
     total: number;
-    matches: { text: string | null; context: string | null }[];
+    /** Each match with a few words around it. */
+    matches: { text: string; before: string; after: string }[];
   }[];
 };
 
@@ -60,9 +61,9 @@ export const deleteSection = (sectionId: string) => del(`/sections/${sectionId}`
 /** Every section once; front matter stays first. */
 export const reorderSections = (revisionId: string, sectionIds: string[]) =>
   put<Section[]>(`/revisions/${revisionId}/sections/order`, { section_ids: sectionIds }).then(plain);
-/** Replaces every section of the revision with the file's sections. */
-export const importWord = (revisionId: string, file: File) =>
-  upload<Section[]>(`/revisions/${revisionId}/import`, file).then(plain);
+/** Adds the file's sections after one of the document's, or replaces every section with them. */
+export const importWord = (revisionId: string, file: File, afterSectionId?: string) =>
+  upload<Section[]>(`/revisions/${revisionId}/import${queryString({ after_section_id: afterSectionId })}`, file).then(plain);
 
 /** 409: someone else is editing it. 403: not the Editor holding it. 422: numbers missing or not the current revision. */
 export const lockSection = (sectionId: string) =>

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { meFor } from "./support/users";
-import { detail, documentRow, members, now } from "./support/v2-fixtures";
+import { detail, documentRow, members, mockOffice, now, preview } from "./support/v2-fixtures";
 
 type Role = "admin" | "project_manager" | "editor" | "reviewer" | "approver";
 type Call = { method: string; path: string; query: string; body: unknown };
@@ -42,6 +42,7 @@ async function mockApi(page: Page, role: Role, stage: keyof typeof stages) {
   const calls: Call[] = [];
   let row: Record<string, unknown> = documentRow("d1", "Instrument Datasheet", { ...stages[stage], allowed_actions: offered[stage][role] ?? [], open_comments: 1 });
   let comments: Record<string, unknown>[] = [comment("c1"), comment("c2", { parent_id: "c1", author_id: "u-ed", author: "Ravi Kumar", body: "Updated to three.", severity: null })];
+  await mockOffice(page);
   await page.route("**/api/v1/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -53,6 +54,7 @@ async function mockApi(page: Page, role: Role, stage: keyof typeof stages) {
       route.fulfill({ status, contentType: "application/json", body: JSON.stringify(value) });
     if (path === "/auth/me") return json(person(role));
     if (path === "/documents/d1") return json(detail(row as ReturnType<typeof documentRow>, { can_edit_content: role === "editor" && stage === "editing" }));
+    if (path === "/documents/d1/preview") return json(preview(url.search));
     if (path === "/projects/p1") return json({ id: "p1", name: "Habshan Upgrade" });
     if (path === "/projects/p1/members") return json([...members, { user_id: "u-rv2", name: "Lena Ortiz", email: "l@example.test", is_active: true, role_id: "r-rv", role_name: "Reviewer", workflow_role: "reviewer", added_at: now }]);
     if (path === "/revisions/d1-r1/sections") return json([{ id: "s1", level: 1, number: "1", title: "Hardware", is_front_matter: false, edit_count: 0, updated_at: now }]);
@@ -100,6 +102,11 @@ async function mockApi(page: Page, role: Role, stage: keyof typeof stages) {
 }
 
 const header = (page: Page) => page.locator(".admin-head-actions");
+/** Everything that is not the person's own next step is in the menu. */
+const menu = async (page: Page, action: string) => {
+  await header(page).getByRole("button", { name: "More for this document" }).click();
+  await header(page).getByRole("button", { name: action }).click();
+};
 
 test("the Editor sends for review to the default Reviewer or another one", async ({ page }) => {
   const calls = await mockApi(page, "editor", "editing");
@@ -128,7 +135,7 @@ test("the Reviewer forwards or returns; the sender can recall before it is opene
 test("the Editor who sent it may recall it while unopened", async ({ page }) => {
   const calls = await mockApi(page, "editor", "review");
   await page.goto("/documents/d1");
-  await header(page).getByRole("button", { name: "Recall" }).click();
+  await menu(page, "Recall");
   await page.getByRole("dialog").getByRole("button", { name: "Recall" }).click();
   await expect.poll(() => calls.some((call) => call.path === "/documents/d1/workflow/recall")).toBe(true);
 });
@@ -159,11 +166,11 @@ test("after approval the Editor finalizes", async ({ page }) => {
 test("an Admin can reassign, remind and close with a reason", async ({ page }) => {
   const calls = await mockApi(page, "admin", "review");
   await page.goto("/documents/d1");
-  await header(page).getByRole("button", { name: "Reassign" }).click();
+  await menu(page, "Reassign");
   const reassign = page.getByRole("dialog", { name: "Reassign the Reviewer" });
   await expect(reassign.getByLabel("Reviewer", { exact: true }).locator("option")).toHaveText(["Choose a person", "Lena Ortiz (Reviewer)"]);
   await reassign.getByRole("button", { name: "Cancel" }).click();
-  await header(page).getByRole("button", { name: "Close workflow" }).click();
+  await menu(page, "Close workflow");
   await page.getByLabel("Reason for closing").fill("Customer cancelled this document.");
   await page.getByRole("dialog").getByRole("button", { name: "Close workflow" }).click();
   await expect(page.getByText("This document will not be completed.")).toBeVisible();
@@ -183,7 +190,6 @@ test("the history tab lists each step with its reason", async ({ page }) => {
 test("the Reviewer comments on a section with a severity and a mention", async ({ page }) => {
   const calls = await mockApi(page, "reviewer", "review");
   await page.goto("/documents/d1");
-  await page.getByRole("tab", { name: "Comments" }).click();
   await expect(page.getByRole("button", { name: "Open 1" })).toBeVisible();
   await page.getByLabel("New comment").fill("Tag numbers do not match the P&ID.");
   await page.getByLabel("Severity").selectOption("minor");
@@ -192,7 +198,7 @@ test("the Reviewer comments on a section with a severity and a mention", async (
   await expect(page.getByRole("button", { name: "Remove mention of Ravi Kumar" })).toBeVisible();
   await page.getByRole("button", { name: "Add comment" }).click();
   const thread = page.getByRole("listitem").filter({ hasText: "Tag numbers do not match" }).first();
-  await expect(thread).toContainText("On 1 Hardware");
+  await expect(thread.getByRole("button", { name: "1 Hardware" })).toBeVisible();
   await expect(thread).toContainText("@Ravi Kumar");
   expect(calls.find((call) => call.method === "POST" && call.path === "/documents/d1/comments")?.body).toEqual({
     body: "Tag numbers do not match the P&ID.", severity: "minor", section_id: "s1", mention_ids: ["u-ed"],
@@ -204,7 +210,6 @@ test("the Reviewer comments on a section with a severity and a mention", async (
 test("the Editor replies, marks addressed, and deletes their own reply", async ({ page }) => {
   const calls = await mockApi(page, "editor", "editing");
   await page.goto("/documents/d1");
-  await page.getByRole("tab", { name: "Comments" }).click();
   const thread = page.getByRole("list", { name: "Comment threads" }).locator(":scope > li").first();
   await expect(thread).toContainText("Major");
   await thread.getByRole("button", { name: "Mark addressed" }).click();
@@ -247,10 +252,10 @@ test("the queues show waiting time, comments and lateness", async ({ page }) => 
   await expect(page.getByRole("table", { name: "Pending workflow" })).toContainText("Cable Schedule");
 });
 
-test("the activity tab lists what was recorded on the document", async ({ page }) => {
+test("the history tab also lists what was recorded on the document", async ({ page }) => {
   await mockApi(page, "editor", "editing");
   await page.goto("/documents/d1");
-  await page.getByRole("tab", { name: "Activity" }).click();
+  await page.getByRole("tab", { name: "History" }).click();
   await expect(page.getByRole("table", { name: "Document activity" })).toContainText("Set numbers");
   await expect(page.getByRole("table", { name: "Document activity" })).toContainText("Yokogawa number: YK-1");
 });
@@ -258,17 +263,15 @@ test("the activity tab lists what was recorded on the document", async ({ page }
 test("only the Editor marks a comment as addressed; the Reviewer closes it", async ({ page }) => {
   await mockApi(page, "reviewer", "review");
   await page.goto("/documents/d1");
-  await page.getByRole("tab", { name: "Comments" }).click();
-  await expect(page.getByRole("button", { name: "Close", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Close", exact: true }).and(page.locator(".cm-thread button"))).toBeVisible();
   await expect(page.getByRole("button", { name: "Mark addressed" })).toHaveCount(0);
 });
 
 test("the Editor cannot close the Reviewer's comment", async ({ page }) => {
   await mockApi(page, "editor", "editing");
   await page.goto("/documents/d1");
-  await page.getByRole("tab", { name: "Comments" }).click();
   await expect(page.getByRole("button", { name: "Mark addressed" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Close", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Close", exact: true }).and(page.locator(".cm-thread button"))).toHaveCount(0);
 });
 
 test("the review queue sorts by project, due date and age", async ({ page }) => {
@@ -296,7 +299,6 @@ test("a blank field is explained in plain words", async ({ page }) => {
       ? route.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify({ detail: [{ type: "string_too_short", loc: ["body", "body"], msg: "String should have at least 1 character", ctx: { min_length: 1 } }] }) })
       : route.fallback());
   await page.goto("/documents/d1");
-  await page.getByRole("tab", { name: "Comments" }).click();
   await page.getByLabel("New comment").fill("x");
   await page.getByRole("button", { name: "Add comment" }).click();
   await expect(page.getByText("Enter the text.")).toBeVisible();
@@ -352,7 +354,37 @@ test("the document page shows the steps and warns about open comments", async ({
   const status = page.getByRole("region", { name: "Workflow status" });
   await expect(status.locator("[aria-current=step]")).toHaveText("Review");
   await expect(status).toContainText("With Mia Chen since");
-  await expect(page.getByRole("tab", { name: "Comments 1" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Comments 1" })).toHaveAttribute("aria-pressed", "true");
   await header(page).getByRole("button", { name: "Forward for approval" }).click();
   await expect(page.getByRole("dialog").getByRole("note")).toHaveText("1 comment is not closed yet.");
+});
+
+test("a Reviewer sees what changed since the last revision and can switch it off", async ({ page }) => {
+  const calls = await mockApi(page, "reviewer", "review");
+  await page.route("**/api/v1/documents/d1", (route) =>
+    route.fulfill({ contentType: "application/json", body: JSON.stringify(detail(documentRow("d1", "Instrument Datasheet", { ...stages.review, revision: "B", revision_id: "d1-r1", allowed_actions: offered.review.reviewer }), {
+      revisions: [{ id: "d1-r0", label: "A", sequence: 1, keep_highlights: false, created_at: now }, { id: "d1-r1", label: "B", sequence: 2, keep_highlights: false, created_at: now }],
+    })) }));
+  await page.goto("/documents/d1");
+  const changes = page.getByRole("button", { name: "Changes since Rev A" });
+  await expect(changes).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(() => calls.filter((call) => call.path === "/documents/d1/preview").at(-1)?.query).toBe("?revision_id=d1-r1&changes=true");
+  await changes.click();
+  await expect.poll(() => calls.filter((call) => call.path === "/documents/d1/preview").at(-1)?.query).toBe("?revision_id=d1-r1");
+  // The revision before is one choice away, and nobody can act on it there.
+  await page.getByLabel("Revision").selectOption("d1-r0");
+  await expect(page).toHaveURL(/revision=d1-r0/);
+  await expect(page.getByText("Rev A is kept as it was.")).toBeVisible();
+});
+
+test("a comment's section opens beside it, and a new comment starts there", async ({ page }) => {
+  await mockApi(page, "reviewer", "review");
+  await page.route("**/api/v1/sections/s1/editor", (route) =>
+    route.fulfill({ contentType: "application/json", body: JSON.stringify({ config: { document: { title: "Hardware.docx", key: "s1-0" }, editorConfig: { mode: "view" } }, document_server_url: "/onlyoffice", editing: false, lock_expires_at: null }) }));
+  await page.goto("/documents/d1");
+  await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "1 Hardware", exact: true }).click();
+  await expect(page.getByText("ONLYOFFICE view: Hardware.docx")).toBeVisible();
+  await expect(page.getByLabel("Section", { exact: true })).toHaveValue("s1");
+  await page.getByLabel("Only on this section").check();
+  await expect(page.getByText("No comments on this section yet.")).toBeVisible();
 });

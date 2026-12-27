@@ -8,7 +8,6 @@ import {
   exportDocxUrl,
   exportPdf,
   listSubmissions,
-  previewDocument,
   recordSubmission,
   setNumbers,
   updateDocument,
@@ -22,10 +21,8 @@ import {
   type Submission,
 } from "../../lib/api/documents";
 import { listScopes, type SimpleEntry } from "../../lib/api/master-data";
-import type { ViewerConfig } from "../../lib/api/office";
 import { listMembers, type ProjectMember } from "../../lib/api/team";
 import { useAuth } from "../../lib/auth/session";
-import { OfficeViewer } from "../office/office-viewer";
 import { dayText, Dialog, timeText } from "./doc-ui";
 import { useProjectClosed } from "./project-closed";
 
@@ -158,32 +155,14 @@ export function PdfButton({ documentId, revisionId, label = "Export PDF" }: { do
   );
 }
 
-export function PreviewButton({ document, revision, label = "Preview" }: { document: DocumentDetail; revision?: Revision; label?: string }) {
-  const [open, setOpen] = useState<{ title: string; load: () => Promise<ViewerConfig> } | null>(null);
-  return (
-    <>
-      <button
-        type="button"
-        className="secondary"
-        onClick={() =>
-          setOpen({
-            title: `${document.name} Rev ${revision?.label ?? document.revision}`,
-            load: () => previewDocument(document.id, revision?.id),
-          })
-        }
-      >
-        {label}
-      </button>
-      {open && <OfficeViewer title={open.title} load={open.load} onClose={() => setOpen(null)} />}
-    </>
-  );
-}
-
 export function RevisionsPanel({
   document,
+  onOpen,
   onChanged,
 }: {
   document: DocumentDetail;
+  /** Shows the revision in the Document tab. */
+  onOpen: (revisionId: string) => void;
   onChanged: (document: DocumentDetail) => void;
 }) {
   const { can } = useAuth();
@@ -249,7 +228,9 @@ export function RevisionsPanel({
               <td>{revision.sequence === 1 ? "—" : revision.keep_highlights ? "Kept" : "Cleared"}</td>
               <td className="admin-actions-cell">
                 <div className="admin-row-actions">
-                  <PreviewButton document={document} revision={revision} />
+                  <button type="button" className="secondary" aria-label={`Open Rev ${revision.label}`} onClick={() => onOpen(revision.id)}>
+                    Open
+                  </button>
                   {exportable(document, revision) && (
                     <>
                       <a className="button secondary" href={exportDocxUrl(document.id, revision.id)}>
@@ -682,7 +663,7 @@ export function DetailsPanel({
         </select>
       </label>
       <label>
-        Placeholders
+        Fill in values
         <select
           value={draft.placeholder_replacement}
           onChange={(event) => setDraft({ ...draft, placeholder_replacement: event.target.value })}

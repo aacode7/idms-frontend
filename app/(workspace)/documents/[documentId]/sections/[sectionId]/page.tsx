@@ -1,12 +1,11 @@
-import { SectionEditor } from "../../../../../../components/documents/section-editor";
+import { redirect } from "next/navigation";
 
-export const metadata = { title: "Edit section · IDMS" };
-
+/** Links from before sections opened inside the document page. */
 export default async function SectionRoute({
   params,
 }: {
   params: Promise<{ documentId: string; sectionId: string }>;
 }) {
   const { documentId, sectionId } = await params;
-  return <SectionEditor documentId={documentId} sectionId={sectionId} />;
+  redirect(`/documents/${documentId}?section=${sectionId}`);
 }

@@ -43,7 +43,7 @@ export type Merge = {
   is_built: boolean;
   sources: MergeSource[];
   /** Null for a draft, or when the new template was deleted later. */
-  result: MergeSource | null;
+  result: (MergeSource & { is_active: boolean }) | null;
   created_by: string | null;
   created_at: string;
   saved_at: string | null;
