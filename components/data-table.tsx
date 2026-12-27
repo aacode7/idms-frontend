@@ -37,6 +37,9 @@ export type Column<T> = {
   className?: string;
 };
 
+/** Rows drawn at first, and added each time the end comes near: drawing 1,000 on every key press is slow. */
+const ROWS_AT_ONCE = 100;
+
 type Stored = { columns?: Record<string, boolean>; sort?: SortState | null };
 
 const storageKey = (id: string) => `idms.table.${id}`;
@@ -141,6 +144,8 @@ export function DataTable<T>({
   const [filters, setFilters] = useState<Record<string, string>>(initialFilters);
   const [menuOpen, setMenuOpen] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
+  const [limit, setLimit] = useState(ROWS_AT_ONCE);
+  const end = useRef<HTMLDivElement>(null);
 
   useEffect(() => setShown(readStored(id).columns ?? {}), [id]);
 
@@ -193,6 +198,17 @@ export function DataTable<T>({
     }
     return result;
   }, [server, rows, search, filters, sort, columns, filterable]);
+
+  const more = shownRows.length > limit;
+  useEffect(() => {
+    if (!more || !end.current) return;
+    const observer = new IntersectionObserver(
+      (entries) => entries.some((entry) => entry.isIntersecting) && setLimit((current) => current + ROWS_AT_ONCE),
+      { rootMargin: "1200px" },
+    );
+    observer.observe(end.current);
+    return () => observer.disconnect();
+  }, [more, limit]);
 
   function sortBy(column: Column<T>) {
     const first = column.firstOrder ?? "asc";
@@ -340,7 +356,7 @@ export function DataTable<T>({
               </tr>
             </thead>
             <tbody>
-              {shownRows.map((row) => (
+              {shownRows.slice(0, limit).map((row) => (
                 <tr key={rowKey(row)} className={rowClassName?.(row)}>
                   {visible.map((column) => (
                     <td key={column.key} className={column.className}>
@@ -351,6 +367,7 @@ export function DataTable<T>({
               ))}
             </tbody>
           </table>
+          {more && <div ref={end} className="data-table-more" aria-hidden="true" />}
         </div>
       )}
       {!server && rows.length > 0 && filtersActive && shownRows.length > 0 && (

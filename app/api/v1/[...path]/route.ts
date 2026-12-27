@@ -10,9 +10,8 @@ const requestTimeoutMs = 120_000;
 
 function upstreamHeaders(request: NextRequest, requestId: string) {
   const headers = new Headers(request.headers);
-  headers.delete("host");
-  headers.delete("content-length");
-  headers.delete("connection");
+  // These belong to one connection only; fetch() sets its own and refuses some of them.
+  for (const name of ["host", "content-length", "connection", "keep-alive", "transfer-encoding", "upgrade", "expect"]) headers.delete(name);
   // The API logs this ID, so a proxy failure and the API's log line can be matched.
   headers.set("x-request-id", requestId);
   return headers;
@@ -33,8 +32,9 @@ function logProxyFailure(fields: Record<string, string>) {
 
 function responseHeaders(upstream: Response) {
   const headers = new Headers(upstream.headers);
+  // fetch() has already unpacked a compressed answer, so its length would be wrong.
+  if (headers.get("content-encoding")) headers.delete("content-length");
   headers.delete("content-encoding");
-  headers.delete("content-length");
   headers.delete("transfer-encoding");
   headers.delete("connection");
   // The sign-in callback sets the session cookie and clears the flow cookie
@@ -46,9 +46,9 @@ function responseHeaders(upstream: Response) {
   return headers;
 }
 
-function responseBody(upstream: Response): Promise<ArrayBuffer | null> {
+function responseBody(upstream: Response) {
   // The Fetch/Response contract forbids a body on these status codes. Passing
-  // an empty ArrayBuffer for a successful DELETE (204) makes Next.js throw
+  // an empty body for a successful DELETE (204) makes Next.js throw
   // while constructing the proxy response, which then looked like an API
   // outage even though the backend had already completed the deletion.
   if (
@@ -56,9 +56,20 @@ function responseBody(upstream: Response): Promise<ArrayBuffer | null> {
     upstream.status === 205 ||
     upstream.status === 304
   ) {
-    return Promise.resolve(null);
+    return null;
   }
-  return upstream.arrayBuffer();
+  // Passed on while it arrives, so a large file starts to download at once.
+  return upstream.body;
+}
+
+/** Small requests are sent as they are; a file is passed on while it arrives instead of being collected first. */
+async function requestBody(request: NextRequest): Promise<RequestInit> {
+  if (request.method === "GET" || request.method === "HEAD" || !request.body) {
+    return {};
+  }
+  const length = Number(request.headers.get("content-length") ?? NaN);
+  if (length <= 1024 * 1024) return { body: await request.arrayBuffer() };
+  return { body: request.body, duplex: "half" } as RequestInit;
 }
 
 async function proxy(
@@ -76,15 +87,12 @@ async function proxy(
     const upstream = await fetch(url, {
       method,
       headers: upstreamHeaders(request, requestId),
-      body:
-        method === "GET" || method === "HEAD"
-          ? undefined
-          : await request.arrayBuffer(),
+      ...(await requestBody(request)),
       cache: "no-store",
       redirect: "manual",
       signal: controller.signal,
     });
-    return new Response(await responseBody(upstream), {
+    return new Response(responseBody(upstream), {
       status: upstream.status,
       headers: responseHeaders(upstream),
     });

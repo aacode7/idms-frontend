@@ -137,6 +137,7 @@ export type ImportResult = {
 export function errorText(error: unknown, fallback: string): string {
   if (error instanceof ApiError) {
     if (error.status === 403) return "You don't have permission to do that.";
+    if (error.status === 503) return `${fallback} ${error.message}`; // the server says what is not available
     if (error.status >= 500) return fallback;
     return error.message;
   }

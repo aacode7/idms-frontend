@@ -49,6 +49,8 @@ export type MappingDetail = Mapping & { items: MappingItem[] };
 
 export type MappingCheck = {
   duplicates: (SourceLabel & { times: number })[];
+  /** The same heading twice in one chapter, from different templates. */
+  same_headings: { title: string; times: number }[];
   unmapped: SourceLabel[];
   missing_mandatory: SourceLabel[];
   new_sections: string[];
@@ -94,6 +96,7 @@ export const cloneMapping = (
 export const checkCount = (check: MappingCheck | null) =>
   check
     ? check.duplicates.length +
+      (check.same_headings?.length ?? 0) +
       check.missing_mandatory.length +
       check.unknown_sections.length
     : 0;

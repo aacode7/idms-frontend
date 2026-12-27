@@ -107,9 +107,9 @@ export function AuditLog() {
       key: "details",
       label: "Details",
       className: "insight-details",
-      render: (row) => detailText(row.details) || "â€”",
+      render: (row) => detailText(row.details) || "—",
     },
-    { key: "ip", label: "IP address", defaultHidden: true, render: (row) => row.ip ?? "â€”" },
+    { key: "ip", label: "IP address", defaultHidden: true, render: (row) => row.ip ?? "—" },
   ];
 
   return (

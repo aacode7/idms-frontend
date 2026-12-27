@@ -38,6 +38,14 @@ services:
       ONLYOFFICE_URL: /onlyoffice
       # Also builds the ONLYOFFICE save callback URL.
       ONLYOFFICE_API_INTERNAL_URL: http://web:9000
+      # Uvicorn starts this many API processes, so that one large document does not hold up everyone else.
+      WEB_CONCURRENCY: ${IDMS_API_PROCESSES:-2}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/healthz', timeout=5); r.urlopen('http://127.0.0.1:9000/login', timeout=5)"]
+      interval: 30s
+      timeout: 12s
+      retries: 3
+      start_period: 60s
     restart: unless-stopped
     networks: [idms]
 

@@ -51,7 +51,8 @@ export function OfficeFrame({
     let editor: { destroyEditor?: () => void } | undefined;
     const release = holdScroll();
     let timer = 0;
-    loadEditorApi(viewer.document_server_url)
+    Promise.resolve()
+      .then(() => loadEditorApi(viewer.document_server_url))
       .then(() => {
         if (disposed || !holder.current || !window.DocsAPI) return;
         const mount = document.createElement("div");

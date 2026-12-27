@@ -1723,6 +1723,21 @@ a.admin-primary.button {
   max-height: calc(100vh - 48px);
   overflow-y: auto;
 }
+button.doc-needs {
+  min-height: 0;
+  border: 0;
+  cursor: pointer;
+}
+button.doc-needs:hover {
+  background: #ffe9ad;
+}
+.doc-mapping-numbers input {
+  display: block;
+  width: 150px;
+}
+.doc-mapping-numbers input + input {
+  margin-top: 6px;
+}
 .doc-mapping-list {
   max-height: 50vh;
   overflow-y: auto;
@@ -1759,12 +1774,49 @@ a.admin-primary.button {
   color: #17723b;
 }
 .doc-change-removed,
+.doc-change-deleted,
 .doc-change-delete {
   background: #fdecea;
   color: #b42318;
 }
+.data-table-more {
+  height: 1px;
+}
+.doc-compare-table {
+  table-layout: fixed;
+}
+.doc-compare-table th:first-child {
+  width: 26%;
+}
+.doc-compare-table td {
+  vertical-align: top;
+}
+.doc-compare-table td > strong {
+  display: block;
+  margin-bottom: 5px;
+}
+.doc-change-text ins {
+  border-radius: 3px;
+  background: #c9f0d6;
+  text-decoration: none;
+}
+.doc-change-text del {
+  border-radius: 3px;
+  background: #fbd5d1;
+}
+.doc-formatting {
+  margin: 12px 0;
+}
+.doc-formatting summary {
+  cursor: pointer;
+}
+.doc-formatting ul {
+  margin: 8px 0 0;
+  padding-left: 20px;
+  line-height: 1.7;
+}
 .doc-change-text {
-  max-width: 320px;
+  white-space: pre-line;
   overflow-wrap: anywhere;
   font-size: 13px;
 }
@@ -4630,7 +4682,10 @@ td.doc-name .doc-needs {
   padding: 0;
 }
 .projects-table.doc-table td.doc-name {
-  min-width: 170px;
+  min-width: 150px;
+}
+.data-table .doc-table td.doc-planned {
+  padding-right: 10px;
 }
 .doc-table td.work-person {
   min-width: 96px;
@@ -4792,7 +4847,7 @@ td.doc-name .doc-needs {
 }
 .add-plan {
   display: grid;
-  grid-template-columns: minmax(200px, 2fr) repeat(3, minmax(130px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px 12px;
   align-items: end;
   margin-top: 8px;
@@ -5230,8 +5285,31 @@ td.doc-name .doc-needs {
   min-width: 0;
 }
 .ws-side .cm-form-row label {
-  flex: 1 1 130px;
+  flex: 1 1 96px;
   min-width: 0;
+}
+.ws-side .cm-form-row label:nth-of-type(2) {
+  flex-grow: 2;
+  flex-basis: 178px;
+}
+/* What can be done with a comment, on one line under it. */
+.cm-item-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  align-items: center;
+  margin-top: 8px;
+}
+.cm-item-foot .cm-reply {
+  margin: 0;
+}
+.cm-item-foot .cm-own {
+  order: 1;
+  gap: 14px;
+  margin: 0;
+}
+.cm-item-foot .cm-thread-actions {
+  order: 2;
 }
 .cm-show {
   margin-bottom: 12px;
@@ -5244,10 +5322,6 @@ td.doc-name .doc-needs {
 .ws-side .cm-thread {
   padding: 10px 12px;
   overflow-wrap: anywhere;
-}
-.ws-side .cm-thread-actions {
-  flex-basis: 100%;
-  margin: 2px 0 0;
 }
 .cm-place {
   text-align: left;
@@ -5292,5 +5366,121 @@ body.ws-full-open {
     order: -1;
     border-left: 0;
     border-bottom: 1px solid var(--line);
+  }
+}
+
+/* One look for the headings of every table. */
+.admin-table th {
+  color: #13263d;
+  font-size: 13.5px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.admin-page > .admin-body > .admin-filters {
+  margin-bottom: 14px;
+}
+
+/* A page that does not exist, or that could not be shown */
+.lost-page {
+  display: grid;
+  min-height: 100vh;
+  padding: 24px;
+  place-content: center;
+  justify-items: center;
+  background: #f3f7fc;
+  text-align: center;
+}
+.lost-page img {
+  margin-bottom: 18px;
+}
+.lost-page h1 {
+  margin: 0;
+  color: #0b2d5c;
+  font-size: 28px;
+}
+.lost-page p {
+  max-width: 460px;
+  margin: 10px 0 22px;
+  color: #4d6178;
+}
+.lost-page div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: center;
+}
+.lost-page a,
+.lost-page button {
+  padding: 10px 18px;
+  border: 1px solid #cfd9e5;
+  border-radius: 10px;
+  background: #fff;
+  color: #13263d;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+.lost-page .lost-main {
+  border-color: #105eb7;
+  background: #105eb7;
+  color: #fff;
+}
+/* Two long numbers go on two lines instead of breaking in the middle. */
+.doc-numbers span {
+  display: inline-block;
+  white-space: pre-wrap;
+}
+
+/* Small laptops: a narrower menu and tighter tables, so that lists show all their columns. */
+@media (min-width: 1101px) and (max-width: 1400px) {
+  body:has(.side-nav:not(.is-collapsed)) {
+    --sb-w: 228px;
+  }
+  .side-nav:not(.is-collapsed) {
+    padding-right: 12px;
+    padding-left: 12px;
+  }
+  .side-nav:not(.is-collapsed) .side-nav-links a {
+    gap: 9px;
+    font-size: 14px;
+  }
+  .side-nav-brand small {
+    font-size: 11px;
+  }
+  .side-nav-foot small {
+    white-space: normal;
+  }
+  .data-table .loc-table th,
+  .data-table .loc-table td,
+  .data-table .loc-table.projects-table th,
+  .data-table .projects-table td {
+    padding-right: 6px;
+    padding-left: 6px;
+    font-size: 13px;
+  }
+  .data-table .doc-table.projects-table th,
+  .data-table .doc-table.projects-table td {
+    padding-right: 5px;
+    padding-left: 5px;
+  }
+  .data-table .admin-table th,
+  .data-table .admin-table td {
+    min-width: 0;
+    padding-right: 8px;
+    padding-left: 8px;
+  }
+  .admin-body.admin-body-wide {
+    padding-right: 28px;
+    padding-left: 28px;
+  }
+  .admin-body-wide .admin-card {
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+  .data-table .loc-table .admin-actions-cell .button,
+  .data-table .loc-table .admin-actions-cell button {
+    padding-right: 9px;
+    padding-left: 9px;
   }
 }

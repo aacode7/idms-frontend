@@ -109,7 +109,14 @@ export type FieldReport = {
   unknown: string[];
 };
 
-export type NewDocument = {
+/** Given by the Project Manager, when adding the document or later. Null leaves a number empty. */
+export type DocumentNumbers = { yokogawa_number: string | null; purchaser_number: string | null };
+
+/** "YK-1 / PU-1"; a number that is not there yet shows as "—". */
+export const numbersText = (row: DocumentNumbers) =>
+  row.yokogawa_number || row.purchaser_number ? `${row.yokogawa_number ?? "—"} / ${row.purchaser_number ?? "—"}` : "No document numbers";
+
+export type NewDocument = Partial<DocumentNumbers> & {
   name: string;
   scope_id: string | null;
   planned_submission_date: string | null;
@@ -117,7 +124,7 @@ export type NewDocument = {
   mapping_id?: string | null;
 };
 
-export type FromMapping = {
+export type FromMapping = Partial<DocumentNumbers> & {
   mapping_id: string;
   scope_id?: string | null;
   planned_submission_date?: string | null;
@@ -146,6 +153,8 @@ export type Comparison = {
   from_revision: string;
   to_revision: string;
   changed: boolean;
+  /** Sections where nothing but the highlighting differs; they are not in `changes`. */
+  highlight_sections?: number;
   changes: Change[];
   details: unknown;
   diff: string[];
@@ -211,7 +220,7 @@ export const createFromMerge = (projectId: string, body: Omit<NewDocument, "mapp
   post<DocumentRow>(`/projects/${projectId}/documents/from-merge`, body);
 export const createFromMappings = (projectId: string, items: FromMapping[]) =>
   post<DocumentRow[]>(`/projects/${projectId}/documents/from-mappings`, items);
-/** Columns: Name, Scope, Planned Submission Date. */
+/** Columns: Name, Scope, Planned Submission Date, Yokogawa Document Number, Purchaser Document Number. */
 export const importDocuments = (projectId: string, file: File) =>
   upload<ImportResult>(`/projects/${projectId}/documents/import`, file);
 export const setPlannedDates = (projectId: string, documentIds: string[], date: string | null) =>
@@ -230,7 +239,7 @@ export const deleteDocument = (id: string) => del(`/documents/${id}`);
 /** 409 for a duplicate number, 422 for a bad format. */
 export const setNumbers = (
   id: string,
-  body: { yokogawa_number: string; purchaser_number: string },
+  body: DocumentNumbers,
 ) => put<DocumentRow>(`/documents/${id}/numbers`, body);
 
 /** Only after the document is finalized. */

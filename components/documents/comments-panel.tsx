@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { errorText } from "../../lib/api/client";
 import {
   addComment,
@@ -222,15 +222,22 @@ function Thread({
         ) : (
           <span className="admin-muted">{root.section_id ? "A deleted section" : "Whole document"}</span>
         )}
+      </div>
+      {error && (
+        <p className="admin-notice admin-notice-error" role="alert">
+          {error}
+        </p>
+      )}
+      <CommentItem comment={root} members={members} mine={root.author_id === userId} hasReplies={replies.length > 0} onChanged={onChanged} onDeleted={onDeleted}>
+        {canComment && !replying && (
+          <button type="button" className="cm-link cm-reply" onClick={() => setReplying(true)}>
+            Reply
+          </button>
+        )}
         <span className="cm-thread-actions">
           {canAddress && root.status === "open" && (
             <button type="button" className="secondary" disabled={busy} onClick={() => run(async () => onChanged(await addressComment(root.id)))}>
               Mark addressed
-            </button>
-          )}
-          {canClose && root.status !== "closed" && (
-            <button type="button" className="secondary" disabled={busy} onClick={() => run(async () => onChanged(await closeComment(root.id)))}>
-              Close
             </button>
           )}
           {canComment && root.status !== "open" && (
@@ -238,14 +245,13 @@ function Thread({
               Reopen
             </button>
           )}
+          {canClose && root.status !== "closed" && (
+            <button type="button" className="secondary" disabled={busy} onClick={() => run(async () => onChanged(await closeComment(root.id)))}>
+              Close
+            </button>
+          )}
         </span>
-      </div>
-      {error && (
-        <p className="admin-notice admin-notice-error" role="alert">
-          {error}
-        </p>
-      )}
-      <CommentItem comment={root} members={members} mine={root.author_id === userId} hasReplies={replies.length > 0} onChanged={onChanged} onDeleted={onDeleted} />
+      </CommentItem>
       {(root.addressed_by || root.closed_by) && (
         <p className="cm-trail admin-muted">
           {root.addressed_by && `Addressed by ${root.addressed_by} ${timeText(root.addressed_at)}`}
@@ -262,8 +268,7 @@ function Thread({
           ))}
         </ul>
       )}
-      {canComment &&
-        (replying ? (
+      {canComment && replying && (
           <CommentForm
             members={members}
             submitLabel="Reply"
@@ -274,11 +279,7 @@ function Thread({
               setReplying(false);
             }}
           />
-        ) : (
-          <button type="button" className="cm-link cm-reply" onClick={() => setReplying(true)}>
-            Reply
-          </button>
-        ))}
+      )}
     </li>
   );
 }
@@ -290,6 +291,7 @@ function CommentItem({
   hasReplies,
   onChanged,
   onDeleted,
+  children,
 }: {
   comment: Comment;
   members: ProjectMember[];
@@ -297,6 +299,8 @@ function CommentItem({
   hasReplies: boolean;
   onChanged: (row: Comment) => void;
   onDeleted: (id: string) => void;
+  /** What else can be done with it, on the line under the text. */
+  children?: ReactNode;
 }) {
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
@@ -332,6 +336,18 @@ function CommentItem({
           {timeText(comment.created_at)}
           {edited && " · edited"}
         </span>
+      </header>
+      <p className="cm-body">{comment.body}</p>
+      {comment.mentions.length > 0 && (
+        <p className="cm-mentions">
+          {comment.mentions.map((mention) => (
+            <span key={mention.user_id}>@{mention.name}</span>
+          ))}
+        </p>
+      )}
+      {(children || mine) && (
+      <footer className="cm-item-foot">
+        {children}
         {mine && (
           <span className="cm-own">
             {comment.status !== "closed" && (
@@ -364,14 +380,7 @@ function CommentItem({
               ))}
           </span>
         )}
-      </header>
-      <p className="cm-body">{comment.body}</p>
-      {comment.mentions.length > 0 && (
-        <p className="cm-mentions">
-          {comment.mentions.map((mention) => (
-            <span key={mention.user_id}>@{mention.name}</span>
-          ))}
-        </p>
+      </footer>
       )}
       {error && (
         <p className="delete-error" role="alert">

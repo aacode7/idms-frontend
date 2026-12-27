@@ -123,12 +123,15 @@ function lockReason(failure: unknown) {
  */
 export function SectionFrame({
   sectionId,
+  number,
   edit,
   before,
   onClosed,
   onOpened,
 }: {
   sectionId: string;
+  /** Its number in the whole document. ONLYOFFICE shows it, so a text open for reading is opened again when it changes. */
+  number: string | null;
   edit: boolean;
   /** Waits for an earlier edit of a section to arrive, so the newest text opens. */
   before: () => Promise<void>;
@@ -192,7 +195,7 @@ export function SectionFrame({
       window.removeEventListener("pagehide", release);
       release();
     };
-  }, [sectionId, edit, attempt]);
+  }, [sectionId, edit, edit ? null : number, attempt]);
 
   if (error) return <Message error text={error} onRetry={() => setAttempt((count) => count + 1)} />;
   return (

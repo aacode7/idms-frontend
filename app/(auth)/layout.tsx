@@ -16,7 +16,7 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
           <h2>Prepare engineering documents with your team.</h2>
           <ul>
             <li>Compose documents from approved templates</li>
-            <li>Every merge and edit is saved as a new version</li>
+            <li>Every revision is kept, with its comments and approvals</li>
             <li>Only the projects you belong to are visible</li>
           </ul>
         </div>

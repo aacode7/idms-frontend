@@ -38,9 +38,14 @@ type Common = {
   onAdded: () => void;
 };
 
-type Plan = { name: string; scope_id: string; date: string; editor_id: string };
+type Plan = { name: string; yokogawa: string; purchaser: string; scope_id: string; date: string; editor_id: string };
+const numbersBody = (plan: Pick<Plan, "yokogawa" | "purchaser">) => ({
+  yokogawa_number: plan.yokogawa.trim() || null,
+  purchaser_number: plan.purchaser.trim() || null,
+});
 const planBody = (plan: Plan) => ({
   name: plan.name.trim(),
+  ...numbersBody(plan),
   scope_id: plan.scope_id || null,
   planned_submission_date: plan.date || null,
   editor_id: plan.editor_id || null,
@@ -128,13 +133,23 @@ const usualEditor = (editors: ProjectMember[]) => {
   return own.length === 1 ? own[0].user_id : "";
 };
 
-/** Name, scope, planned date and Editor of one new document. */
+const newPlan = (editors: ProjectMember[], name = ""): Plan => ({ name, yokogawa: "", purchaser: "", scope_id: "", date: "", editor_id: usualEditor(editors) });
+
+/** Name, numbers, scope, planned date and Editor of one new document. The numbers may follow later. */
 function PlanFields({ plan, set, scopes, editors }: { plan: Plan; set: (change: Partial<Plan>) => void } & Pick<Common, "scopes" | "editors">) {
   return (
     <div className="add-plan">
       <label className="add-plan-name">
         <span className="field-required">Document name</span>
         <input value={plan.name} onChange={(event) => set({ name: event.target.value })} maxLength={300} required />
+      </label>
+      <label>
+        Yokogawa document number
+        <input value={plan.yokogawa} onChange={(event) => set({ yokogawa: event.target.value })} maxLength={100} placeholder="Can follow later" />
+      </label>
+      <label>
+        Purchaser document number
+        <input value={plan.purchaser} onChange={(event) => set({ purchaser: event.target.value })} maxLength={100} placeholder="Can follow later" />
       </label>
       <label>
         Scope
@@ -272,10 +287,7 @@ function UploadFiles({ project, scopes, editors, onClose, onDone, onAdded }: Com
             ...files.map((file) => ({
               key: ++next.current,
               file,
-              name: withoutType(file.name),
-              scope_id: "",
-              date: "",
-              editor_id: usualEditor(editors),
+              ...newPlan(editors, withoutType(file.name)),
               state: "ready" as const,
               error: "",
             })),
@@ -322,7 +334,7 @@ function MergedFile({ project, scopes, editors, onClose, onDone }: Common) {
   const [merges, setMerges] = useState<Merge[] | null>(null);
   const [drafts, setDrafts] = useState(0);
   const [chosen, setChosen] = useState("");
-  const [plan, setPlan] = useState<Plan>({ name: "", scope_id: "", date: "", editor_id: usualEditor(editors) });
+  const [plan, setPlan] = useState<Plan>(() => newPlan(editors));
   const { busy, error, setError, run } = useSubmit();
 
   useEffect(() => {
@@ -405,7 +417,7 @@ function MergedFile({ project, scopes, editors, onClose, onDone }: Common) {
   );
 }
 
-type MappingChoice = { checked: boolean; scope_id: string; date: string; editor_id: string };
+type MappingChoice = Omit<Plan, "name"> & { checked: boolean };
 
 function FromMappings({ project, scopes, editors, onClose, onDone }: Common) {
   const [mappings, setMappings] = useState<Mapping[] | null>(null);
@@ -425,7 +437,7 @@ function FromMappings({ project, scopes, editors, onClose, onDone }: Common) {
   }, [allTypes, project.customer_type_id]);
 
   const choice = (mapping: Mapping): MappingChoice =>
-    choices[mapping.id] ?? { checked: false, scope_id: mapping.scopes[0]?.id ?? "", date: "", editor_id: usualEditor(editors) };
+    choices[mapping.id] ?? { ...newPlan(editors), checked: false, scope_id: mapping.scopes[0]?.id ?? "" };
   const set = (mapping: Mapping, change: Partial<MappingChoice>) => setChoices({ ...choices, [mapping.id]: { ...choice(mapping), ...change } });
   const picked = (mappings ?? []).filter((mapping) => choice(mapping).checked);
 
@@ -440,6 +452,7 @@ function FromMappings({ project, scopes, editors, onClose, onDone }: Common) {
               const value = choice(mapping);
               return {
                 mapping_id: mapping.id,
+                ...numbersBody(value),
                 scope_id: value.scope_id || null,
                 planned_submission_date: value.date || null,
                 editor_id: value.editor_id || null,
@@ -470,6 +483,7 @@ function FromMappings({ project, scopes, editors, onClose, onDone }: Common) {
             <thead>
               <tr>
                 <th scope="col">Mapping</th>
+                <th scope="col">Document numbers</th>
                 <th scope="col">Scope</th>
                 <th scope="col">Planned date</th>
                 <th scope="col">Editor</th>
@@ -488,6 +502,10 @@ function FromMappings({ project, scopes, editors, onClose, onDone }: Common) {
                       <small>
                         {mapping.customer_type} · {many(mapping.item_count, "section")}
                       </small>
+                    </td>
+                    <td className="doc-mapping-numbers">
+                      <input aria-label={`Yokogawa document number for ${mapping.document_name}`} placeholder="Yokogawa" maxLength={100} value={value.yokogawa} disabled={!value.checked} onChange={(event) => set(mapping, { yokogawa: event.target.value })} />
+                      <input aria-label={`Purchaser document number for ${mapping.document_name}`} placeholder="Purchaser" maxLength={100} value={value.purchaser} disabled={!value.checked} onChange={(event) => set(mapping, { purchaser: event.target.value })} />
                     </td>
                     <td>
                       <select aria-label={`Scope for ${mapping.document_name}`} value={value.scope_id} disabled={!value.checked} onChange={(event) => set(mapping, { scope_id: event.target.value })}>
@@ -536,7 +554,8 @@ function FromExcel({ project, onClose, onDone, onAdded }: Common) {
         <label htmlFor="doc-import">Excel file (.xlsx)</label>
         <input id="doc-import" type="file" accept=".xlsx" onChange={(event) => setFile(event.target.files?.[0] ?? null)} required />
         <p className="admin-field-hint">
-          Columns: Name, Scope, Planned Submission Date (YYYY-MM-DD). The scope must be one from Master data. The documents start empty.
+          Columns: Name, Scope, Planned Submission Date (YYYY-MM-DD), Yokogawa Document Number, Purchaser Document Number. Only the name is needed. The scope must be
+          one from Master data. The documents start empty.
         </p>
       </div>
       {result && (
@@ -568,7 +587,7 @@ function FromExcel({ project, onClose, onDone, onAdded }: Common) {
 }
 
 function EmptyDocument({ project, scopes, editors, onClose, onDone }: Common) {
-  const [plan, setPlan] = useState<Plan>({ name: "", scope_id: "", date: "", editor_id: usualEditor(editors) });
+  const [plan, setPlan] = useState<Plan>(() => newPlan(editors));
   const { busy, error, run } = useSubmit();
   return (
     <form

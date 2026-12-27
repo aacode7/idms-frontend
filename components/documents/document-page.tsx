@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ApiError, errorText } from "../../lib/api/client";
-import { exportDocxUrl, getDocument, type DocumentDetail, type DocumentRow } from "../../lib/api/documents";
+import { exportDocxUrl, getDocument, numbersText, type DocumentDetail, type DocumentRow } from "../../lib/api/documents";
 import { closedReason, closedText, getProject, type Project } from "../../lib/api/projects";
 import { useAuth } from "../../lib/auth/session";
 import { PageFrame } from "../admin/page-frame";
@@ -31,7 +31,6 @@ export function DocumentPage({ documentId }: { documentId: string }) {
   const [asked, setAsked] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [numbersOpen, setNumbersOpen] = useState(false);
-  const [editAfterNumbers, setEditAfterNumbers] = useState(false);
   const saves = useSaves(document?.revision_id ?? null);
 
   const reload = useCallback(() => {
@@ -55,17 +54,10 @@ export function DocumentPage({ documentId }: { documentId: string }) {
     if (document && !project) getProject(document.project_id).then(setProject).catch(() => undefined);
   }, [document, project]);
 
-  // FRS 3.7: the numbers are asked for once, when the person who will edit opens the document.
-  const numbersAsked = useRef(false);
-  useEffect(() => {
-    if (!project || !document?.needs_numbers || !document.can_edit_content || closedReason(project) || numbersAsked.current) return;
-    numbersAsked.current = true;
-    setNumbersOpen(true);
-  }, [project, document]);
-
   const closed = closedReason(project);
   const canEdit = Boolean(document?.can_edit_content && !closed);
-  const canSetNumbers = Boolean(document && !closed && (can("document_list", "edit", document.project_id) || document.can_edit_content));
+  // Only the Project Manager plans documents and gives them their numbers.
+  const canSetNumbers = Boolean(document && !closed && document.status !== "finalized" && can("document_list", "create", document.project_id));
   const revision = document?.revisions.find((item) => item.id === asked) ?? document?.revisions.find((item) => item.id === document.revision_id);
 
   const openRevision = (revisionId: string | null) => {
@@ -75,11 +67,6 @@ export function DocumentPage({ documentId }: { documentId: string }) {
     keepInAddress({ section: null, revision: revisionId === document?.revision_id ? null : revisionId });
   };
   const edit = () => {
-    if (document?.needs_numbers) {
-      setEditAfterNumbers(true);
-      setNumbersOpen(true);
-      return;
-    }
     if (revision?.id !== document?.revision_id) openRevision(null);
     setTab("document");
     setEditing(true);
@@ -101,12 +88,12 @@ export function DocumentPage({ documentId }: { documentId: string }) {
             <span className="project-head-meta doc-head-meta">
               <StagePill row={document} />
               <span>Rev {document.revision ?? "—"}</span>
-              {document.needs_numbers ? (
-                <span className="doc-needs">Numbers needed</span>
+              {document.needs_numbers && canSetNumbers ? (
+                <button type="button" className="doc-needs" onClick={() => setNumbersOpen(true)}>
+                  {document.yokogawa_number || document.purchaser_number ? numbersText(document) : "Add document numbers"}
+                </button>
               ) : (
-                <span>
-                  {document.yokogawa_number} / {document.purchaser_number}
-                </span>
+                <span title={document.needs_numbers ? "The Project Manager gives the document numbers" : undefined}>{numbersText(document)}</span>
               )}
               {document.scope && <span>{document.scope}</span>}
             </span>
@@ -186,7 +173,6 @@ export function DocumentPage({ documentId }: { documentId: string }) {
                   editing={editing}
                   onEditing={setEditing}
                   saves={saves}
-                  onNumbers={() => setNumbersOpen(true)}
                   onReload={reload}
                 />
               ) : (
@@ -234,18 +220,10 @@ export function DocumentPage({ documentId }: { documentId: string }) {
         {document && numbersOpen && (
           <NumbersDialog
             document={document}
-            onClose={() => {
-              setNumbersOpen(false);
-              setEditAfterNumbers(false);
-            }}
+            onClose={() => setNumbersOpen(false)}
             onSaved={(row) => {
               merge(row);
               setNumbersOpen(false);
-              setEditAfterNumbers(false);
-              if (editAfterNumbers) {
-                setTab("document");
-                setEditing(true);
-              }
             }}
           />
         )}

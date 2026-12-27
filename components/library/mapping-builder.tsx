@@ -165,24 +165,32 @@ export function MappingBuilder({ mappingId }: { mappingId: string | null }) {
 
   useEffect(() => {
     if (!templateId) return;
+    // The sections of the template before are gone at once, so none of them is added by mistake.
+    let cancelled = false;
+    setVersions([]);
+    setVersionId("");
     listVersions(templateId)
       .then((list) => {
+        if (cancelled) return;
         setVersions(list);
         setVersionId(list[0]?.id ?? "");
       })
-      .catch(() => setVersions([]));
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
   }, [templateId]);
 
   useEffect(() => {
-    if (!versionId) {
-      setSections([]);
-      return;
-    }
+    setSections([]);
+    if (!versionId) return;
+    let cancelled = false;
     getVersion(versionId)
-      .then((detail) =>
-        setSections(detail.sections.map((row) => ({ ...row, title: plainTitle(row.title, row.number) }))),
-      )
-      .catch(() => setSections([]));
+      .then((detail) => !cancelled && setSections(detail.sections.map((row) => ({ ...row, title: plainTitle(row.title, row.number) }))))
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
   }, [versionId]);
 
   // The FRS check runs on the unsaved outline, shortly after each change.
@@ -642,6 +650,18 @@ function CheckPanel({ check, checking }: { check: MappingCheck | null; checking:
                 {check.duplicates.map((row) => (
                   <li key={row.source_section_id}>
                     {label(row)} × {row.times}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {check.same_headings?.length > 0 && (
+            <div className="map-check-group map-check-bad">
+              <strong>Same heading more than once ({check.same_headings.length})</strong>
+              <ul>
+                {check.same_headings.map((row, index) => (
+                  <li key={`${row.title}-${index}`}>
+                    {row.title} × {row.times}
                   </li>
                 ))}
               </ul>

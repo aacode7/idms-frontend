@@ -262,6 +262,7 @@ test("deleting a mapping in use explains why", async ({ page }) => {
   await mockApi(page);
   await page.goto("/admin/mappings");
   await expect(page.getByRole("row", { name: /Instrument Datasheet/ })).toContainText("Instrumentation");
+  await page.getByRole("button", { name: /^More for / }).click();
   await page.getByRole("button", { name: "Delete" }).click();
   await page.getByRole("button", { name: "Delete mapping" }).click();
   await expect(page.getByRole("dialog").getByRole("alert")).toContainText("Deactivate it instead");

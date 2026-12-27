@@ -42,6 +42,8 @@ async function mockApi(page: Page, options: { role?: Parameters<typeof meFor>[0]
     if (path === "/projects/p1/documents/assign-editor") return json({ updated: 1 });
     if (path === "/documents/d1/workflow/remind") return json(docs[0]);
     if (/^\/documents\/d\d\/preview$/.test(path)) return json(preview(`pv${url.search}`));
+    if (path === "/sections/s1/lock") return json({ expires_at: now });
+    if (path === "/sections/s1/editor") return json({ ...preview("s1"), editing: true });
     if (/^\/revisions\/.+\/sections$/.test(path)) return json([{ id: "s1", level: 1, number: "1", title: "Hardware", is_front_matter: false, edit_count: 0, updated_at: now }]);
     if (path === "/projects/p1/documents/from-mappings") return json((b as unknown as unknown[]).map((_, i) => documentRow(`m${i}`, "From mapping")), 201);
     if (path === "/projects/p1/documents/import") return json({ created: 2, errors: [{ row: 4, error: "Unknown scope: Piping" }] });
@@ -90,7 +92,7 @@ test("the project shows its documents with the FRS columns, overdue rows and mis
     await expect(table.getByRole("columnheader", { name, exact: true })).toBeVisible();
   const overdue = page.getByRole("row", { name: /Cable Schedule/ });
   await expect(overdue).toHaveClass(/doc-row-overdue/);
-  await expect(overdue).toContainText("Numbers needed");
+  await expect(overdue).toContainText("No document numbers");
   await expect(overdue.getByRole("link", { name: "Open Cable Schedule" })).toHaveAttribute("href", "/documents/d2");
   await expect(page.getByRole("row", { name: /Instrument Datasheet/ })).toContainText("YK-d1 / PU-d1");
   // Earlier revisions are rows of their own that open that revision.
@@ -158,7 +160,7 @@ test("a file saved in Document merge is added as a document", async ({ page }) =
   await dialog.getByRole("button", { name: "Add document", exact: true }).click();
   await expect(page.getByText("Tank FDS was added and given to Ravi Kumar.")).toBeVisible();
   expect(calls.find((call) => call.path === "/projects/p1/documents/from-merge")?.body).toEqual({
-    merge_id: "mg2", name: "Tank FDS", scope_id: null, planned_submission_date: "2027-02-01", editor_id: "u-ed",
+    merge_id: "mg2", name: "Tank FDS", yokogawa_number: null, purchaser_number: null, scope_id: null, planned_submission_date: "2027-02-01", editor_id: "u-ed",
   });
 });
 
@@ -169,19 +171,21 @@ test("an empty document and documents from mappings are added", async ({ page })
   await page.getByRole("button", { name: "＋ Add documents" }).click();
   await dialog.getByRole("radio", { name: /Empty document/ }).check({ force: true });
   await dialog.getByRole("textbox", { name: "Document name" }).fill("Loop Diagram");
+  await dialog.getByLabel("Yokogawa document number").fill(" YK-7 ");
   await dialog.getByLabel("Planned date").fill("2027-02-01");
   await dialog.getByRole("button", { name: "Add document", exact: true }).click();
   await expect(page.getByText("Loop Diagram was added and given to Ravi Kumar.")).toBeVisible();
   expect(calls.find((call) => call.method === "POST" && call.path === "/projects/p1/documents")?.body).toEqual({
-    name: "Loop Diagram", scope_id: null, planned_submission_date: "2027-02-01", editor_id: "u-ed",
+    name: "Loop Diagram", yokogawa_number: "YK-7", purchaser_number: null, scope_id: null, planned_submission_date: "2027-02-01", editor_id: "u-ed",
   });
   await page.getByRole("button", { name: "＋ Add documents" }).click();
   await dialog.getByRole("radio", { name: /From a mapping/ }).check({ force: true });
   await dialog.getByRole("checkbox", { name: "Loop Diagram" }).check();
+  await dialog.getByLabel("Purchaser document number for Loop Diagram").fill("PU-7");
   await dialog.getByRole("button", { name: "Add 1 document" }).click();
   await expect(page.getByText("1 document was added from mappings.")).toBeVisible();
   expect(calls.find((call) => call.path === "/projects/p1/documents/from-mappings")?.body).toEqual([
-    { mapping_id: "m1", scope_id: "s2", planned_submission_date: null, editor_id: "u-ed" },
+    { mapping_id: "m1", yokogawa_number: null, purchaser_number: "PU-7", scope_id: "s2", planned_submission_date: null, editor_id: "u-ed" },
   ]);
 });
 
@@ -235,9 +239,20 @@ test("someone who cannot add documents sees who does", async ({ page }) => {
   await expect(page.getByRole("button", { name: "＋ Add documents" })).toHaveCount(0);
 });
 
-test("the Editor is asked for the document numbers and sees a duplicate", async ({ page }) => {
-  const calls = await mockApi(page, { role: "editor" });
+test("the Editor works without the numbers, which only the Project Manager gives", async ({ page }) => {
+  await mockApi(page, { role: "editor" });
   await page.goto("/documents/d2");
+  await expect(page.getByText("No document numbers")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /document numbers/i })).toHaveCount(0);
+  await page.getByRole("button", { name: "Edit document" }).click();
+  await expect(page.getByRole("button", { name: "Done editing" })).toBeVisible();
+});
+
+test("the Project Manager gives the document numbers and sees a duplicate", async ({ page }) => {
+  const calls = await mockApi(page); // has every right on the document list, as the Project Manager does
+  await page.goto("/documents/d2");
+  await page.getByRole("button", { name: "Add document numbers" }).click();
   const dialog = page.getByRole("dialog", { name: "Document numbers" });
   await expect(dialog).toBeVisible();
   await dialog.getByLabel("Yokogawa document number").fill("YK-1");

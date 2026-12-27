@@ -82,8 +82,8 @@ export function ProjectPage({ projectId }: { projectId: string }) {
       })
       .catch((failure) =>
         setError(
-          failure instanceof ApiError && failure.status === 404
-            ? "This project was not found, or you are not on its team."
+          failure instanceof ApiError && (failure.status === 404 || failure.status === 403)
+            ? "This project was not found, or you are not on its team. Its Project Manager can add you."
             : errorText(failure, "The project could not be loaded."),
         ),
       );

@@ -223,8 +223,12 @@ test("full screen covers the page and Escape leaves it", async ({ page }) => {
   await mockApi(page);
   await page.goto("/documents/d1");
   await page.getByRole("button", { name: "Full screen" }).click();
-  const box = (await page.locator(".ws").boundingBox())!;
-  expect([box.x, box.y, box.width]).toEqual([0, 0, page.viewportSize()!.width]);
+  await expect
+    .poll(async () => {
+      const box = (await page.locator(".ws").boundingBox())!;
+      return [box.x, box.y, box.width];
+    })
+    .toEqual([0, 0, page.viewportSize()!.width]);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "Full screen" })).toBeVisible();
 });

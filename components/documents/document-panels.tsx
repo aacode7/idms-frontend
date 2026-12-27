@@ -24,13 +24,14 @@ import { listScopes, type SimpleEntry } from "../../lib/api/master-data";
 import { listMembers, type ProjectMember } from "../../lib/api/team";
 import { useAuth } from "../../lib/auth/session";
 import { dayText, Dialog, timeText } from "./doc-ui";
+import { ComparisonView } from "./comparison-view";
 import { useProjectClosed } from "./project-closed";
 
 /** Whether a revision can be exported: any older one, or the current one once finalized. */
 export const exportable = (document: DocumentDetail, revision: Pick<Revision, "id">) =>
   revision.id !== document.revision_id || document.status === "finalized";
 
-/** FRS 3.7: both numbers are needed before anyone edits the document. */
+/** The Project Manager gives the numbers (FRS 3.7). Both are needed before the document can be finalized. */
 export function NumbersDialog({
   document,
   onClose,
@@ -54,8 +55,8 @@ export function NumbersDialog({
           try {
             onSaved(
               await setNumbers(document.id, {
-                yokogawa_number: yokogawa.trim(),
-                purchaser_number: purchaser.trim(),
+                yokogawa_number: yokogawa.trim() || null,
+                purchaser_number: purchaser.trim() || null,
               }),
             );
           } catch (failure) {
@@ -65,9 +66,7 @@ export function NumbersDialog({
         }}
       >
         <p className="admin-muted">
-          {document.needs_numbers
-            ? "Enter both numbers before editing. They appear on the cover sheet and in the file name."
-            : "Change the document's numbers."}
+          They appear on the cover sheet and in the file name. A number can stay empty for now; both are needed before the document is finalized.
         </p>
         <div className="admin-form">
           <label htmlFor="yokogawa-number">Yokogawa document number</label>
@@ -76,7 +75,6 @@ export function NumbersDialog({
             value={yokogawa}
             onChange={(event) => setYokogawa(event.target.value)}
             maxLength={100}
-            required
             autoFocus
           />
           <label htmlFor="purchaser-number">Purchaser document number</label>
@@ -85,7 +83,6 @@ export function NumbersDialog({
             value={purchaser}
             onChange={(event) => setPurchaser(event.target.value)}
             maxLength={100}
-            required
           />
           <p className="admin-field-hint">Letters, digits, spaces and . _ / - ; start with a letter or digit.</p>
         </div>
@@ -96,7 +93,7 @@ export function NumbersDialog({
         )}
         <div>
           <button className="secondary" type="button" disabled={busy} onClick={onClose}>
-            {document.needs_numbers ? "Later" : "Cancel"}
+            Cancel
           </button>
           <button className="admin-primary" disabled={busy}>
             {busy ? "Saving…" : "Save numbers"}
@@ -318,67 +315,6 @@ export function RevisionsPanel({
             </div>
           </form>
         </Dialog>
-      )}
-    </div>
-  );
-}
-
-const shown = (value: unknown) =>
-  value === null || value === undefined || value === "" ? "—" : typeof value === "string" ? value : JSON.stringify(value);
-
-export function ComparisonView({ comparison }: { comparison: Comparison }) {
-  const [showDiff, setShowDiff] = useState(false);
-  if (!comparison.changed)
-    return <p className="map-check-ok">Rev {comparison.from_revision} and Rev {comparison.to_revision} have the same content.</p>;
-  return (
-    <div className="doc-changes">
-      <p>
-        <strong>
-          {comparison.changes.length} {comparison.changes.length === 1 ? "change" : "changes"}
-        </strong>{" "}
-        from Rev {comparison.from_revision} to Rev {comparison.to_revision}
-      </p>
-      <table className="admin-table">
-        <thead>
-          <tr>
-            <th scope="col">Change</th>
-            <th scope="col">Where</th>
-            <th scope="col">Before</th>
-            <th scope="col">After</th>
-          </tr>
-        </thead>
-        <tbody>
-          {comparison.changes.slice(0, 200).map((change, index) => (
-            <tr key={index}>
-              <td>
-                <span className={`doc-change doc-change-${change.action}`}>{change.action}</span> {change.kind}
-              </td>
-              <td>{change.location}</td>
-              <td className="doc-change-text">{shown(change.before)}</td>
-              <td className="doc-change-text">{shown(change.after)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {comparison.diff.length > 0 && (
-        <>
-          <button type="button" className="admin-link" onClick={() => setShowDiff(!showDiff)}>
-            {showDiff ? "Hide the text diff" : "Show the text diff"}
-          </button>
-          {showDiff && (
-            <pre className="doc-diff">
-              {comparison.diff.map((line, index) => (
-                <span
-                  key={index}
-                  className={line.startsWith("+") ? "doc-diff-add" : line.startsWith("-") ? "doc-diff-del" : undefined}
-                >
-                  {line}
-                  {"\n"}
-                </span>
-              ))}
-            </pre>
-          )}
-        </>
       )}
     </div>
   );

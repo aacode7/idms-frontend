@@ -11,6 +11,7 @@ import {
   setPlannedDates,
   stageLabels,
   statusLabels,
+  numbersText,
   type DocumentFilters,
   type DocumentRow,
   type DocumentStatus,
@@ -182,10 +183,12 @@ export function ProjectDocuments({ project }: { project: Project }) {
             {row.name}
           </a>
           {row.needs_numbers ? (
-            <span className="doc-needs">Numbers needed</span>
+            <span className="doc-needs">{numbersText(row)}</span>
           ) : (
-            <small className="loc-muted">
-              {row.yokogawa_number} / {row.purchaser_number}
+            <small className="loc-muted doc-numbers">
+              {numbersText(row).split(" / ").map((number, index) => (
+                <span key={index}>{index ? `/ ${number}` : `${number} `}</span>
+              ))}
             </small>
           )}
         </>

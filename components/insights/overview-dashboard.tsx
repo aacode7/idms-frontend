@@ -248,7 +248,7 @@ export function OverviewDashboard() {
               </Card>
             )}
             {data.due_dates && (
-              <Card title="Due dates">
+              <Card title="Due dates" note="planned submission">
                 <Bars
                   rows={(["met", "missed", "overdue", "upcoming", "no_date"] as const).map((result) => ({
                     key: result,

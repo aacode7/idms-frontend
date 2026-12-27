@@ -16,6 +16,8 @@ import {
 } from "../../lib/api/master-data";
 import { useAuth } from "../../lib/auth/session";
 import { ConfirmDialog, PageFrame } from "../admin/page-frame";
+import { DataTable, type Column } from "../data-table";
+import { RowMenu } from "../row-menu";
 import { dateText } from "../../lib/dates";
 
 /** Document mappings (FRS 3.4): which sections make up each document. */
@@ -106,6 +108,81 @@ export function MappingsAdmin() {
     }
   }
 
+  const columns: Column<Mapping>[] = [
+    {
+      key: "document",
+      label: "Document",
+      required: true,
+      sortValue: (row) => row.document_name,
+      render: (row) => (
+        <a className="projects-name" href={`/admin/mappings/${row.id}`}>
+          {row.document_name}
+        </a>
+      ),
+    },
+    { key: "customer_type", label: "Customer type", sortValue: (row) => row.customer_type, render: (row) => row.customer_type },
+    {
+      key: "scopes",
+      label: "Scopes",
+      sortValue: (row) => row.scopes.map((scope) => scope.name).join(", "),
+      render: (row) => row.scopes.map((scope) => scope.name).join(", ") || "—",
+    },
+    { key: "sections", label: "Sections", sortValue: (row) => row.item_count, render: (row) => row.item_count },
+    { key: "documents", label: "Documents made", sortValue: (row) => row.documents_using, render: (row) => row.documents_using },
+    { key: "updated_at", label: "Updated on", firstOrder: "desc", sortValue: (row) => row.updated_at, render: (row) => dateText(row.updated_at) },
+    {
+      key: "status",
+      label: "Status",
+      sortValue: (row) => (row.is_active ? "Active" : "Deactivated"),
+      render: (row) => (
+        <span className={`admin-status admin-status-${row.is_active ? "active" : "inactive"}`}>{row.is_active ? "Active" : "Deactivated"}</span>
+      ),
+    },
+    {
+      key: "actions",
+      label: "Actions",
+      required: true,
+      srOnlyLabel: true,
+      className: "admin-actions-cell",
+      render: (row) => (
+        <div className="admin-row-actions">
+          <a className="button secondary" href={`/admin/mappings/${row.id}`} aria-label={`Open ${row.document_name}`}>
+            Open
+          </a>
+          {(can("templates", "create") || can("templates", "delete")) && (
+            <RowMenu label={`More for ${row.document_name}`}>
+              {can("templates", "create") && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCloneError("");
+                    setCloneName(`${row.document_name} (copy)`);
+                    setCloneType(row.customer_type_id);
+                    setCloning(row);
+                  }}
+                >
+                  Clone
+                </button>
+              )}
+              {can("templates", "delete") && (
+                <button
+                  type="button"
+                  className="row-menu-danger"
+                  onClick={() => {
+                    setDeleteError("");
+                    setToDelete(row);
+                  }}
+                >
+                  Delete
+                </button>
+              )}
+            </RowMenu>
+          )}
+        </div>
+      ),
+    },
+  ];
+
   return (
     <PageFrame
       back={{ href: "/dashboard", label: "Home" }}
@@ -164,7 +241,7 @@ export function MappingsAdmin() {
             })
           }
         >
-          <option value="">Active and deactivated</option>
+          <option value="">All statuses</option>
           <option value="true">Active</option>
           <option value="false">Deactivated</option>
         </select>
@@ -189,75 +266,15 @@ export function MappingsAdmin() {
                 : "No mapping matches."}
             </p>
           ) : (
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th scope="col">Document</th>
-                  <th scope="col">Customer type</th>
-                  <th scope="col">Scopes</th>
-                  <th scope="col">Sections</th>
-                  <th scope="col">Documents</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">
-                    <span className="sr-only">Actions</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr key={row.id}>
-                    <td>
-                      <a className="projects-name" href={`/admin/mappings/${row.id}`}>
-                        {row.document_name}
-                      </a>
-                      <small>Updated {dateText(row.updated_at)}</small>
-                    </td>
-                    <td>{row.customer_type}</td>
-                    <td>{row.scopes.map((scope) => scope.name).join(", ") || "—"}</td>
-                    <td>{row.item_count}</td>
-                    <td>{row.documents_using}</td>
-                    <td>
-                      <span className={`admin-status admin-status-${row.is_active ? "active" : "inactive"}`}>
-                        {row.is_active ? "Active" : "Deactivated"}
-                      </span>
-                    </td>
-                    <td className="admin-actions-cell">
-                      <div className="admin-row-actions">
-                        <a className="button secondary" href={`/admin/mappings/${row.id}`}>
-                          Open
-                        </a>
-                        {can("templates", "create") && (
-                          <button
-                            type="button"
-                            className="secondary"
-                            onClick={() => {
-                              setCloneError("");
-                              setCloneName(`${row.document_name} (copy)`);
-                              setCloneType(row.customer_type_id);
-                              setCloning(row);
-                            }}
-                          >
-                            Clone
-                          </button>
-                        )}
-                        {can("templates", "delete") && (
-                          <button
-                            type="button"
-                            className="danger-link"
-                            onClick={() => {
-                              setDeleteError("");
-                              setToDelete(row);
-                            }}
-                          >
-                            Delete
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <DataTable
+              id="mappings"
+              label="Mappings list"
+              columns={columns}
+              rows={rows}
+              rowKey={(row) => row.id}
+              defaultSort={{ key: "document", order: "asc" }}
+              emptyText=""
+            />
           )}
         </section>
       )}

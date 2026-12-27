@@ -261,7 +261,7 @@ export function SettingsAdmin() {
                 <input
                   type="number"
                   min="0.1"
-                  max="1024"
+                  max="100"
                   step="0.1"
                   value={newSize}
                   onChange={(event) => setNewSize(event.target.value)}
@@ -300,7 +300,7 @@ export function SettingsAdmin() {
                           className="settings-number"
                           type="number"
                           min="0.1"
-                          max="1024"
+                          max="100"
                           step="0.1"
                           aria-label={`Max size for .${row.extension} in MB`}
                           value={sizes[row.extension] ?? ""}

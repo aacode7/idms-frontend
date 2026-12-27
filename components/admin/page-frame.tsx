@@ -1,7 +1,6 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { ApiError } from "../../lib/auth/api";
 import { timeText } from "../../lib/dates";
 import { AppBar } from "../app-bar";
 
@@ -106,13 +105,6 @@ export function ConfirmDialog({
   );
 }
 
-export function errorText(error: unknown, fallback: string): string {
-  if (error instanceof ApiError) {
-    if (error.status === 403) return "You don't have permission to do that.";
-    if (error.status >= 500) return fallback;
-    return error.message;
-  }
-  return fallback;
-}
+export { errorText } from "../../lib/api/client";
 
 export const formatDateTime = (value: string | null) => (value ? timeText(value) : "Never");

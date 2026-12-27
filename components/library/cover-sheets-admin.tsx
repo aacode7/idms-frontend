@@ -17,6 +17,8 @@ import type { ViewerConfig } from "../../lib/api/office";
 import { listProjects, type Project } from "../../lib/api/projects";
 import { useAuth } from "../../lib/auth/session";
 import { ConfirmDialog, PageFrame } from "../admin/page-frame";
+import { DataTable, type Column } from "../data-table";
+import { RowMenu } from "../row-menu";
 import { OfficeViewer } from "../office/office-viewer";
 import { dateText } from "../../lib/dates";
 
@@ -146,6 +148,112 @@ export function CoverSheetsAdmin() {
   }
 
   const visible = (rows ?? []).filter((row) => !kind || row.kind === kind);
+  const columns: Column<CoverSheet>[] = [
+    {
+      key: "name",
+      label: "Cover sheet",
+      required: true,
+      sortValue: (row) => row.name,
+      searchText: (row) => row.name,
+      render: (row) => (
+        <>
+          <strong>{row.name}</strong>
+          {row.unknown_fields.length > 0 && (
+            <small className="cover-unknown" role="note">
+              IDMS cannot fill: {row.unknown_fields.join(", ")}
+            </small>
+          )}
+        </>
+      ),
+    },
+    { key: "kind", label: "Kind", sortValue: (row) => kindLabels[row.kind], render: (row) => kindLabels[row.kind] },
+    { key: "customer_type", label: "Customer type", sortValue: (row) => row.customer_type, searchText: (row) => row.customer_type, render: (row) => row.customer_type ?? "Any" },
+    {
+      key: "placeholders",
+      label: "Placeholders",
+      sortValue: (row) => row.placeholder_fields.length,
+      render: (row) => <span title={row.placeholder_fields.join(", ")}>{row.placeholder_fields.length}</span>,
+    },
+    {
+      key: "used_by",
+      label: "Used by",
+      sortValue: (row) => row.used_by_projects.length,
+      searchText: (row) => row.used_by_projects.join(" "),
+      render: (row) => row.used_by_projects.join(", ") || "—",
+    },
+    { key: "uploaded_by", label: "Uploaded by", defaultHidden: true, sortValue: (row) => row.uploaded_by, render: (row) => row.uploaded_by ?? "—" },
+    { key: "uploaded_at", label: "Uploaded on", firstOrder: "desc", sortValue: (row) => row.uploaded_at, render: (row) => dateText(row.uploaded_at) },
+    {
+      key: "status",
+      label: "Status",
+      sortValue: (row) => (row.is_active ? "Active" : "Deactivated"),
+      filter: { value: (row) => String(row.is_active), options: [{ value: "true", label: "Active" }, { value: "false", label: "Deactivated" }] },
+      render: (row) => (
+        <span className={`admin-status admin-status-${row.is_active ? "active" : "inactive"}`}>{row.is_active ? "Active" : "Deactivated"}</span>
+      ),
+    },
+    {
+      key: "actions",
+      label: "Actions",
+      required: true,
+      srOnlyLabel: true,
+      className: "admin-actions-cell",
+      render: (row) => (
+        <div className="admin-row-actions">
+          <button
+            type="button"
+            className="secondary"
+            aria-label={`Preview ${row.name}`}
+            onClick={() => {
+              setPreviewProject("");
+              setPreviewing(row);
+            }}
+          >
+            Preview
+          </button>
+          {(can("cover_sheets", "edit") || can("cover_sheets", "delete")) && (
+            <RowMenu label={`More for ${row.name}`}>
+              {can("cover_sheets", "edit") && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFormError("");
+                    setDraft({ id: row.id, name: row.name, kind: row.kind, customer_type_id: row.customer_type_id ?? "", is_active: row.is_active });
+                  }}
+                >
+                  Edit
+                </button>
+              )}
+              {can("cover_sheets", "edit") && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setReplacing(row);
+                    replaceInput.current?.click();
+                  }}
+                >
+                  Replace file
+                </button>
+              )}
+              {can("cover_sheets", "delete") && (
+                <button
+                  type="button"
+                  className="row-menu-danger"
+                  onClick={() => {
+                    setDeleteError("");
+                    setToDelete(row);
+                  }}
+                >
+                  Delete
+                </button>
+              )}
+            </RowMenu>
+          )}
+        </div>
+      ),
+    },
+  ];
 
   return (
     <PageFrame
@@ -168,14 +276,6 @@ export function CoverSheetsAdmin() {
         ) : undefined
       }
     >
-      <div className="admin-filters" role="group" aria-label="Kind">
-        {(["", "generic", "project"] as (CoverSheetKind | "")[]).map((value) => (
-          <button key={value || "all"} type="button" aria-pressed={kind === value} onClick={() => setKind(value)}>
-            {value ? kindLabels[value] : "All"}{" "}
-            <span>{(rows ?? []).filter((row) => !value || row.kind === value).length}</span>
-          </button>
-        ))}
-      </div>
       {error && (
         <p className="admin-notice admin-notice-error" role="alert">
           {error}
@@ -189,109 +289,27 @@ export function CoverSheetsAdmin() {
       {!rows && !error && <p className="admin-muted">Loading cover sheets…</p>}
       {rows && (
         <section className="admin-card" aria-label="Cover sheets">
-          {visible.length === 0 ? (
-            <p className="admin-muted">No cover sheets yet.</p>
-          ) : (
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th scope="col">Cover sheet</th>
-                  <th scope="col">Kind</th>
-                  <th scope="col">Placeholders</th>
-                  <th scope="col">Used by</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">
-                    <span className="sr-only">Actions</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {visible.map((row) => (
-                  <tr key={row.id}>
-                    <td>
-                      <strong>{row.name}</strong>
-                      <small>
-                        {row.customer_type ? `${row.customer_type} · ` : ""}
-                        {row.uploaded_by ?? "Someone"}, {dateText(row.uploaded_at)}
-                      </small>
-                    </td>
-                    <td>{kindLabels[row.kind]}</td>
-                    <td>
-                      {row.placeholder_fields.length} found
-                      {row.unknown_fields.length > 0 && (
-                        <small className="cover-unknown" role="note">
-                          IDMS cannot fill: {row.unknown_fields.join(", ")}
-                        </small>
-                      )}
-                    </td>
-                    <td>{row.used_by_projects.length ? row.used_by_projects.join(", ") : "—"}</td>
-                    <td>
-                      <span className={`admin-status admin-status-${row.is_active ? "active" : "inactive"}`}>
-                        {row.is_active ? "Active" : "Deactivated"}
-                      </span>
-                    </td>
-                    <td className="admin-actions-cell">
-                      <div className="admin-row-actions">
-                        <button
-                          type="button"
-                          className="secondary"
-                          onClick={() => {
-                            setPreviewProject("");
-                            setPreviewing(row);
-                          }}
-                        >
-                          Preview
-                        </button>
-                        {can("cover_sheets", "edit") && (
-                          <>
-                            <button
-                              type="button"
-                              className="secondary"
-                              onClick={() => {
-                                setFormError("");
-                                setDraft({
-                                  id: row.id,
-                                  name: row.name,
-                                  kind: row.kind,
-                                  customer_type_id: row.customer_type_id ?? "",
-                                  is_active: row.is_active,
-                                });
-                              }}
-                            >
-                              Edit
-                            </button>
-                            <button
-                              type="button"
-                              className="secondary"
-                              disabled={busy}
-                              onClick={() => {
-                                setReplacing(row);
-                                replaceInput.current?.click();
-                              }}
-                            >
-                              Replace file
-                            </button>
-                          </>
-                        )}
-                        {can("cover_sheets", "delete") && (
-                          <button
-                            type="button"
-                            className="danger-link"
-                            onClick={() => {
-                              setDeleteError("");
-                              setToDelete(row);
-                            }}
-                          >
-                            Delete
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
+          <DataTable
+            id="cover-sheets"
+            label="Cover sheets list"
+            columns={columns}
+            rows={visible}
+            rowKey={(row) => row.id}
+            defaultSort={{ key: "name", order: "asc" }}
+            searchLabel="Search cover sheets"
+            searchPlaceholder="Search by name or project"
+            emptyText={kind ? `No ${kindLabels[kind].toLowerCase()} cover sheets.` : "No cover sheets yet."}
+            toolbar={
+              <div className="admin-filters" role="group" aria-label="Kind">
+                {(["", "generic", "project"] as (CoverSheetKind | "")[]).map((value) => (
+                  <button key={value || "all"} type="button" aria-pressed={kind === value} onClick={() => setKind(value)}>
+                    {value ? kindLabels[value] : "All"}{" "}
+                    <span>{(rows ?? []).filter((row) => !value || row.kind === value).length}</span>
+                  </button>
                 ))}
-              </tbody>
-            </table>
-          )}
+              </div>
+            }
+          />
           <input
             ref={replaceInput}
             type="file"

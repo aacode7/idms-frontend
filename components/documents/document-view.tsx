@@ -76,7 +76,6 @@ export function DocumentView({
   editing,
   onEditing,
   saves,
-  onNumbers,
   onReload,
 }: {
   document: DocumentDetail;
@@ -86,8 +85,6 @@ export function DocumentView({
   editing: boolean;
   onEditing: (editing: boolean) => void;
   saves: Saves;
-  /** Opens the window for the document numbers, which are needed before editing. */
-  onNumbers: () => void;
   onReload: () => void;
 }) {
   const { user, can } = useAuth();
@@ -217,8 +214,6 @@ export function DocumentView({
                 ? ""
                 : "The text can only change while the document is in editing.";
 
-  const readyToEdit = canEdit && !document.needs_numbers;
-
   return (
     <div ref={box} className={`ws${full ? " ws-full" : ""}`}>
       <div className="ws-bar" role="toolbar" aria-label="Document tools">
@@ -241,7 +236,7 @@ export function DocumentView({
             {section && report?.filling && report.fields.some((field) => field.in.includes("document")) && " Names in < > are filled in the whole document."}
           </small>
         </span>
-        {readyToEdit && section && !editing && (
+        {canEdit && section && !editing && (
           <button type="button" className="admin-primary" onClick={() => onEditing(true)}>
             Edit this section
           </button>
@@ -257,7 +252,7 @@ export function DocumentView({
               Changes since Rev {document.revisions.find((item) => item.sequence === revision.sequence - 1)?.label}
             </button>
           )}
-          {toggle("find", readyToEdit ? "Find and replace" : "Find")}
+          {toggle("find", canEdit ? "Find and replace" : "Find")}
           {toggle("fields", "Filled values")}
           {toggle("comments", `Comments${isCurrent && document.open_comments ? ` ${document.open_comments}` : ""}`)}
           <button type="button" className="secondary" aria-pressed={full} onClick={() => setFull(!full)}>
@@ -265,14 +260,6 @@ export function DocumentView({
           </button>
         </span>
       </div>
-      {canEdit && document.needs_numbers && (
-        <p className="ws-line ws-line-warn">
-          The document numbers are needed before editing.
-          <button type="button" className="cm-link" onClick={onNumbers}>
-            Enter numbers
-          </button>
-        </p>
-      )}
       {outdated && (
         <p className="ws-line ws-line-warn" role="status">
           The text has changed since you opened it.
@@ -303,7 +290,7 @@ export function DocumentView({
             revision={revision}
             sections={sections}
             current={current}
-            canEdit={readyToEdit}
+            canEdit={canEdit}
             onOpen={(id) => (id ? open(id) : openWhole())}
             onChanged={(rows, message) => {
               if (rows) setSections(rows);
@@ -321,7 +308,7 @@ export function DocumentView({
               <p>
                 <strong>This document is empty.</strong>
               </p>
-              <p>{readyToEdit ? "Use ＋ Add on the left for a new section or a Word file." : "Its Editor adds the first section."}</p>
+              <p>{canEdit ? "Use ＋ Add on the left for a new section or a Word file." : "Its Editor adds the first section."}</p>
             </div>
           ) : (
             sections &&
@@ -329,6 +316,7 @@ export function DocumentView({
               <SectionFrame
                 key={`${section.id}-${version}`}
                 sectionId={section.id}
+                number={section.number}
                 edit={editing && canEdit}
                 before={() => saves.settled(section.id)}
                 onClosed={() => saves.closed(section.id)}
@@ -357,7 +345,7 @@ export function DocumentView({
         {side && (
           <aside className="ws-side" aria-labelledby="ws-side-title">
             <div className="ws-side-head">
-              <h3 id="ws-side-title">{side === "find" ? (readyToEdit ? "Find and replace" : "Find in the text") : side === "fields" ? "Filled values" : "Comments"}</h3>
+              <h3 id="ws-side-title">{side === "find" ? (canEdit ? "Find and replace" : "Find in the text") : side === "fields" ? "Filled values" : "Comments"}</h3>
               <button type="button" className="ws-close" aria-label="Close" onClick={() => setSide(null)}>
                 ✕
               </button>
@@ -368,7 +356,7 @@ export function DocumentView({
             {side === "find" && (
               <FindReplace
                 revisionId={revision.id}
-                canReplace={readyToEdit}
+                canReplace={canEdit}
                 onOpen={open}
                 beforeReplace={async () => {
                   openWhole();
